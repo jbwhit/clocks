@@ -1,6 +1,6 @@
 # "How Many Masses?": seed spread and a one-mass case (design)
 
-Status: revised after Codex xhigh spec review rounds 1 (NOT YET at 6cf3123) and 2 (NOT YET at 93ae6a0); trail on pull request #31. Track: the audit's C2 and S4 (`docs/audits/2026-11-17/README.md`), page 7 of the story.
+Status: revised after Codex xhigh spec review rounds 1 (NOT YET at 6cf3123), 2 (NOT YET at 93ae6a0) and 3 (NOT YET at 51fe7b7); trail on pull request #31. Track: the audit's C2 and S4 (`docs/audits/2026-11-17/README.md`), page 7 of the story.
 
 ## Intent
 
@@ -119,7 +119,11 @@ The text is rewritten where its numbers or claims change.
    - **Why the simplest can still win:** evidence averages the likelihood over each model's prior, on its ordered, weak-field-valid support (`src/clocks/_support.py`). A model that can fit closely somewhere in that support can still earn lower evidence on average.
    - The measured ordering is the example: the staircase is what these runs estimated. The prose claims no prior-volume fraction, since the probe computed none.
    - The figure shows the staircase, and the prose states the medians and ranges of the 30 runs, computed in the build.
-   - "Occam's razor, automatic" follows, with its existing argument kept and joined to this case.
+   - "Occam's razor, automatic" follows, rewritten to the same qualification.
+     - It keeps its point that the candidate models are not nested, because the mass floor is strictly positive and positions are bounded.
+     - It explains how averaging over a larger prior *can* lower evidence, and uses the measured staircase as the illustration.
+     - Its present causal claim, that extra parameters spread the average "across vast regions of configuration space the data reject", goes, since the runs do not measure it.
+     - "Complexity isn't punished by rule; it is punished by arithmetic" may stay as the section's closing line, with "can be" if it reads as a measured fact.
 3. **The two-mass case.**
    - K=1 is ruled out by misfit, not by the razor.
    - Between two and three, the claim is about the SMC estimates for this fixed dataset. Both counts led in sampled runs at each budget, so the ranking changed across runs: the page states how many of the 30 and how many of the 4 each count led, computed in the build. The exact posterior ranking is left open, and the page does not say the complexity penalty vanished.
@@ -141,6 +145,10 @@ The text is rewritten where its numbers or claims change.
   - That fails if an expression is replaced by a literal.
   - It also fails if an inline expression or a figure call names another case's object: the guard pins that the figure and the prose of each case take the same summary object.
 - **Sentence-function tests.** Fixed, hand-made rows go through the summary and sentence functions, and the tests assert the exact sentences, including rows in which K=2 always leads, so the ranking wording follows the rows. That covers the wrong case, candidate or statistic.
+- **Figure tests.** A fixture summary goes through the figure builder, and the test reads the plotted values back from the artists. In the fixture, every candidate and budget has a distinct value, and every statistic (median, minimum, maximum, each run's value) differs from the others. The test checks:
+  - that each median bar sits at that K's median;
+  - that the dots are exactly the main runs' values, and the tenfold markers exactly the four runs' values, at their K;
+  - that no point is drawn from another K, another budget or another statistic.
 - **Why no rendered-value comparison.** The rendered prose and the figure in one build read one object. They can diverge only through the page source, which the guard pins, or through the functions, which the tests cover. So the rendered check confirms substitution and format, and nothing needs exporting from the build for a value comparison.
 - **A rendered check.** `check_site_figures.py`, or a sibling check in `site-check.yml`, reads the rendered page and asserts:
   - each new sentence appears in visible text (not in hidden, `aria-hidden` or folded-code elements), with no unsubstituted `{python}` left;
