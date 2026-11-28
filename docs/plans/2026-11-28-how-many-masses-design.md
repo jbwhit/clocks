@@ -1,6 +1,6 @@
 # "How Many Masses?": seed spread and a one-mass case (design)
 
-Status: revised after Codex xhigh spec review round 1 (NOT YET at 6cf3123; trail on pull request #31). Track: the audit's C2 and S4 (`docs/audits/2026-11-17/README.md`), page 7 of the story.
+Status: revised after Codex xhigh spec review rounds 1 (NOT YET at 6cf3123) and 2 (NOT YET at 93ae6a0); trail on pull request #31. Track: the audit's C2 and S4 (`docs/audits/2026-11-17/README.md`), page 7 of the story.
 
 ## Intent
 
@@ -18,8 +18,8 @@ The owner's decision (2026-11-18), restated in this track's kickoff:
 The build approach (below) was chosen on 2026-11-28 ("dive in on your recommended").
 
 **Success.** Every probability the page states is either a summary of many runs computed in the same build or an archive value labeled as one run; none is one run's draw presented as the result. The reader sees two things:
-- **The razor cutting.** With one mass, the simplest model wins although the larger models can fit about as well.
-- **The razor not deciding.** With two masses, the runs give two and three comparable support, scatter widely from run to run, and keep scattering when the particle count is raised tenfold.
+- **The razor cutting.** With one mass, the simplest model earns the highest estimated evidence in these runs, although the larger models can fit about as closely.
+- **The runs not deciding.** With two masses, the ranking of two against three changes from run to run at both budgets. The exact posterior ranking is left open.
 
 ## Measurements behind this design
 
@@ -88,12 +88,13 @@ The build approach (below) was chosen on 2026-11-28 ("dive in on your recommende
 - **A private module** (proposed name `clocks._model_study`) holds:
   - the two scenario definitions;
   - a function that runs one case over a list of seeds at a particle count and returns the posterior over K, one row per seed in `MODEL_KS` order;
-  - a summary function (median, minimum and maximum per K, plus the rows themselves) whose result is the single source for both the figure and the prose;
+  - a summary function (median, minimum and maximum per K, the count of runs each K led, and the rows themselves) whose result is the single source for both the figure and the prose;
+  - sentence functions that write the prose's numerical and ranking sentences from a summary, so no wording that depends on the runs is fixed in the page;
   - a figure builder, a uniquely named `*_figure` function (proposed `model_spread_figure`), that draws one case's summary in the house style (`clocks._style`).
 - **No public API change.** `clocks.__all__` and `clocks.viz.__all__` stay as 0.2.0 shipped them: the upgrade note is pinned exactly (`tests/test_api.py`, `UPGRADE_NOTE`). The page imports the private module, as `gravitational-echolocation.qmd` already imports `clocks._scenarios`.
   - Because the builder's name ends in `_figure`, its module joins `LIBRARY_DRAWING_MODULES` in `tests/test_site_figure_style.py`.
   - It keeps out of the `clocks.viz`-specific cell pins there.
-- **Each case's runs are computed once,** in a cell before the theme loop. The theme loop draws from the summary inside `style(theme)` and calls `show`.
+- **Each case's runs are computed once,** in a cell before the theme loop, into one summary object per case. The theme loop draws that object inside `style(theme)` and calls `show`, and the prose's inline expressions call the sentence functions on that same object.
 - Whether the runs use a process pool is the builder's call, against the measured wall time.
 
 ### Figure, one per case
@@ -115,15 +116,17 @@ The text is rewritten where its numbers or claims change.
 1. **"The question behind the question":** kept.
 2. **New, the one-mass case.**
    - **Why the larger models can fit too:** splitting the 0.05 mass among two or three nearby, strictly ordered positions gives predicted readings arbitrarily close to one mass's, while each piece stays above the prior's mass floor.
-   - **Why the simplest still wins:** evidence averages the likelihood over each model's whole prior (conditioned on its ordering), and the larger models spend most of that prior on configurations the data reject. So the simplest model wins *although* the larger ones fit about as well.
+   - **Why the simplest can still win:** evidence averages the likelihood over each model's prior, on its ordered, weak-field-valid support (`src/clocks/_support.py`). A model that can fit closely somewhere in that support can still earn lower evidence on average.
+   - The measured ordering is the example: the staircase is what these runs estimated. The prose claims no prior-volume fraction, since the probe computed none.
    - The figure shows the staircase, and the prose states the medians and ranges of the 30 runs, computed in the build.
    - "Occam's razor, automatic" follows, with its existing argument kept and joined to this case.
 3. **The two-mass case.**
    - K=1 is ruled out by misfit, not by the razor.
-   - Between two and three the runs give comparable support. That does not mean the complexity penalty vanished: it means that, under these priors, these data do not separate the two at this precision.
+   - Between two and three, the claim is about the SMC estimates for this fixed dataset. Both counts led in sampled runs at each budget, so the ranking changed across runs: the page states how many of the 30 and how many of the 4 each count led, computed in the build. The exact posterior ranking is left open, and the page does not say the complexity penalty vanished.
    - The clip stays and is framed as one run. Its final values (0.3990, 0.6010) come from the archive, labeled as that run's, as the Reproducibility page's pinned sentence already does.
-   - Then the spread figure follows, showing where that run sits among the 30, and that the four tenfold runs scatter too.
-   - The conclusion is in plain words: "not one; two or three, unresolved here". Single runs land anywhere in that range, and ten times the particles did not settle it in four runs.
+   - **The clip and the spread are compared in the prose.** The clip's inference seed, 42, belongs to neither plotted block. So the prose compares its archive endpoint with the same build's 30-run range, and the run stays out of every summary and off the figure.
+   - Then the spread figure follows.
+   - The conclusion is in plain words: "not one; between two and three, the runs disagree". It claims no range beyond the observed minimum and maximum.
 4. **Removed:**
    - the "Run it live" cell: the spread cells are the live runs now, code-folded as today;
    - the "Two runs, two answers" callout, which the spread replaces.
@@ -131,14 +134,16 @@ The text is rewritten where its numbers or claims change.
 
 ### Prose numbers and guards
 
-- **Inline numbers.** Every summary probability in the new prose is an inline expression in the form `` `{python} format(value, ".2f")` ``, after the cell that defines the value, and taken from the summary object. None is a literal.
+- **Inline prose.** Every sentence whose numbers or ranking depend on the runs is an inline expression calling a sentence function on that case's summary object (for example `` `{python} spread_sentence(two_mass)` ``), after the cell that defines it. The sentence functions round probabilities to two decimals. No such number or ranking word is a literal.
   - Quarto's Jupyter engine substitutes these, which is checked locally on 1.9.32, and `cache: false` satisfies its cache restriction.
   - The plan's first step confirms the substitution in the rendered HTML on the pinned 1.11.9.
 - **Source guards.** A test reads the `.qmd` and asserts each new sentence's whole form, inline expressions included (decision C14's lesson from pull request 4: pin whole forms, not rule lists).
   - That fails if an expression is replaced by a literal.
-  - It cannot see the wrong statistic, or a sentence surviving in hidden text, so two further checks cover those.
+  - It also fails if an inline expression or a figure call names another case's object: the guard pins that the figure and the prose of each case take the same summary object.
+- **Sentence-function tests.** Fixed, hand-made rows go through the summary and sentence functions, and the tests assert the exact sentences, including rows in which K=2 always leads, so the ranking wording follows the rows. That covers the wrong case, candidate or statistic.
+- **Why no rendered-value comparison.** The rendered prose and the figure in one build read one object. They can diverge only through the page source, which the guard pins, or through the functions, which the tests cover. So the rendered check confirms substitution and format, and nothing needs exporting from the build for a value comparison.
 - **A rendered check.** `check_site_figures.py`, or a sibling check in `site-check.yml`, reads the rendered page and asserts:
-  - each new sentence appears, with no unsubstituted `{python}` left;
+  - each new sentence appears in visible text (not in hidden, `aria-hidden` or folded-code elements), with no unsubstituted `{python}` left;
   - its numbers are in the stated format.
 - **A numerical test** (marked `slow` if it needs to be) runs each case at a small fixed seed subset and checks:
   - the shape of the rows;
@@ -183,6 +188,7 @@ Both copies of the single-seed assertion change; Getting Started already frames 
   - any change to the inference code.
 - **Anti-goals:**
   - a single run's probability presented as the result;
+  - a claim about the exact posterior ranking of two against three, or a range beyond the observed minimum and maximum;
   - a summary number that is a literal rather than computed;
   - any budget's runs, the tenfold ones included, presented as the exact posterior or as truth;
   - a range over runs presented as a confidence interval or a recovery rate;
