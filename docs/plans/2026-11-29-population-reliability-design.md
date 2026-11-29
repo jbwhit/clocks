@@ -1,6 +1,6 @@
 # Echolocation population reliability, in its simplest form (design)
 
-Status: revised after Codex xhigh spec review rounds 1–4 (NOT YET at 398481e, 4a187eb, 5841e4e and e5786fa) round 5 with Gemini (both NOT YET at 439094b; its ruling simplified reproduction, see "Reproduction"), and round 6 (both NOT YET at 320d8a8, no Blocking or Critical). Trail on pull request #32. Track: the audit's P1 (`docs/audits/2026-11-17/README.md`, "Proportionality").
+Status: revised after Codex xhigh spec review rounds 1–4 (NOT YET at 398481e, 4a187eb, 5841e4e and e5786fa) round 5 with Gemini (both NOT YET at 439094b; its ruling simplified reproduction, see "Reproduction"), round 6 (both NOT YET at 320d8a8, no Blocking or Critical), and round 7 (both NOT YET at 1133192, one shared Important). Trail on pull request #32. Track: the audit's P1 (`docs/audits/2026-11-17/README.md`, "Proportionality").
 
 ## Intent
 
@@ -107,13 +107,13 @@ The subcommands:
     - a clean tree;
     - the committed manifest tracked by git and loading with `load_manifest()`;
     - `assets/echolocation_population_study.json` tracked by git and loading as a release against that manifest;
-    - the `--output` path absent (`os.path.lexists`), with its parent directory existing.
+    - the `--output` path, as given, absent by `os.path.lexists`, so a dangling symlink counts as present; then its resolved path absent too, with an existing parent directory.
 
     So it cannot run before a release file is committed. HEAD may be any revision; the comparison reports HEAD and the release's `generating_revision`.
   - **The cases:**
     - by default, the six diagnostic cases (below);
     - `--cases` takes known case ids, with no duplicates, run in `case_index` order; an empty or unknown list is refused.
-  - **The output path:** resolved first (`Path.resolve()`), and refused if it lies inside the repository's resolved `assets/` directory.
+  - **The output path:** after the `lexists` check on the path as given, it is resolved (`Path.resolve()`) and refused if it lies inside the repository's resolved `assets/` directory. Publication links to the resolved path.
   - **Its output:** a file with `"status": "reproduction"`, published with no-replace publication. It then prints the comparison (below) and exits 0, whatever the differences. Nonzero means only that it could not run.
 - **Workers.**
   - They are module-level functions with plain picklable arguments: the position as a tuple of floats, mass, range, the two seeds as Python ints, and the controls and acceptance as plain dicts. No mapping proxies are passed.
@@ -132,7 +132,9 @@ The subcommands:
     - every operation is a method of that context (`context.multiply`, `context.add`, `context.sqrt`), never an operator under `localcontext`;
     - `Inexact` and `FloatOperation` are not trapped;
     - a test checks that the result is unchanged when `DefaultContext` and the thread's context are altered first;
-  - each residual is converted exactly with `Decimal(float)`, then squared, summed and square-rooted at 40 digits;
+  - each residual is converted exactly with `Decimal.from_float(float(residual))`, as `_weight_normalization` does, which reads no context. `Decimal(float)` is not used: it consults the caller's thread context, raising if that traps `FloatOperation` and setting its flag otherwise;
+  - each converted residual is squared with `context.multiply`; the squares are accumulated left to right in x, y, z order (`context.add(context.add(sx, sy), sz)`), since fixed-precision addition is not associative; and the sum's square root is taken with `context.sqrt`, all at 40 digits;
+  - the fixture enables the `FloatOperation` trap in the caller's thread context and checks that the caller's flags are unchanged after scoring;
   - the result is rounded once to float with `float()`.
 
   This fixed computation is the study's definition of the position error. It is deterministic on every platform and Python version, since `decimal` is the same software everywhere. It is not claimed to be the correctly rounded binary64 norm.
@@ -149,7 +151,7 @@ The subcommands:
 ### `run_case`
 
 `run_case(truth_position, truth_mass, observation_seed, inference_seed, controls, acceptance) -> CaseOutcome`, in the analysis module:
-- it calls the existing public entry point `clocks._scenarios.run_echolocation_case`, with the manifest's controls. That function validates both seeds (`_nonnegative_seed`) and the truth's geometry (`_validate_echolocation_truth`), and computes the range itself;
+- it calls the existing validated entry point `clocks._scenarios.run_echolocation_case`, with the manifest's controls. That function validates both seeds (`_nonnegative_seed`) and the truth's geometry (`_validate_echolocation_truth`), and computes the range itself;
 - it scores the result with `score`;
 - it returns a `CaseOutcome`: `mean`, `position_error`, `mass_error`, `passed` and `scenario_passed`.
 
@@ -197,7 +199,7 @@ The subcommands:
 - **Sentence functions** write every run-dependent sentence of the page from `stratum_summary` and `overall_rate`, as page 7's do, and are tested on fixtures. Their exact copy is fixed by the plan, and contains no backticks.
 - **`population_study_figure(study, colors) -> Figure`,** private and uniquely named:
   - its module joins `LIBRARY_DRAWING_MODULES` at Stage 1;
-  - `matplotlib.pyplot` is imported inside the function, not at module level, so the `spawn` workers that import this module do not start Matplotlib;
+  - no Matplotlib or `clocks._style` import runs at module level: `pyplot`, `clocks._style` and the rest are imported inside the function, and `Figure` and `Palette` are imported for annotations only (`from __future__ import annotations` with `TYPE_CHECKING`). So the `spawn` workers that import this module do not start Matplotlib, and a test checks that importing the module leaves `matplotlib` out of `sys.modules` in a fresh interpreter;
   - the x axis is range in head circumradii, on a log scale from 2 to 8, with the stratum edges marked;
   - each stratum's rate is a point at its geometric mid-range, with its Wilson interval as a vertical bar, labelled `successes/n`;
   - the y axis runs from 0 to 1, at 750 × 420 in the house style.
@@ -252,7 +254,7 @@ It respects page 8's existing provenance guards (`PROVENANCE_VOCABULARY` in `tes
 - **Existing test contracts** are updated where the new page touches them, not loosened:
   - at Stage 1, `LIBRARY_DRAWING_MODULES`;
   - at Stage 2:
-    - the page and figure counts in `tests/test_site_figure_style.py`;
+    - the page counts in `tests/test_site_figure_style.py` (`len(PLOT_PAGES) == 9` and `len(FIGURE_PAGES) == 10`, and `test_plot_pages_are_exactly_the_known_nine`), and the figure contract's printed count;
     - `test_deploy_sentence_says_how_each_figure_is_redrawn` (`tests/test_generated_assets.py`);
     - `test_site_check_runs_when_the_figure_data_change` (`tests/test_site_check_workflow.py`).
 
