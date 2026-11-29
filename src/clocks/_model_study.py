@@ -155,7 +155,7 @@ def model_spread_figure(study: CaseStudy, colors: Palette) -> Figure:
 
     Call it inside ``with style(theme) as colors:``. Circles are the main runs,
     ranked by value within each count so coincident runs form a strip; the line
-    is their median; diamonds are the tenfold runs, in seed order.
+    beneath them is their median; diamonds are the tenfold runs, in seed order.
     """
     if len(study.tenfold.rows) > _MAX_TENFOLD_RUNS:
         raise ValueError(
@@ -183,6 +183,7 @@ def model_spread_figure(study: CaseStudy, colors: Palette) -> Figure:
             [study.main.median[column]] * 2,
             color=colors.ink,
             linewidth=2,
+            zorder=1.5,  # beneath the circles, so a strip of equal values shows
             gid=f"medians-{k}",
         )[0]
         tenfold = ax.plot(

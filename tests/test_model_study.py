@@ -460,6 +460,17 @@ def test_the_figure_uses_its_palette_roles(theme):
 
 
 @pytest.mark.parametrize("theme", THEMES)
+def test_each_median_line_lies_beneath_its_runs(theme):
+    """A strip of equal values stays visible: the median line never covers it."""
+    fig, _ = _draw(_study([[0.0, 0.4, 0.6]] * 30, [[0.0, 0.5, 0.5]] * 4), theme)
+    for k in (1, 2, 3):
+        median = one(fig, f"medians-{k}")
+        main = one(fig, f"main-runs-{k}")
+        assert median.get_zorder() < main.get_zorder(), k
+    plt.close(fig)
+
+
+@pytest.mark.parametrize("theme", THEMES)
 def test_coincident_runs_stay_visible(theme):
     main_rows = [[0.0, 0.4, 0.6]] * 30
     tenfold_rows = [[0.0, 0.5, 0.5]] * 4

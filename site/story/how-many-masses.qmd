@@ -75,16 +75,16 @@ need not have an equally good best fit. Evidence does not score the best fit
 anyway. It averages the likelihood over each model's prior, on its ordered,
 weak-field-valid support, and a model that can fit closely somewhere in that
 support can still earn lower evidence on average. That averaging *can* lower a
-larger model's evidence; it need not. The staircase in the one-mass figure,
-falling from one mass to three, is what these runs estimated, and it is the
-illustration here: the runs measure no share of prior volume. Complexity isn't
-punished by rule; it can be punished by arithmetic.
+larger model's evidence; it need not. The one-mass figure above is the
+illustration: it shows what these runs estimated, and the runs measure no share
+of prior volume. Complexity isn't punished by rule; it can be punished by
+arithmetic.
 
 ## Two masses
 
-Now the truth holds two masses, and the scenario is the animation's. One mass
-is out by misfit, not by the razor: no single source fits readings pulled by
-two separated ones. The live question is two against three.
+Now the truth holds two masses, and the scenario is the animation's. Whatever
+one mass loses here, it loses by misfit, not by the razor: no single source fits
+readings pulled by two separated ones. The live question is two against three.
 
 ```{python}
 #| code-fold: true
