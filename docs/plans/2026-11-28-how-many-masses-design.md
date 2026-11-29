@@ -100,7 +100,7 @@ The build approach (below) was chosen on 2026-11-28 ("dive in on your recommende
 ### Figure, one per case
 
 - The x axis is the candidate count (K = 1, 2, 3). The y axis is the posterior probability, from 0 to 1.
-- Each of the 30 main runs is a dot; dots are spread sideways (jitter or beeswarm) so they do not overlap. A short bar marks the median.
+- Each of the 30 main runs is a dot, laid out sideways so distinct values do not overlap. Runs with equal values form a visible strip rather than one dot; the caption and alt text say so (the plan fixes the layout). A short bar marks the median.
 - The four tenfold runs are a distinct marker per K, all four drawn, and labeled in a legend or the caption as runs with ten times the particles.
 - The true K is named on its axis label.
 - Light and dark renderings use the existing `renderings: [light, dark]` cell pattern, with the same `fig-cap` and the same `fig-alt` for both renderings.

@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-Status: revised after Codex xhigh plan review rounds 1 (NOT YET at 04a7662), 2 (NOT YET at 03f4270) and 3 (NOT YET at 32ecacf, no Blocking); trail on pull request #31.
+Status: revised after Codex xhigh plan review rounds 1 (NOT YET at 04a7662), 2 (NOT YET at 03f4270), 3 (NOT YET at 32ecacf, no Blocking) and 4 (NOT YET at f89d981, no Blocking); trail on pull request #31.
 
 **Goal:** Replace page 7's single-run numbers with a 30-seed spread, plus four runs at ten times the particles, for the existing two-mass scenario and a new one-mass case, all computed at site build time.
 
@@ -203,7 +203,7 @@ Status: revised after Codex xhigh plan review rounds 1 (NOT YET at 04a7662), 2 (
     - `xlim(0.5, 3.5)`; each K's points all lie inside its own band, `[K - 0.45, K + 0.45]`, so a group never crosses the midpoint to the next K.
   - **The main runs:** `colors.belief` circles (`marker="o"`, `markersize=4`, `alpha=0.6`). They are laid out in rank order, independently for each K: the run with the r-th smallest value (stable sort) sits at `K - 0.38 + 0.48 * r / (n - 1)`, and a lone run (`n == 1`) sits at `K - 0.14`. Distinct values show the distribution's shape left to right; equal values form an evenly spaced strip (about 3 pixels apart at 30 runs).
   - **The medians:** one `colors.ink` horizontal line per K, from `K - 0.38` to `K + 0.10`.
-  - **The tenfold runs:** `colors.belief_alt` diamonds (`marker="D"`, `markersize=5`, opaque), run `i` at `K + 0.18 + 0.07 * i`, so the last sits at `K + 0.39`. At the page's 100 dpi, adjacent diamonds' centres are about 13 pixels apart and a diamond is about 7 wide, leaving a clear gap between edges. The gap from a group's last diamond to the next K's first circle (0.23 units) is wider than the gap between the budgets within one K (0.08), so each group reads as its own.
+  - **The tenfold runs:** `colors.belief_alt` diamonds (`marker="D"`, `markersize=5`, `markeredgewidth=0`, opaque), run `i` at `K + 0.18 + 0.08 * i`, so the last sits at `K + 0.42`. At the page's 100 dpi, adjacent centres are about 16 pixels apart and a diamond's fill is about 10 wide, leaving about 6 pixels between edges. The gap from a group's last diamond to the next K's first circle (0.20 units) is wider than the gap between the budgets within one K (0.08), so each group reads as its own.
   - **The caption and the alt text** both say that the circles are the main runs, ranked by value within each count, so that coincident runs form a strip, and that the diamonds are the four runs at ten times the particles.
   - **A legend** naming `f"{n} runs, {N:,} particles"`, `"median"` and `f"{n10} runs, {N10:,} particles"`, from the study.
   - **gids** `main-runs`, `medians` and `tenfold-runs` on the artists, for the test.
@@ -223,7 +223,7 @@ Status: revised after Codex xhigh plan review rounds 1 (NOT YET at 04a7662), 2 (
   - **`test_the_figure_uses_its_palette_roles`**, in both `style("light")` and `style("dark")`: the main runs' colour equals `colors.belief`, the tenfold runs' colour `colors.belief_alt`, and the medians' colour `colors.ink`, with markers `"o"` and `"D"`.
   - **`test_coincident_runs_stay_visible`**, in both themes, after `fig.canvas.draw()`:
     - The fixture's tenfold rows are all `[0.0, 0.5, 0.5]`, and its 30 main rows are all 0 for K=1.
-    - In display coordinates (`ax.transData`), adjacent tenfold points per K leave at least 3 pixels between marker edges: the centre distance minus the diamond's width, `markersize * dpi / 72` pixels. Halving the spacing fails.
+    - In display coordinates (`ax.transData`), adjacent tenfold points per K leave at least 3 pixels between marker edges. The width subtracted is the marker's drawn fill: `MarkerStyle("D")`'s path, transformed by its own `get_transform()`, then `get_extents().width * markersize * dpi / 72`, plus the line's `markeredgewidth * dpi / 72` (0 here). So a spacing of 0.05 fails. The test also asserts `markeredgewidth == 0`.
     - Adjacent main points per K are at least 1.5 pixels apart (centre to centre), so a shrunken spacing fails, and a lone run sits at `K - 0.14`.
     - Every point lies strictly inside the axes' x and y limits.
 - [ ] **Step 2: Run them to see them fail.** Run `uv run pytest -q tests/test_model_study.py -k "figure or coincident"`. Expected: `ImportError` for `model_spread_figure`.
