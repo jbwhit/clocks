@@ -1,138 +1,196 @@
 # Echolocation population reliability, in its simplest form (design)
 
-Status: draft for review. Track: the audit's P1 (`docs/audits/2026-11-17/README.md`, "Proportionality").
+Status: revised after Codex xhigh spec review round 1 (NOT YET at 398481e; trail on pull request #32). Track: the audit's P1 (`docs/audits/2026-11-17/README.md`, "Proportionality").
 
 ## Intent
 
 `src/clocks/_reliability.py` (1,255 lines, about 2,300 lines of tests) generates and validates a frozen, preregistered population of 384 echolocation cases. Nothing runs them, so the module is imported by nothing outside `tests/` (audit P1).
 
-The original design, `docs/plans/2026-08-17-echolocation-population-reliability-design.md`, also planned checkpointing, a Fisher-information diagnostic, a bootstrap, nine report items and four figures.
+The original design, `docs/plans/2026-08-17-echolocation-population-reliability-design.md` ("the August design"), also planned checkpointing, a Fisher-information diagnostic, a bootstrap, a nine-item report and four figures.
 
 The owner's decision (2026-11-18), restated at this track's start: finish the study in its simplest form, with a runner, one interval formula and one figure, and no more protocol code.
 
 The decision of 2026-11-29 was the result goes on the Reproducibility page, with a link from page 8 ("Gravitational Echolocation"); the story's use of it is left to the story rewrite.
 
-**Success.** The 384 preregistered cases are run once, with the frozen controls, and the committed result is published as found.
-- The Reproducibility page shows each range band's success rate, with a 95% Wilson interval, in one figure and in computed prose.
-- Page 8 links to it.
-- No threshold, control or population is chosen after seeing the results.
+**Success.** The realized 384-case manifest is committed and reviewed. The 384 cases are then run once, from that manifest, with the frozen controls. The committed result is published as found:
+- the Reproducibility page shows each range band's success rate, with a nominal 95% Wilson interval, in one figure and in computed prose;
+- page 8 links to it.
+
+No threshold, control, population or reported subset is chosen after seeing the results.
 
 ## What already exists (read, 2026-11-29)
 
-- **The population.** `generate_release_manifest()` returns the frozen release: 384 cases, six equal-width strata on log-range from 2 to 8 head circumradii, 64 cases each. Within each stratum:
-  - direction is uniform on the sphere;
-  - log-range is uniform;
-  - log-mass is uniform on log(0.02) to log(0.08).
-
-  Each case has its own parameter, observation and inference seeds. `require_frozen_release()` checks a manifest against the pinned `RELEASE_SEMANTIC_SHA256`.
+- **The population.** `generate_release_manifest()` returns the frozen release: 384 cases, six equal-width strata on log-range from 2 to 8 head circumradii, 64 cases each.
+  - Within each stratum, direction is uniform on the sphere, log-range is uniform, and log-mass is uniform on log(0.02) to log(0.08).
+  - Each case has its own parameter, observation and inference seeds: full-width Python integers.
+  - `require_frozen_release()` checks a manifest against the pinned `RELEASE_SEMANTIC_SHA256`, and `write_manifest()` / `load_manifest()` write and read canonical, validated manifest bytes.
+  - No realized manifest is committed yet.
 - **What the manifest records:**
-  - **controls:** 80 observations, noise 0.001, 6,000 particles, `ess_target` 0.9, one rejuvenation step, proposal scale 1.5;
-  - **acceptance:** `position_error <= 1.0` and `mass_error <= 0.04`, inclusive;
-  - **preregistered intervals:** a 95% Wilson interval per stratum, and a stratified bootstrap (10,000 resamples) for the overall estimate.
-- **The case runner.** `clocks._scenarios._run_validated_echolocation_case(...)` runs one arbitrary truth with given seeds and controls, and returns an `EcholocationCaseResult` carrying `passed`, `position_error`, `mass_error` and further diagnostics. One manifest case took 3.5 s on the development Mac (macOS arm64), so 384 cases take about 22 minutes serially.
+  - **Controls:** 80 observations, noise 0.001, 6,000 particles, `ess_target` 0.9, one rejuvenation step, proposal scale 1.5.
+  - **Acceptance:** `position_error <= 1.0` and `mass_error <= 0.04`, inclusive.
+  - **Preregistered intervals:** a 95% Wilson interval per stratum, and a stratified bootstrap (10,000 resamples) for the overall estimate.
+- **The case runner.** `clocks._scenarios._run_validated_echolocation_case(...)` runs one arbitrary truth with given seeds and controls on the 27-clock cubic head.
+  - It returns an `EcholocationCaseResult` with the posterior `mean` (x, y, z, M), `position_error` (the Euclidean distance between the mean's position and the truth), `mass_error` (the absolute mass difference) and `passed`.
+  - `passed` is computed from the module constants `ECHO_PASS_POS_TOL` and `ECHO_PASS_MASS_TOL`, which equal the manifest's acceptance.
+  - Simulation and inference construct fresh PCG64 generators from the given seeds, so process scheduling does not change a case's random streams.
+- **One timing probe.** On 2026-11-29, during design, release case `echolocation-population-v1-release-s00-c000` was run once on the development Mac (macOS arm64) to measure cost: 3.5 s. Only its run time and result type were printed; its outcome (`passed`, errors, mean) was not looked at. 384 cases take about 22 minutes serially. No other release case has been run.
 
 ## Approaches
 
-- **A. A runner script writing a committed result file, a small analysis module, and a figure drawn at site build (chosen).**
-  - This follows the echolocation range study's pattern: `scripts/scan_echolocation_range.py` writes `assets/echolocation_range_study.json`, and the page draws its figure from that file at build.
-  - The 22-minute run happens once, by hand, and its output is committed.
+- **A. A committed manifest, then a runner writing one committed result file, a small analysis module, and a figure drawn at site build (chosen).**
+  - This follows the echolocation range study's pattern: `scripts/scan_echolocation_range.py` writes `assets/echolocation_range_study.json`, and the page draws its figure at build.
+  - The 22-minute release run happens once, by hand, after the review gate below.
 - **B. Run the study at site build time,** as page 7 does.
-  - About 22 minutes (or about 6 on four processes) on every build. That is too slow for the 15-minute site jobs, and it would re-roll a one-shot preregistered run on every build.
+  - It is too slow for the 15-minute site jobs, and would re-roll a one-shot preregistered run on every build.
   - Rejected.
-- **C. Build the original design** (checkpoint and resume, Fisher diagnostics, bootstrap, four figures).
+- **C. Build the August design in full** (checkpoint and resume, Fisher diagnostics, bootstrap, four figures).
   - The owner ruled this out.
 
 ## Design
 
-### Runner: `scripts/run_echolocation_population.py`
+### Stage 1: the frozen manifest, committed and reviewed before any release run
 
-- **Inputs, all from the manifest.** It builds the manifest with `generate_release_manifest()` and calls `require_frozen_release()` on it. Population, seeds, controls and acceptance come only from the manifest; there are no overrides.
-- **The run.** Each case goes through `_run_validated_echolocation_case`, with the case's position, mass, range, observation seed and inference seed, and the manifest's controls. Cases run in a process pool; results are collected in `case_index` order.
-- **The output.** One JSON file, `assets/echolocation_population_study.json`, written atomically (`clocks._reliability.write_manifest`'s pattern: temporary file, fsync, rename). No checkpoint or resume: a failed run is rerun from the start.
-- **A development mode** (`--cases N`) runs the first N cases per stratum into a path outside `assets/`. It exists for tests and smoke runs. It never writes the release file, and it marks its output as not a release.
+- **Write it.** `scripts/run_echolocation_population.py freeze` writes `generate_release_manifest()` to `assets/echolocation_population_manifest.json` with the existing `write_manifest()`, after `require_frozen_release()`. It refuses if that file exists.
+- **Commit and review it.** The manifest is committed with the runner, the analysis module and their tests, before the release run. That pushed commit, the "generating revision", is reviewed: Codex, and Gemini on escalation.
+- **The gate.** Only when the review returns SOUND ENOUGH TO IMPLEMENT on that SHA may the release run start.
+- **Every later reader** loads the committed manifest with `load_manifest()`, never by regenerating it. A test checks that the committed file loads, equals `generate_release_manifest()`, and has the pinned digest.
 
-### Result file (schema 1)
+### Stage 2: the runner, `scripts/run_echolocation_population.py`
+
+- **Three subcommands:** `freeze` (above), `release` and `reproduce`.
+- **`release`:**
+  - **Preconditions.** It refuses unless all of these hold:
+    - the working tree is clean;
+    - HEAD equals a commit given on the command line (`--revision <40-hex SHA>`, the reviewed generating revision);
+    - `assets/echolocation_population_study.json` does not exist.
+  - **The run.** It reads the manifest with `load_manifest()` and runs all 384 cases. It writes nothing unless every case completes, and the whole result validates with `load_population_study()` before it is written.
+  - **The write.** The write is atomic and never replaces an existing file: the temporary file is linked into place with `os.link` and then removed, so an existing destination fails instead of being replaced.
+- **`reproduce --output <path>`:**
+  - It runs a chosen set of cases (`--cases <case_id,...>`, or all), from the committed manifest, into an explicit output path.
+  - It refuses any path inside `assets/`.
+  - Its output is marked `"status": "reproduction"`.
+- **Development and smoke runs use no release case.**
+  - `run_case(truth_position, truth_mass, range_r, observation_seed, inference_seed, controls)` (in the analysis module, below) is tested on hand-written truths and seeds that are not in the manifest.
+  - Neither the runner's tests nor any smoke run executes a release case.
+- **Workers.**
+  - They are module-level functions taking plain picklable arguments: the position as a tuple of floats, mass, range, the two seeds as Python ints, and the controls as a plain dict. Mapping proxies from the frozen manifest are not passed.
+  - The pool uses the `spawn` start method, behind an `if __name__ == "__main__":` guard.
+  - Results are collected in `case_index` order. Any worker exception stops the run and publishes nothing.
+- **Inside a worker.** It converts the position to a float64 array, passes the seeds unchanged, and calls `_run_validated_echolocation_case` with the manifest's controls.
+- **`passed`.** The worker recomputes it from the manifest's acceptance thresholds (inclusive) and asserts that it agrees with the scenario's flag. A disagreement is an error, not a silent choice.
+
+### Result file: `assets/echolocation_population_study.json` (schema 1)
 
 - **Top level:**
-  - `schema_version: 1` and `study: "echolocation_population_v1"`;
-  - `manifest_sha256` (the release's semantic hash);
-  - the manifest's `controls` and `acceptance`, copied for readability, and checked equal to the manifest's on load;
-  - `environment`: Python, NumPy and SciPy versions, platform, machine;
+  - `schema_version: 1`, `study: "echolocation_population_v1"`, and `status`, which is `"release"` here (`"reproduction"` elsewhere);
+  - `manifest_sha256` (the manifest's semantic hash);
+  - `generating_revision`, the 40-hex SHA;
+  - `controls` and `acceptance`, copied from the manifest and checked equal to it on load;
+  - `environment`, an allowlist of exactly `python`, `numpy`, `scipy`, `os` (`platform.system()`), `os_release` (`platform.release()`) and `machine` (`platform.machine()`), so there are no paths, hostnames or user names;
   - `cases`.
-- **Per case, in `case_index` order:** `case_id`, `case_index`, `stratum_index`, `range_r`, `mass`, `passed`, `position_error` and `mass_error`. No other diagnostics (non-goal).
-- **Nothing derived.** No summary is stored. Every rate and interval is computed from `cases` when read, so the file cannot hold a summary that disagrees with its own cases.
+- **Per case, in `case_index` order:** `case_id`, `case_index`, `stratum_index`, `range_r`, `mass`, `mean` (four floats: x, y, z, M), `position_error`, `mass_error` and `passed`. No other diagnostics (non-goal).
+- **Nothing derived.** No summary is stored. Every rate and interval is computed from `cases` when read.
 
 ### Analysis module: `src/clocks/_population_study.py` (new, private)
 
-- **`load_population_study(path) -> PopulationStudy`.** It validates:
-  - the schema, study, the manifest hash against `RELEASE_SEMANTIC_SHA256`, and controls and acceptance against the manifest;
-  - 384 cases with `case_index` 0–383 in order, each `case_id` and `stratum_index` equal to the manifest's case;
-  - `passed` equal to the acceptance rule applied to its errors, inclusive.
+- **`load_population_study(path, *, status="release") -> PopulationStudy`.** It reads strict JSON: duplicate keys rejected, as `_reliability._decode_manifest_json` does, and unknown or missing fields rejected at every level. Then it checks:
+  - the schema, study and `status`, so a `"reproduction"` file never loads as a release;
+  - that `manifest_sha256` equals the committed manifest's, that `controls` and `acceptance` equal it, and that the environment has exactly the allowlisted keys;
+  - 384 cases with `case_index` 0–383 in order;
+  - for each case, that `case_id`, `stratum_index`, `range_r` and `mass` equal the manifest's case exactly;
+  - that `mean` holds four finite floats, with finite positive mass;
+  - that `position_error` and `mass_error` are finite and nonnegative, and equal the errors recomputed from `mean` and the manifest's truth (the Euclidean distance, and the absolute mass difference) within `1e-12` relative;
+  - that `passed` equals the acceptance rule applied to those errors, inclusive.
 
-  It raises `ValueError` naming the first mismatch.
+  Types are strict: JSON booleans for `passed`, integers for indices, and floats or integers for numbers, never strings. It raises `ValueError` naming the first problem.
+- **`run_case(...)`** (see the runner) returns the per-case record.
 - **`wilson_interval(successes: int, n: int, confidence: float = 0.95) -> tuple[float, float]`.** The score interval, the one interval formula:
-  - `z` is the standard normal quantile at `1 - (1 - confidence) / 2` (1.959963984540054 at 0.95);
-  - `center = (k + z²/2) / (n + z²)`;
-  - `half = z * sqrt(k (n - k) / n + z²/4) / (n + z²)`.
+  - `z` is the standard normal quantile at `1 - (1 - confidence) / 2`, which is 1.959963984540054 at 0.95;
+  - `center = (k + z²/2) / (n + z²)`, and `half = z * sqrt(k (n - k) / n + z²/4) / (n + z²)`;
+  - the bounds are clipped to [0, 1], giving `[0, 0.056624]` at k = 0 and `[0.943376, 1]` at k = n for n = 64.
 
-  It is exact at `k = 0` and `k = n` (bounds clipped to [0, 1]). It raises `ValueError` for `n <= 0`, or `k` outside `[0, n]`.
+  It raises `ValueError` for `n <= 0`, `k` outside `[0, n]`, or `confidence` not a finite number in (0, 1). The intervals are nominal 95% pointwise intervals. Their coverage is approximate.
 - **`stratum_summary(study) -> tuple[StratumSummary, ...]`:** per stratum, the lower and upper range edges (`RELIABILITY_RANGE_STRATUM_EDGES`), `n`, `successes`, the rate and the Wilson bounds.
-- **`overall_rate(study) -> float`:** the equal-weighted mean of the six stratum rates, the estimate of the log-uniform population's success probability. It has no interval (see the preregistration departure below).
+- **`overall_rate(study) -> float`:** the equal-weighted mean of the six stratum rates. It estimates the success probability over the declared log-uniform population.
+  - With equal allocation it equals total successes / 384 numerically, but the design is stratified, so it is presented as a stratified mean, not one binomial sample.
+  - It has no interval; see the departures.
 - **`population_study_figure(study, colors) -> Figure`.** A uniquely named `*_figure`, so its module joins `LIBRARY_DRAWING_MODULES`. It is kept private: `clocks.viz.__all__` and the 0.2.0 upgrade note stay frozen, and the page imports the module, as page 7 does.
-  - The x axis is range in head circumradii, on a log scale from 2 to 8, with the stratum edges marked.
-  - Each stratum's rate is a point at its geometric mid-range, with its Wilson interval as a vertical bar, labelled with `successes/n`.
-  - The y axis is the success probability, from 0 to 1.
-  - The house style is used (`clocks._style`), at 750 × 420.
+  - The x axis is range in head circumradii, log scale, from 2 to 8, with the stratum edges marked.
+  - Each stratum's rate is a point at its geometric mid-range, with its Wilson interval as a vertical bar, labelled `successes/n`.
+  - The y axis is the success probability, from 0 to 1, at 750 × 420 in the house style.
+
+### Cross-platform reproduction (a diagnostic, not a gate)
+
+- **The release is one run on one platform, and the page says so.** Small numerical differences on another platform can change adaptive tempering or resampling, and with them a case's posterior. The criterion is fixed now, before any release run.
+- **Gated, everywhere:**
+  - the frozen inputs, exactly: the committed manifest loads, equals regeneration, and has its digest;
+  - the release file's internal consistency, through `load_population_study`.
+- **Diagnostic, not gated.**
+  - `reproduce` reruns the first case of each stratum (six cases, `…-s0N-c000`). A comparison prints, per case, the differences in `mean`, `position_error`, `mass_error` and `passed` against the release.
+  - The pull request records that comparison run on the development Mac and on CI's Linux runner (a manual workflow step, or a slow test that reports without asserting equality).
+  - A mismatch is reported in the pull request and does not fail CI. The Reproducibility page describes the result as belonging to the recorded run.
 
 ### Reproducibility page
 
-A new subsection, "Echolocation population study", after "Echolocation range study", holds:
-- **The population and the rule,** in fixed prose:
-  - 384 cases, six log-range bands from 2 to 8 head-radii with 64 cases each, random direction and log-uniform mass from 0.02 to 0.08;
-  - the frozen controls, and the pass rule.
-- **The departures from the 2026-08-17 preregistration,** stated plainly:
+A new subsection, "Echolocation population study" (anchor `#sec-population-study`), after "Echolocation range study". It holds the following.
+- **What was studied**, in fixed prose:
+  - the 27-clock cubic head and the inference prior;
+  - 384 cases, six log-range bands from 2 to 8 head circumradii with 64 cases each, random direction, log-uniform mass from 0.02 to 0.08;
+  - the frozen controls;
+  - the pass rule: position error at most 1.0 and mass error at most 0.04, the same rule as the range study.
+- **How it differs from the range study:** a randomized population, not the fixed-direction, fixed-mass sweep. The estimate is conditional on the declared head, population, noise, observation count, prior and filter controls.
+- **The departures from the August design**, stated plainly, with a link to it:
   - the overall estimate is reported without its preregistered stratified-bootstrap interval;
-  - the preregistered secondary metrics, Fisher diagnostics and further figures are not produced.
+  - the preregistered secondary metrics, Fisher diagnostics, report table and three further figures are not produced: one figure and computed prose replace the six-row table;
+  - there is no checkpoint or resume;
+  - the result file stores the posterior mean and the two errors, not the full diagnostics;
+  - the story's explanation of the result is deferred to the story rewrite;
+  - one release case was run for timing before the release, with its outcome not inspected.
+
+  The pass rule and the two errors are kept as preregistered.
 - **The result:**
-  - the figure (code-folded cell, `renderings: [light, dark]`, the same `fig-cap` and `fig-alt` for both, the alt text static);
-  - computed prose: one sentence per band, or one sentence listing all six, with `successes/n` and the Wilson interval rounded to two decimals; and one sentence for the overall equal-weighted rate. Every number is an inline expression from `stratum_summary` and `overall_rate`, as on page 7. No fixed sentence states a result.
-- **How to reproduce,** in fixed prose: the command (`uv run scripts/run_echolocation_population.py`), the run time, and that floating-point differences across platforms can change individual cases (see Reproducibility below).
+  - **The figure:** a code-folded cell, `renderings: [light, dark]`, `fig-cap` and `fig-alt` each as a two-entry list of identical strings, and static alt text.
+  - **Computed prose:** one sentence listing all six bands with `successes/n` and the Wilson interval, rounded to two decimals; one sentence for the overall stratified mean, named as such, with the absence of its preregistered interval said beside it.
+  - **Every number is an inline expression** from `stratum_summary` and `overall_rate`, as on page 7. No fixed sentence states a result.
+- **How to reproduce,** in fixed prose:
+  - the commands, `uv run --locked scripts/run_echolocation_population.py reproduce --output <path> [--cases …]` at the generating revision;
+  - the run time;
+  - the cross-platform caveat.
 
 ### Page 8 ("Gravitational Echolocation")
 
-One fixed sentence, beside the range-study result, linking to the new subsection. It names what the study is, a population of random directions, masses and ranges, and states no result. The story's use of the result waits for the story rewrite.
+One fixed sentence, beside the range-study result, linking to `../reproduce/reproducibility.qmd#sec-population-study`. It names the study as a population of random directions, masses and ranges, and states no result.
 
 ### Guards and checks
 
-- **The site checks** list the Reproducibility page and its figure:
-  - `EXPECTED_FIGURES` in `scripts/check_site_figures.py`, with its alt text in `EXPECTED_ALT`;
-  - `PLOT_PAGES` in `tests/test_site_figure_style.py`.
-  
-  The figure count in the contract line rises by one.
-- **Source guards,** as page 7 has, for the new subsection: the inline expressions are pinned, and there is no number literal in the new result prose outside the stated configuration (384, 64, six, 2–8, 0.02–0.08, the controls).
+- **The site wiring:**
+  - `EXPECTED_FIGURES`, `EXPECTED_ALT` and `EXPECTED_PROSE` gain the Reproducibility page (its figure, its alt, and its computed sentences in order);
+  - `PLOT_PAGES` gains the page;
+  - the figure contract's page and figure counts rise accordingly;
+  - `scripts/check_site_links.py` gains a contract row for the page-8 link to `sec-population-study`;
+  - `.github/workflows/site-check.yml`'s `paths:` filter gains `assets/echolocation_population_study.json` and `assets/echolocation_population_manifest.json`.
+- **Source guards,** as page 7 has, for the new subsection:
+  - the inline expressions are pinned;
+  - no number literal appears in the result prose outside the stated configuration (384, 64, six, 2–8, 0.02–0.08, the controls and the pass rule);
+  - "head circumradii" is used consistently.
 - **Unit tests:**
-  - `wilson_interval` against hand values, the bounds `k = 0` and `k = n`, and error cases;
-  - `load_population_study`'s rejections (wrong hash, controls, case order, case identity, a `passed` flag inconsistent with its errors);
+  - `wilson_interval`: hand values, k = 0 and k = n at n = 64, and the error cases;
+  - `load_population_study`: each rejection listed above, on hand-made files, plus acceptance of a valid one;
   - `stratum_summary` and `overall_rate` on fixtures;
-  - the figure's plotted points and bars read back from the artists.
-- **Run tests:** a slow test runs the runner in development mode on one case per stratum and checks the output's shape, its consistency with the manifest, and that `load_population_study` accepts it once its mode is set aside.
-
-### Reproducibility across platforms
-
-The committed result comes from one run on the development Mac. SMC on another platform can differ in the low bits and, near the pass limits, in a case's `passed` flag. The page says the result belongs to that run. Two checks hold the file to the code:
-- a slow test reruns a few committed cases (the first of each stratum) and compares `position_error` and `mass_error` with a relative tolerance that the plan measures (the replay track's lesson: compare computed values at a tolerance, never bit for bit);
-- `load_population_study` checks the file's internal consistency.
-
-Whether CI's Linux runner reproduces the chosen cases within that tolerance is measured on the pull request's first ready run, and the tolerance is set from it.
+  - the figure's plotted points and bars, read back from the artists;
+  - the runner's preconditions (dirty tree, wrong revision, existing release, output inside `assets/`) and its no-replace write;
+  - `run_case` on non-release truths.
 
 ## Goals, non-goals, anti-goals
 
 - **Goals:**
-  - the runner;
+  - the committed, reviewed manifest;
+  - the runner with its gates;
   - the committed result;
   - the analysis module with the one interval formula;
   - the figure and computed prose on the Reproducibility page;
-  - the link from page 8.
+  - the link from page 8;
+  - the recorded cross-platform comparison.
 - **Non-goals:**
   - the stratified bootstrap;
   - the Fisher or local-identifiability diagnostics (`local_identifiability` stays as it is, unused);
@@ -142,23 +200,24 @@ Whether CI's Linux runner reproduces the chosen cases within that tolerance is m
   - changing any control, the population or the pass rule;
   - story changes beyond the one link.
 - **Anti-goals:**
-  - choosing a threshold, a control or a stratum to report after seeing the results;
-  - rerunning the release with different seeds or controls because of its outcome;
-  - describing the 384 cases as one homogeneous binomial sample (the overall rate is a stratified mean);
+  - running any release case before the gate, beyond the disclosed timing probe;
+  - choosing a threshold, control, stratum or subset to report after seeing results;
+  - rerunning the release because of its outcome;
+  - describing the 384 cases as one homogeneous binomial sample;
   - a fixed prose sentence that states a result;
-  - generalizing beyond the declared head, population, noise, observation count and controls.
+  - generalizing beyond the declared head, population, noise, observation count, prior and controls.
 
 ## Constraints
 
-- **Frozen inputs.** The release population and controls are fixed: the runner reads them only from `generate_release_manifest()`, and `require_frozen_release()` must pass.
+- **Frozen inputs.** The runner reads the population only from the committed manifest, through `load_manifest()`.
 - **The public API stays at 0.2.0.**
 - **House figure style,** both themes, and the figure contract.
-- **The site build stays within its time limits.** The page only reads the committed file, so it adds only the figure.
-- **Public repository:** no local paths in committed files, the result file's `environment` field included (versions and platform only, no paths or user names).
+- **The site build** only reads the committed files.
+- **Public repository:** no local paths, hostnames or user names in committed files.
 
 ## Left to the builder (the plan settles each)
 
-- The pool size, and how the runner reports progress.
+- The pool size, and progress reporting.
 - The figure's marker and colour roles within the palette.
 - The exact prose, held to the structure above and the anti-goals.
-- The reproduction tolerance and which cases the slow test reruns, measured.
+- How the Linux comparison is run on CI (a manual workflow or a non-asserting slow test).
