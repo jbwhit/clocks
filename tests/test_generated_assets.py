@@ -228,6 +228,13 @@ def test_landing_page_links_to_the_figure_provenance_section() -> None:
     assert "{#sec-figures}" in provenance
 
 
+def test_echolocation_links_to_the_population_study_section() -> None:
+    story = (ROOT / "site/story/gravitational-echolocation.qmd").read_text()
+    link = "../reproduce/reproducibility.qmd#sec-population-study"
+    assert story.count(f"]({link})") == 1
+    assert "../reproduce/reproducibility.qmd#sec-figures" in story
+
+
 @pytest.mark.parametrize(
     ("name", "expected_hash"), RETIRED_VISUALS.items(), ids=list(RETIRED_VISUALS)
 )
@@ -306,7 +313,8 @@ def test_deploy_sentence_says_how_each_figure_is_redrawn() -> None:
     assert (
         "so every figure and animation is redrawn at deploy time: most figures by "
         "running the model again from source, and the density figure, the "
-        "range-study figure and the six animations from committed data files."
+        "range-study figure, the population-study figure and the six animations "
+        "from committed data files."
     ) in page
     assert "demo GIFs" not in page
     assert "committed images" not in page

@@ -280,6 +280,12 @@ CONTRACT: list[tuple[str, str, str, str | None]] = [
         "reproduce/reproducibility.html",
         "sec-figures",
     ),
+    (
+        "content",
+        "story/gravitational-echolocation.html",
+        "reproduce/reproducibility.html",
+        "sec-population-study",
+    ),
 ]
 
 _VOID = {

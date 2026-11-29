@@ -37,8 +37,8 @@ Four workflows run on GitHub Actions:
 - [`site.yml`](https://github.com/jbwhit/clocks/blob/main/.github/workflows/site.yml)
   is triggered by each push to `main` and re-renders and redeploys this site, so every
   figure and animation is redrawn at deploy time: most figures by running the
-  model again from source, and the density figure, the range-study figure and
-  the six animations from committed data files.
+  model again from source, and the density figure, the range-study figure,
+  the population-study figure and the six animations from committed data files.
 - [`site-check.yml`](https://github.com/jbwhit/clocks/blob/main/.github/workflows/site-check.yml)
   renders this site and runs the link and figure checks on non-draft pull
   requests targeting `main` that touch the site, the library, or the data the
@@ -148,6 +148,105 @@ regression cases, not a population reliability estimate. SMC evidence is
 similarly a
 consistent Monte Carlo estimator with finite-particle sampling error, not a
 deterministic exact integral.
+
+### Echolocation population study {#sec-population-study}
+
+The study used a 27-clock cubic head and a uniform inference prior over
+positions in the box $[-16, 16]^3$ and masses in $[0.005, 0.15]$,
+conditioned on weak-field validity. The committed manifest defines 384 cases
+in six equal-width log-range bands from 2 to 8 head circumradii, with 64
+cases per band. Within each band, log-range was uniform, directions were
+uniform on the sphere, and masses were log-uniform from 0.02 to 0.08.
+
+The study used the same filter controls and inclusive pass rule as the
+range study. The filter used 80 observations, noise standard deviation
+0.001, 6,000 particles, an ESS target of 0.9, one rejuvenation step, and
+proposal scale 1.5. A case passed when the position error was at most 1.0
+and the mass error was at most 0.04.
+
+The range study held direction and mass fixed while sweeping range. This
+study draws from a randomized population to estimate a success rate
+conditional on the declared head, population, noise, observation count,
+inference prior, and filter controls.
+
+The implementation departs from the
+[August design](https://github.com/jbwhit/clocks/blob/main/docs/plans/2026-08-17-echolocation-population-reliability-design.md).
+One figure and computed prose replace the six-row table. The overall estimate
+omits the stratified-bootstrap interval, and the report omits secondary
+metrics, Fisher diagnostics, and further figures. The runner has no
+checkpoint, resume, or figure-rendering subcommand. For each case, the
+result stores the posterior mean, the two errors, and the pass flags
+alongside the case identifiers and inputs. The files are
+`assets/echolocation_population_{manifest,study}.json` in place of
+`docs/reliability/echolocation_population_v1_{manifest,results}.json`.
+The pass rule and both errors follow the preregistration. The position
+error uses floating-point subtraction for the residuals, then a fixed
+40-digit decimal calculation for the norm before conversion back to float.
+The explanation in the story is deferred to the story rewrite.
+
+Before the manifest was frozen or reviewed, a timing probe on macOS arm64
+ran `echolocation-population-v1-release-s00-c000` on 2026-11-29 and took
+3.5 seconds. Only the elapsed time and result type were printed. The
+posterior mean, errors, and pass flag were left uninspected.
+
+```{python}
+#| code-fold: true
+from pathlib import Path
+
+from clocks._population_study import (
+    bands_sentence,
+    overall_sentence,
+    population_study_figure,
+    read_population_study,
+)
+from clocks._reliability import load_manifest
+from clocks.viz import THEMES, show, style
+
+manifest = load_manifest(Path("../../assets/echolocation_population_manifest.json"))
+study = read_population_study(Path("../../assets/echolocation_population_study.json"), manifest)
+```
+
+```{python}
+#| code-fold: true
+#| renderings: [light, dark]
+#| fig-cap:
+#|   - "Echolocation success rate by range band in the committed population study. The lines through the points show nominal pointwise Wilson intervals. The labels above the bands give the pass counts."
+#|   - "Echolocation success rate by range band in the committed population study. The lines through the points show nominal pointwise Wilson intervals. The labels above the bands give the pass counts."
+#| fig-alt:
+#|   - "Dot plot of success rate across six bands on a logarithmic range axis in head circumradii. Each band has a dot for the success rate, a vertical line for its Wilson interval, and a label above it giving the number of passes out of all cases in the band."
+#|   - "Dot plot of success rate across six bands on a logarithmic range axis in head circumradii. Each band has a dot for the success rate, a vertical line for its Wilson interval, and a label above it giving the number of passes out of all cases in the band."
+for theme in THEMES:
+    with style(theme) as colors:
+        fig = population_study_figure(study, colors)
+        show(fig)
+```
+
+`{python} bands_sentence(study)`
+
+`{python} overall_sentence(study)`
+
+From a clean checkout with the committed manifest and release, run the
+command below. Replace `<path>` with a new output path in an existing
+directory outside `assets/`. The four variables are set to 1 for one
+BLAS/OpenMP thread per worker, as in the release run.
+
+```sh
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 \
+  uv run --locked scripts/run_echolocation_population.py reproduce --output "<path>"
+```
+
+The full release took about 268 seconds with 5 workers. On the release
+machine, the six-case reproduction took about six seconds and matched the
+release bit for bit for the first case in each band.
+
+The estimate belongs to the recorded run on the recorded platform. CI checks
+that the scorer agrees with the stored errors and classifications given the
+stored means. Inference itself was not rerun on Linux. Small arithmetic
+differences can change which particles are resampled or accepted, with
+potentially material effects on the posterior. The size of that effect is
+unmeasured. A fabricated file with internally consistent records could pass
+the loader's checks. The pull request records the review gate, run, and release
+commit as evidence of how the means were generated.
 
 ## Locked Python dependencies
 

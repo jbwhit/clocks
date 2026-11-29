@@ -168,6 +168,10 @@ the settings were fixed before these seeds were run. The physically robust
 trend is the signal scaling: the differential gradient falls as $1/R^2$,
 while the curvature that helps separate mass from range falls as $1/R^3$.
 
+A separate [echolocation
+population study](../reproduce/reproducibility.qmd#sec-population-study)
+sampled random directions, masses, and ranges.
+
 ## Verdict
 
 The surrogate poses a coherent inverse problem inside its $|2\Phi|\le0.1$

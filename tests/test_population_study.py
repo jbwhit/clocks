@@ -5,6 +5,7 @@ import math
 import statistics
 import subprocess
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import matplotlib.colors
@@ -37,14 +38,30 @@ from clocks._population_study import (
 from clocks._reliability import (
     RELIABILITY_RANGE_STRATUM_EDGES,
     generate_release_manifest,
+    load_manifest,
 )
 from clocks._scenarios import ECHO_R_HEAD
 from clocks._style import THEMES, style
 
 _MANIFEST = generate_release_manifest()
+ROOT = Path(__file__).resolve().parents[1]
 CONTROLS = _MANIFEST["controls"]
 ACCEPTANCE = _MANIFEST["acceptance"]
 ZERO = (0.0, 0.0, 0.0)
+
+
+def test_the_committed_release_loads(tmp_path: Path) -> None:
+    assets = ROOT / "assets"
+    manifest = load_manifest(assets / "echolocation_population_manifest.json")
+    release = assets / "echolocation_population_study.json"
+    assert len(read_population_study(release, manifest).cases) == 384
+
+    document = json.loads(release.read_bytes())
+    document["cases"][0]["mass_error"] += 0.01
+    changed = tmp_path / release.name
+    changed.write_bytes(encode(document))
+    with pytest.raises(ValueError, match=r"cases\[0\]\.mass_error must be"):
+        read_population_study(changed, manifest)
 
 
 def test_score_classifies_inclusively_at_both_cutoffs():
