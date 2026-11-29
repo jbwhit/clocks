@@ -1,6 +1,6 @@
 # Echolocation population reliability, in its simplest form (design)
 
-Status: revised after Codex xhigh spec review rounds 1–4 (NOT YET at 398481e, 4a187eb, 5841e4e and e5786fa) and round 5 with Gemini (both NOT YET at 439094b). Round 5's ruling simplified reproduction (see "Reproduction"). Trail on pull request #32. Track: the audit's P1 (`docs/audits/2026-11-17/README.md`, "Proportionality").
+Status: revised after Codex xhigh spec review rounds 1–4 (NOT YET at 398481e, 4a187eb, 5841e4e and e5786fa) round 5 with Gemini (both NOT YET at 439094b; its ruling simplified reproduction, see "Reproduction"), and round 6 (both NOT YET at 320d8a8, no Blocking or Critical). Trail on pull request #32. Track: the audit's P1 (`docs/audits/2026-11-17/README.md`, "Proportionality").
 
 ## Intent
 
@@ -57,7 +57,7 @@ No threshold, control, population or reported subset is chosen after seeing the 
 - `assets/echolocation_population_manifest.json`, written by `freeze`.
 
 The pushed SHA that holds all of this is the "generating revision". The pull request is marked ready at that SHA, so CI runs the whole suite on Linux, the scorer fixtures included. Then it is reviewed:
-- **The gate.** Codex returns SOUND ENOUGH TO IMPLEMENT on that exact SHA, with Gemini if the escalation rule applies; CI is green on it; and the verdict is posted on the pull request.
+- **The gate.** Codex returns an approving verdict on that exact SHA (the review prompt asks for `SOUND ENOUGH TO RUN THE RELEASE` or `NOT YET`), with Gemini if the escalation rule applies; CI is green on it; and the verdict is posted on the pull request.
 - **A process rule, not a code check.** Only then may `release` run. The coordinator enforces this and records it on the pull request: the verdict, then the run, then the release commit. The runner cannot see a review verdict, and the design does not make it try.
 
 **Stage 2, in the same pull request after the gate.**
@@ -105,7 +105,9 @@ The subcommands:
 - **`reproduce --output <path> [--cases <case_id,...>]`**
   - **Preconditions:**
     - a clean tree;
-    - `assets/echolocation_population_study.json` tracked by git and loading as a release.
+    - the committed manifest tracked by git and loading with `load_manifest()`;
+    - `assets/echolocation_population_study.json` tracked by git and loading as a release against that manifest;
+    - the `--output` path absent (`os.path.lexists`), with its parent directory existing.
 
     So it cannot run before a release file is committed. HEAD may be any revision; the comparison reports HEAD and the release's `generating_revision`.
   - **The cases:**
@@ -125,7 +127,11 @@ The subcommands:
 
 - **The residuals** are float64 subtractions. IEEE subtraction is correctly rounded, so they are the same on every platform.
 - **`position_error`** is the Euclidean norm of the three residuals, computed in decimal under an explicit, fixed context:
-  - the context is `decimal.Context(prec=40, rounding=ROUND_HALF_EVEN)`, constructed fresh, not inherited from the caller, with the default traps;
+  - the context is fully explicit, so nothing comes from the mutable `decimal.DefaultContext` or the caller's thread context:
+    - it follows `_weight_normalization._isolated_context`'s pattern: `Context(prec=40, rounding=ROUND_HALF_EVEN, Emin=MIN_EMIN, Emax=MAX_EMAX, capitals=1, clamp=0, flags=[], traps=[InvalidOperation, DivisionByZero, Overflow])`;
+    - every operation is a method of that context (`context.multiply`, `context.add`, `context.sqrt`), never an operator under `localcontext`;
+    - `Inexact` and `FloatOperation` are not trapped;
+    - a test checks that the result is unchanged when `DefaultContext` and the thread's context are altered first;
   - each residual is converted exactly with `Decimal(float)`, then squared, summed and square-rooted at 40 digits;
   - the result is rounded once to float with `float()`.
 
@@ -142,18 +148,18 @@ The subcommands:
 
 ### `run_case`
 
-`run_case(truth_position, truth_mass, range_r, observation_seed, inference_seed, controls, acceptance) -> CaseRecord`, in the analysis module:
-- it runs `_validate_echolocation_truth` on its arguments, since it accepts arbitrary truths;
-- it calls `_run_validated_echolocation_case`, with the position converted to float64 and the seeds unchanged;
-- it scores the result with `score`.
+`run_case(truth_position, truth_mass, observation_seed, inference_seed, controls, acceptance) -> CaseOutcome`, in the analysis module:
+- it calls the existing public entry point `clocks._scenarios.run_echolocation_case`, with the manifest's controls. That function validates both seeds (`_nonnegative_seed`) and the truth's geometry (`_validate_echolocation_truth`), and computes the range itself;
+- it scores the result with `score`;
+- it returns a `CaseOutcome`: `mean`, `position_error`, `mass_error`, `passed` and `scenario_passed`.
 
-The worker adds the case's `case_id`, `case_index` and `stratum_index` to form the stored record.
+**The worker forms the stored record** from the outcome plus the manifest's `case_id`, `case_index`, `stratum_index`, `range_r` and `mass`, copied from the manifest, never from the validator. The validator recomputes the range in binary64, and Codex found that it differs from the manifest's value for 139 of the 384 cases.
 
 ### Result file: `assets/echolocation_population_study.json` (schema 1)
 
 - **Top level:**
   - `schema_version: 1`, `study: "echolocation_population"` and `study_version: 1` (matching the manifest's fields), and `status: "release"`;
-  - `manifest_sha256`, `generating_revision` (40 lowercase hex characters), `controls` and `acceptance` (copied from the manifest);
+  - `manifest_semantic_sha256`, the loaded manifest's `semantic_sha256` (equal to `RELEASE_SEMANTIC_SHA256`, not the hash of the file's bytes), `generating_revision` (40 lowercase hex characters), `controls` and `acceptance` (copied from the manifest);
   - `environment`, with exactly `python`, `numpy`, `scipy`, `os`, `os_release` and `machine` (from `platform`), each a non-empty string, so it holds no paths, hostnames or user names;
   - `cases`.
 - **Per case, in `case_index` order:** `case_id`, `case_index`, `stratum_index`, `range_r`, `mass`, `mean` (four floats: x, y, z, M), `position_error`, `mass_error`, `passed` and `scenario_passed`.
@@ -163,9 +169,9 @@ The worker adds the case's `case_id`, `case_index` and `stratum_index` to form t
 ### The analysis module: `src/clocks/_population_study.py` (new, private)
 
 - **`load_population_study(data: bytes, manifest) -> PopulationStudy`**, release files only, with a path wrapper `read_population_study(path, manifest)`. The manifest is passed in, loaded from the committed file by the caller (the runner, the tests and the page cell). The library reads no `assets/` path itself.
-  - **Strict JSON:** duplicate keys and `NaN`/`Infinity` are rejected, as `_reliability._decode_manifest_json` does, and so is any unknown or missing field at every level.
+  - **Strict JSON:** duplicate keys are rejected with an `object_pairs_hook` (as `_reliability._decode_manifest_json` does), and so are `NaN` and `Infinity` with a `parse_constant` that raises. Any unknown or missing field is rejected at every level.
   - **Strict types:** JSON booleans for the flags; integers, never booleans, for indices and counts; finite numbers, never booleans or strings, for the values. `-0.0` is accepted as zero only where zero is allowed.
-  - **The header:** `schema_version`, `study`, `study_version` and `status == "release"`. `manifest_sha256` equals the manifest's digest. `controls` and `acceptance` equal the manifest's, compared with the same strict number rules. The environment keys are exactly the allowlist.
+  - **The header:** `schema_version`, `study`, `study_version` and `status == "release"`. `manifest_semantic_sha256` equals the manifest's `semantic_sha256`. `controls` and `acceptance` equal the manifest's, compared with the same strict number rules. The environment keys are exactly the allowlist.
   - **The cases:** 384 of them, with `case_index` 0–383 in order. For each:
     - `case_id`, `stratum_index`, `range_r` and `mass` equal the manifest's case exactly;
     - `mean` holds four finite floats, with positive mass;
@@ -176,8 +182,8 @@ The worker adds the case's `case_id`, `case_index` and `stratum_index` to form t
 - **`load_reproduction(data: bytes, manifest) -> Reproduction`.** It applies the same strict JSON, type, header (with `status == "reproduction"`) and per-case checks, with two differences:
   - the cases are a non-empty subset, matched to the manifest by `case_id` and `case_index`, unique, in `case_index` order;
   - `scenario_passed` may differ from `passed`.
-- **`compare_reproduction(reproduction, release) -> tuple[CaseComparison, ...]`.** Per reproduced case, it gives the differences in `mean`, `position_error` and `mass_error`, and both `passed` and `scenario_passed` from each side.
-  - It also reports whether all six diagnostic ids are present. A comparison without all six is labelled incomplete; extra cases are listed too.
+- **`compare_reproduction(reproduction, release) -> tuple[CaseComparison, ...]`.** One row per reproduced case, in `case_index` order: the differences in `mean`, `position_error` and `mass_error`, and both `passed` and `scenario_passed` from each side.
+  - Completeness belongs to the `reproduce` command, not this function. It prints any of the six diagnostic ids missing from the run, and any extra ids run, and labels a run without all six as incomplete.
 - **`wilson_interval(successes: int, n: int, confidence: float = 0.95) -> tuple[float, float]`,** the score interval and the one interval formula:
   - `z = -Φ⁻¹((1 - confidence) / 2)` (`scipy.stats.norm.ppf`), which is 1.959963984540054 at 0.95;
   - `center = (k + z²/2) / (n + z²)` and `half = z * sqrt(k (n - k) / n + z²/4) / (n + z²)`;
@@ -191,6 +197,7 @@ The worker adds the case's `case_id`, `case_index` and `stratum_index` to form t
 - **Sentence functions** write every run-dependent sentence of the page from `stratum_summary` and `overall_rate`, as page 7's do, and are tested on fixtures. Their exact copy is fixed by the plan, and contains no backticks.
 - **`population_study_figure(study, colors) -> Figure`,** private and uniquely named:
   - its module joins `LIBRARY_DRAWING_MODULES` at Stage 1;
+  - `matplotlib.pyplot` is imported inside the function, not at module level, so the `spawn` workers that import this module do not start Matplotlib;
   - the x axis is range in head circumradii, on a log scale from 2 to 8, with the stratum edges marked;
   - each stratum's rate is a point at its geometric mid-range, with its Wilson interval as a vertical bar, labelled `successes/n`;
   - the y axis runs from 0 to 1, at 750 × 420 in the house style.
@@ -202,7 +209,7 @@ The worker adds the case's `case_id`, `case_index` and `stratum_index` to form t
 - **Gated in CI on every platform:**
   - the committed manifest loads, equals `generate_release_manifest()`, and has its digest;
   - the committed release file loads with `load_population_study`. This is a CI test at Stage 2. Because its scoring is the fixed decimal computation, a Linux runner that scored differently would fail it.
-- **Stated limit.** Rerunning the inference itself on Linux and comparing posteriors is not done. SMC can differ there in the low bits and, near a cutoff, in a case's flag. The Reproducibility page says the result belongs to the recorded run, on the recorded platform.
+- **Stated limit.** Rerunning the inference itself on Linux and comparing posteriors is not done. Small arithmetic differences can change which particles are resampled or accepted, and so change a posterior materially, not only in the low bits. The magnitude of that drift is unmeasured. The CI load test establishes only that the scorer agrees on the stored means. The Reproducibility page says the result belongs to the recorded run, on the recorded platform.
 - **Stated limit.** A release file deliberately fabricated and committed would load, since its errors are recomputed from its own stored means. Against that, the defence is the review gate and the pull-request record (verdict, run, release commit), not code.
 
 ### Reproducibility page
@@ -242,7 +249,14 @@ It respects page 8's existing provenance guards (`PROVENANCE_VOCABULARY` in `tes
 - **Site-check triggers.** `.github/workflows/site-check.yml`'s `paths:` gains both new asset files.
 - **The CI overview.** The Reproducibility page's overview names the population figure among those drawn from committed data, and its existing test is updated.
 - **Source guards,** as page 7 has, for the new subsection: the inline expressions are pinned, as are a single unaliased `study` object and the plot-cell body. No number literal appears in the result prose outside the stated configuration, and "head circumradii" is used throughout.
-- **Existing test contracts,** such as the workflow and figure counts, the cell-option rules, and the `exactly once` vocabulary guard, are updated where the new page touches them, not loosened. The plan lists each.
+- **Existing test contracts** are updated where the new page touches them, not loosened:
+  - at Stage 1, `LIBRARY_DRAWING_MODULES`;
+  - at Stage 2:
+    - the page and figure counts in `tests/test_site_figure_style.py`;
+    - `test_deploy_sentence_says_how_each_figure_is_redrawn` (`tests/test_generated_assets.py`);
+    - `test_site_check_runs_when_the_figure_data_change` (`tests/test_site_check_workflow.py`).
+
+  The new prose obeys, rather than changes, the guards that already cover `reproducibility.qmd`: the `exactly once` protocol-wording tests, and `PROVENANCE_VOCABULARY` on page 8. No workflow is added, so the workflow count is unchanged. The plan confirms each against the code.
 
 ## Goals, non-goals, anti-goals
 
