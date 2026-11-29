@@ -118,7 +118,10 @@ def _freeze(args: argparse.Namespace) -> int:
     if not destination.parent.is_dir():
         raise Refusal(f"{MANIFEST_PATH.parent} is not a directory")
     manifest = generate_release_manifest()
-    require_frozen_release(manifest)
+    try:
+        require_frozen_release(manifest)
+    except ValueError as error:
+        raise Refusal(f"the generated manifest is not the release: {error}") from error
     _publish(destination, encode_manifest(manifest).encode("utf-8"), MANIFEST_PATH)
     _progress(f"wrote {MANIFEST_PATH}")
     return 0
@@ -261,7 +264,8 @@ def _repository_root() -> Path:
 
 
 def _require_clean_tree(root: Path) -> None:
-    done = _git(root, "status", "--porcelain")
+    # Explicit, so a status.showUntrackedFiles=no setting cannot hide a file.
+    done = _git(root, "status", "--porcelain", "--untracked-files=normal")
     if done.returncode != 0:
         raise Refusal(f"git status failed: {done.stderr.strip()}")
     if done.stdout:
@@ -378,8 +382,8 @@ def _publish(destination: Path, data: bytes, shown: Path) -> None:
         publish_no_replace(destination, data)
     except FileExistsError as error:
         raise Refusal(
-            f"{shown} appeared during the run and was left untouched; "
-            "nothing was written"
+            f"{shown} appeared after the preconditions were checked and was "
+            "left untouched; nothing was written"
         ) from error
 
 

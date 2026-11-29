@@ -13,16 +13,20 @@ keep inference out of reach:
 """
 
 import importlib.util
+import json
 import multiprocessing
 import multiprocessing.process
 import os
 import pickle
+import platform
+import stat
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
+import scipy
 from _population_fixtures import (
     MANIFEST,
     REVISION,
@@ -34,9 +38,12 @@ import clocks._population_study as population_study
 from clocks._population_study import load_population_study, load_reproduction
 from clocks._reliability import (
     RELEASE_SEMANTIC_SHA256,
+    _semantic_sha256,
     encode_manifest,
     generate_release_manifest,
     load_manifest,
+    require_frozen_release,
+    validate_manifest,
 )
 from clocks._scenarios import _validate_echolocation_truth, build_head_lattice
 
@@ -279,6 +286,50 @@ def test_freeze_refuses_a_dangling_symlink_at_the_manifest(repo):
     assert _assets(repo) == [MANIFEST_NAME]
 
 
+def _valid_but_not_the_release() -> dict:
+    """A manifest that validates but is not the frozen population."""
+    other = json.loads(encode_manifest(MANIFEST))
+    other["cases"][3]["mass"] *= 1 + 1e-12
+    other["semantic_sha256"] = _semantic_sha256(other)
+    validate_manifest(other)
+    return other
+
+
+def test_freeze_refuses_a_valid_manifest_that_is_not_the_release(
+    repo, monkeypatch, capsys
+):
+    other = _valid_but_not_the_release()
+    with pytest.raises(ValueError, match="reserved for the frozen population"):
+        require_frozen_release(other)
+    monkeypatch.setattr(runner, "generate_release_manifest", lambda: other)
+
+    _refused(["freeze"])
+
+    assert "is not the release" in capsys.readouterr().err
+    assert _assets(repo) == []
+
+
+def test_freeze_keeps_a_manifest_that_appears_after_its_checks(
+    repo, monkeypatch, capsys
+):
+    destination = repo / "assets" / MANIFEST_NAME
+
+    def generate_then_compete():
+        manifest = generate_release_manifest()
+        destination.write_bytes(b"competitor\n")
+        return manifest
+
+    monkeypatch.setattr(runner, "generate_release_manifest", generate_then_compete)
+
+    _refused(["freeze"])
+
+    err = capsys.readouterr().err
+    assert f"{MANIFEST_NAME} appeared after the preconditions were checked" in err
+    assert "during the run" not in err
+    assert destination.read_bytes() == b"competitor\n"
+    assert _assets(repo) == [MANIFEST_NAME]
+
+
 # --- the worker, through the release CLI's own jobs ------------------------
 
 
@@ -330,10 +381,6 @@ def test_release_records_copy_the_manifest_never_the_validator(manifest_repo, di
         for key in ("case_id", "case_index", "stratum_index", "range_r", "mass"):
             assert record[key] == case[key], (key, case["case_index"])
             assert type(record[key]) is type(case[key])
-    assert (
-        dispatch.records[differs[0]]["range_r"]
-        == (MANIFEST["cases"][differs[0]]["range_r"])
-    )
 
 
 # --- release ---------------------------------------------------------------
@@ -349,9 +396,15 @@ def test_release_writes_a_file_the_loader_accepts(manifest_repo, dispatch):
     study = load_population_study(data, MANIFEST)
     assert study.header["status"] == "release"
     assert study.header["generating_revision"] == head
+    # Each value against its source, so a hostname (platform.node()) or a
+    # path in any field would fail here before reaching a public file.
     assert study.header["environment"] == {
-        key: study.header["environment"][key]
-        for key in ("python", "numpy", "scipy", "os", "os_release", "machine")
+        "python": platform.python_version(),
+        "numpy": np.__version__,
+        "scipy": scipy.__version__,
+        "os": platform.system(),
+        "os_release": platform.release(),
+        "machine": platform.machine(),
     }
     assert [c.mean for c in study.cases] == [
         tuple(dispatch.means[i]) for i in range(384)
@@ -388,6 +441,18 @@ def test_release_refuses_a_dirty_tree(manifest_repo, dispatch):
 
     assert not dispatch.dispatched
     assert _assets(manifest_repo) == [MANIFEST_NAME]
+
+
+def test_release_refuses_an_untracked_file_hidden_by_status_config(
+    manifest_repo, dispatch
+):
+    _git(manifest_repo, "config", "status.showUntrackedFiles", "no")
+    (manifest_repo / "stray.txt").write_text("untracked\n")
+    assert _git(manifest_repo, "status", "--porcelain") == ""
+
+    _refused(["release", "--revision", _head(manifest_repo)])
+
+    assert not dispatch.dispatched
 
 
 def test_release_refuses_a_revision_other_than_head(manifest_repo, dispatch):
@@ -608,6 +673,49 @@ def test_reproduce_reports_missing_and_extra_ids(
     assert "the run is incomplete" in out
 
 
+def test_reproduce_prints_each_side_in_its_own_column(
+    release_repo, dispatch, tmp_path, capsys
+):
+    dispatch.synchronous()
+    release = release_document()
+    first = release["cases"][0]
+    assert first["passed"] and release["cases"][64]["passed"]
+    # Case 0's reproduced mean fails, and the scenario agrees: both columns
+    # differ between the sides.
+    failing = list(first["mean"])
+    failing[0] += 1.75
+    dispatch.means[0] = failing
+    position_error, mass_error, passed = population_study.score(
+        failing, MANIFEST["cases"][0]["position"], first["mass"], MANIFEST["acceptance"]
+    )
+    assert passed is False
+    # Case 64 reproduces exactly, but its scenario flag says it failed.
+    dispatch.flag_overrides[64] = False
+
+    assert runner.main(["reproduce", "--output", str(_output(tmp_path))]) == 0
+
+    rows = {
+        line.split(":")[0]: line
+        for line in capsys.readouterr().out.splitlines()
+        if line.startswith("echolocation-")
+    }
+    mean_difference = [a - b for a, b in zip(failing, first["mean"], strict=True)]
+    assert rows[DIAGNOSTIC_IDS[0]] == (
+        f"{DIAGNOSTIC_IDS[0]}: mean difference {mean_difference!r}, "
+        f"position_error difference {position_error - first['position_error']!r}, "
+        f"mass_error difference {mass_error - first['mass_error']!r}, "
+        "passed release True reproduction False, "
+        "scenario_passed release True reproduction False"
+    )
+    assert rows[DIAGNOSTIC_IDS[1]] == (
+        f"{DIAGNOSTIC_IDS[1]}: mean difference [0.0, 0.0, 0.0, 0.0], "
+        "position_error difference 0.0, mass_error difference 0.0, "
+        "passed release True reproduction True, "
+        "scenario_passed release True reproduction False "
+        "(the reproduction's scenario flag disagrees with the scorer)"
+    )
+
+
 def test_reproduce_records_and_reports_a_scenario_disagreement(
     release_repo, dispatch, tmp_path, capsys
 ):
@@ -653,6 +761,19 @@ def test_reproduce_refuses_without_a_committed_release(
 
 def test_reproduce_refuses_a_dirty_tree(release_repo, dispatch, tmp_path):
     (release_repo / "stray.txt").write_text("untracked\n")
+
+    _refused(["reproduce", "--output", str(_output(tmp_path))])
+
+    assert not dispatch.dispatched
+
+
+def test_reproduce_refuses_an_untracked_manifest(repo, dispatch, tmp_path):
+    (repo / ".gitignore").write_text(f"assets/{MANIFEST_NAME}\n")
+    (repo / "assets" / MANIFEST_NAME).write_bytes(MANIFEST_BYTES)
+    (repo / "assets" / RELEASE_NAME).write_bytes(encode(release_document()))
+    _commit(repo, "a release, with the manifest ignored")
+    assert _git(repo, "ls-files", "assets") == f"assets/{RELEASE_NAME}"
+    assert _git(repo, "status", "--porcelain") == ""
 
     _refused(["reproduce", "--output", str(_output(tmp_path))])
 
@@ -811,6 +932,34 @@ def test_publish_no_replace_loses_a_race_without_damage(tmp_path, monkeypatch):
     assert staged and staged[0].parent == tmp_path
     assert staged[0].name.startswith(".file.json.") and staged[0].suffix == ".tmp"
     assert sorted(p.name for p in tmp_path.iterdir()) == ["file.json"]
+
+
+def test_publish_no_replace_syncs_the_file_then_the_directory(tmp_path, monkeypatch):
+    destination = tmp_path / "file.json"
+    real_fsync, real_link = os.fsync, os.link
+    events = []
+
+    def spy_fsync(descriptor):
+        info = os.fstat(descriptor)
+        events.append(("fsync", stat.S_ISDIR(info.st_mode), info.st_dev, info.st_ino))
+        return real_fsync(descriptor)
+
+    def spy_link(source, target, *args, **kwargs):
+        events.append(("link",))
+        return real_link(source, target, *args, **kwargs)
+
+    monkeypatch.setattr(os, "fsync", spy_fsync)
+    monkeypatch.setattr(os, "link", spy_link)
+
+    runner.publish_no_replace(destination, b"bytes\n")
+
+    # The staged file shares the destination's inode once linked.
+    published, directory = destination.stat(), tmp_path.stat()
+    assert events == [
+        ("fsync", False, published.st_dev, published.st_ino),
+        ("link",),
+        ("fsync", True, directory.st_dev, directory.st_ino),
+    ]
 
 
 def test_publish_no_replace_writes_the_bytes(tmp_path):
