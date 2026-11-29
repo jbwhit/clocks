@@ -875,7 +875,6 @@ def test_run_jobs_maps_the_worker_over_a_spawn_pool(monkeypatch, capsys):
 # --- the committed manifest ------------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="the manifest is frozen in the next commit")
 def test_the_committed_manifest_is_the_release():
     manifest = load_manifest(ROOT / "assets" / MANIFEST_NAME)
 
