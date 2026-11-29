@@ -69,7 +69,7 @@ The pushed SHA that holds all of this is the "generating revision". The pull req
 The pull request is merged with a merge commit, never a squash or a rebase, so both SHAs stay reachable from `main` (the repository's standing rule).
 
 **After inference begins** (the August design's audit rule, kept):
-- **An operational interruption** is a crash, a killed process or power loss before the release file is written. Nothing is published, so the run is retried unchanged at the generating revision, and the retry is recorded on the pull request.
+- **An operational interruption** is a crash, a killed process or power loss before the release file is written. Nothing is published, so the run is retried unchanged at the generating revision, and the retry is recorded on the pull request. A file lost to a power cut after its link but before its directory was synced counts as not written. A retry is a reproduction, not a redraw, only under the plan's runbook conditions: the same SHA, the same machine, an identical recorded numerical runtime and thread settings, and no outcome looked at. Otherwise the coordinator stops and asks the owner.
 - **A genuine implementation or specification defect** found after inference begins invalidates study version 1:
   - the reason is recorded on the pull request and on the Reproducibility page;
   - no version-1 evidence is replaced or rerun under the same identity;

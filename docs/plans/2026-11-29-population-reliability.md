@@ -17,7 +17,7 @@
 
 **Tech Stack:** Python (uv), NumPy, SciPy (`scipy.stats.norm`), `decimal`, Matplotlib through `clocks._style`, Quarto 1.11.9, pytest.
 
-Status: revised after Codex xhigh plan review rounds 1 (NOT YET at ad72332), 2 (NOT YET at a6d15af) and 3 (NOT YET at d9cb1ca, no Blocking); trail on pull request #32.
+Status: revised after Codex xhigh plan review rounds 1 (NOT YET at ad72332), 2 (NOT YET at a6d15af), 3 (NOT YET at d9cb1ca, no Blocking) and 4 (NOT YET at e42c5d2, no Blocking); trail on pull request #32.
 
 **Spec:** `docs/plans/2026-11-29-population-reliability-design.md`, approved by Codex and Gemini at 89a7ff8. Its two round-8 Minors are folded in here:
 - the `assets/` exclusion compares filesystem identity (Task 4);
@@ -87,7 +87,7 @@ Status: revised after Codex xhigh plan review rounds 1 (NOT YET at ad72332), 2 (
       - `(1.0, 2**-26, math.nextafter(2**-53, math.inf))`, Codex's round-5 triple;
       - `(0.6, 0.8, 0.0)`;
       - `(1.0, 2**-26, 2**-27)`, for which the rule gives `0x1.0000000000001p+0`, while the binary64 computation `math.sqrt(x*x + y*y + z*z)` gives `0x1.0000000000000p+0` (verified by Codex in plan round 3). That pins the decimal rule against a float shortcut.
-      - **Ruling (deviation from the spec's fixtures):** the spec also asks for a triple whose `np.linalg.norm` differs across BLAS builds. No such triple can be found from one machine, and the guarantee it was meant to give is that the scorer gives the same bits on both platforms. The pinned hex literals give that guarantee directly: they run on the Mac locally and on Linux in CI, and either platform scoring differently fails. So no cross-BLAS triple is required.
+      - **Ruling (deviation from the spec's fixtures):** the spec also asks for a triple whose `np.linalg.norm` differs across BLAS builds. That fixture is not required. It would test `np.linalg.norm`, which the scorer never calls, while the pinned decimal bits test the scorer's own contract directly. They run on the Mac locally and on Linux in CI, so either platform scoring differently fails.
     - **The pinned bits:** each position error's `float.hex()` equals a literal in the test. The test file says how each literal was derived: from this rule on the development Mac, checked by CI on Linux.
     - **The shortcut fails:** for `(1.0, 2**-26, 2**-27)`, the test also asserts that the binary64 shortcut's bits differ, so a scorer rewritten as the shortcut fails.
   - **`test_score_reads_its_cutoffs_from_acceptance`,** with the synthetic acceptance `{"position_error_max": 0.5, "mass_error_max": 0.01, "threshold_policy": "inclusive"}`:
@@ -277,7 +277,12 @@ Status: revised after Codex xhigh plan review rounds 1 (NOT YET at ad72332), 2 (
 
 ### The release run (the coordinator)
 
-1. **Run.** On a clean tree at the generating revision, set `GENERATING_SHA=<the reviewed 40-hex SHA>`, then start `caffeinate -i uv run --locked scripts/run_echolocation_population.py release --revision "$GENERATING_SHA"` as a background job, taking about 22 minutes, or less with the pool.
+1. **Run.** On a clean tree at the generating revision, set `GENERATING_SHA=<the reviewed 40-hex SHA>`.
+   - **Pin and record the numerical runtime first.** Export `OMP_NUM_THREADS=1`, `OPENBLAS_NUM_THREADS=1`, `MKL_NUM_THREADS=1` and `VECLIB_MAXIMUM_THREADS=1`. One thread per worker process makes BLAS results independent of thread scheduling: Codex found Accelerate and OpenBLAS disagree, and thread settings can matter too. Then post on the pull request, before launch:
+     - the output of `uv run --locked python -c "import numpy, scipy, sys, platform; numpy.show_runtime(); print(sys.version, numpy.__version__, scipy.__version__, platform.platform())"`;
+     - those four variables;
+     - the `uv.lock` hash, with `git rev-parse HEAD:uv.lock`.
+   - **Launch.** With the same exports, start `caffeinate -i uv run --locked scripts/run_echolocation_population.py release --revision "$GENERATING_SHA"` as a background job, taking about 22 minutes, or less with the pool.
    - Monitor it to exit, and post the command, its exit status and its duration on the pull request.
    - It writes `assets/echolocation_population_study.json`.
 2. **If it did not exit 0, classify the failure first,** from its error output and the process record:
@@ -285,7 +290,7 @@ Status: revised after Codex xhigh plan review rounds 1 (NOT YET at ad72332), 2 (
    - **An operational interruption** (a kill, a crash of the machine, power loss, with no defect shown): inspect as follows.
    - **A destination exists:** validate it with `read_population_study`, with no inference run and without printing or looking at its outcomes, and check that its `generating_revision` equals `$GENERATING_SHA`. If both hold, it is the release; remove any leftover staging file and go to step 3. If either fails, stop and ask the owner.
    - **No destination:** remove any leftover `.echolocation_population_study.json.*.tmp` staging file, which would block the clean-tree check, and rerun the same command at the same SHA on the same machine. Record the retry on the pull request.
-     - **Why this is allowed even when publication's durability is unknown** (a power loss after `os.link` but before the directory fsync can leave no entry): the run is deterministic. The same SHA, machine, seeds and controls give the same records, so a retry reproduces the result rather than redrawing it.
+     - **Why this is allowed even when publication's durability is unknown** (a power loss after `os.link` but before the directory fsync can leave no entry): the run is deterministic, given the same SHA, machine, seeds, controls, interpreter, locked dependencies, BLAS build and thread settings. So before a retry, rerun step 1's runtime record, unchanged and with the same exports. If it differs in any line, or cannot be produced, stop and ask the owner, since the retry would no longer be a reproduction.
      - **What makes it unsafe:** a retry would be unsafe only if a lost file's outcome had been looked at. So the coordinator looks at no release outcome (rates, flags, errors) before step 3, beyond the loader's pass or fail, and records that on the pull request.
 3. **Commit the release.** Commit that file alone ("Publish the population study release"), push, and post the release commit's SHA on the pull request.
 4. **Reproduce.** On a clean tree at the release commit, run `OUT_DIR="$(mktemp -d)" && uv run --locked scripts/run_echolocation_population.py reproduce --output "$OUT_DIR/population-reproduction.json"`, so the runner starts only if the fresh directory was made. Post its printed comparison on the pull request.
