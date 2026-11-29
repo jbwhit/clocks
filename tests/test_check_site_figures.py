@@ -1724,7 +1724,16 @@ def test_a_sentence_where_the_prose_check_must_not_look(
     ]
 
 
-@pytest.mark.parametrize("around", list(EXCLUSIONS.values()), ids=list(EXCLUSIONS))
+INLINE_EXCLUSIONS = {
+    "inline_code": ("<code>", "</code>"),
+    "hidden_span": ("<span hidden>", "</span>"),
+    "aria_hidden_span": ('<span aria-hidden="true">', "</span>"),
+}
+
+
+@pytest.mark.parametrize(
+    "around", list(INLINE_EXCLUSIONS.values()), ids=list(INLINE_EXCLUSIONS)
+)
 def test_excluded_text_inside_a_sentence_breaks_it(
     page_7: Callable[..., Path], around: tuple[str, str]
 ) -> None:

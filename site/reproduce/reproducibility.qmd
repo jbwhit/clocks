@@ -91,10 +91,10 @@ closest, most favorable range, not a reliability measurement.
 [How Many Masses?](../story/how-many-masses.qmd) replays the packaged default
 run: 80 observations, 2,000 particles per candidate, and seed 42. With K=2
 truth, its final estimate is K=2: 0.3990 and K=3: 0.6010. The page's two
-figures, and the numbers in its prose, come from two fixed-data studies. The
-spread summaries are computed at each build, on a fixed simulated dataset per
-case. The two-mass study uses the animation's truth; the one-mass study places a single mass at x = 1.5 with M = 0.05. For each case,
-80 observations are simulated once, with data seed 42, and the comparison is
+figures and their spread summaries come from two fixed-data studies. The
+summaries are computed at each build, on a fixed simulated dataset per case.
+The two-mass study uses the animation's truth; the one-mass study places a
+single mass at x = 1.5 with M = 0.05. For each case, 80 observations are simulated once, with data seed 42, and the comparison is
 run 30 times at 2,000 particles per candidate (inference seeds 0–29) and 4
 times at 20,000 (seeds 100–103). A run counts as led by the count with the
 highest estimated probability, a tie going to the smaller count. A different
