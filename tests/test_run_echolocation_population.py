@@ -21,6 +21,7 @@ import pickle
 import platform
 import stat
 import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -45,7 +46,11 @@ from clocks._reliability import (
     require_frozen_release,
     validate_manifest,
 )
-from clocks._scenarios import _validate_echolocation_truth, build_head_lattice
+from clocks._scenarios import (
+    ECHO_R_HEAD,
+    _validate_echolocation_truth,
+    build_head_lattice,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 _SCRIPT = ROOT / "scripts" / "run_echolocation_population.py"
@@ -86,8 +91,18 @@ _HEAD = build_head_lattice()
 # --- isolation -------------------------------------------------------------
 
 
+@pytest.fixture
+def allow_real_processes():
+    """Requested by name, by one slow test only, to stand the guard below aside."""
+
+
 @pytest.fixture(autouse=True)
-def _no_process_starts(monkeypatch):
+def _no_process_starts(request, monkeypatch):
+    if "allow_real_processes" in request.fixturenames:
+        # The one spawn smoke test: it runs real processes on purpose, on
+        # truths and seeds that are not in the manifest.
+        return
+
     def refuse(self):
         raise AssertionError(f"a test tried to start a process: {self!r}")
 
@@ -1019,6 +1034,73 @@ def test_run_jobs_maps_the_worker_over_a_spawn_pool(monkeypatch, capsys):
     assert finish.out == ""
     assert "finished" in finish.err and " s" in finish.err
     assert "finished" not in err_before_map
+
+
+@pytest.mark.slow
+def test_run_jobs_runs_a_real_spawn_pool_on_non_release_truths(
+    allow_real_processes, monkeypatch
+):
+    """The real ``_run_jobs``: a spawn pool, the real ``_work`` and real inference.
+
+    The truth is a hand-written one with seeds that no manifest case uses, so
+    no release case runs. The children find ``_work`` because the module is
+    registered under its name and ``scripts/`` is on the ``sys.path`` that
+    spawn hands them. Not covered: the CLI's own route, where ``_work`` is
+    ``__main__._work`` and each child re-imports the script as
+    ``__mp_main__``; that route was measured separately in the Task 4 review.
+    """
+    committed = load_manifest(ROOT / "assets" / MANIFEST_NAME)
+    used = {(c["observation_seed"], c["inference_seed"]) for c in committed["cases"]}
+    seed_pairs = [(7, 8), (9, 10)]
+    assert used.isdisjoint(seed_pairs)
+    position = (0.0, 0.0, 3.0 * ECHO_R_HEAD)
+    jobs = [
+        runner._job(
+            {
+                "case_id": f"spawn-smoke-{n}",
+                "case_index": n,
+                "stratum_index": 0,
+                "range_r": 3.0,
+                "mass": 0.05,
+                "position": position,
+                "observation_seed": observation_seed,
+                "inference_seed": inference_seed,
+            },
+            committed,
+        )
+        for n, (observation_seed, inference_seed) in enumerate(seed_pairs)
+    ]
+    monkeypatch.setitem(sys.modules, runner.__name__, runner)
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+
+    results = REAL_RUN_JOBS(jobs, 2)
+
+    assert [r["case_id"] for r in results] == ["spawn-smoke-0", "spawn-smoke-1"]
+    for result, job in zip(results, jobs, strict=True):
+        assert list(result) == [
+            "case_id",
+            "case_index",
+            "stratum_index",
+            "range_r",
+            "mass",
+            "mean",
+            "position_error",
+            "mass_error",
+            "passed",
+            "scenario_passed",
+        ]
+        for key in ("case_id", "case_index", "stratum_index", "range_r", "mass"):
+            assert result[key] == job[key]
+        assert len(result["mean"]) == 4
+        assert all(np.isfinite(result["mean"]))
+        assert np.isfinite(result["position_error"])
+        assert np.isfinite(result["mass_error"])
+        assert type(result["scenario_passed"]) is bool
+        assert (result["position_error"], result["mass_error"], result["passed"]) == (
+            population_study.score(
+                result["mean"], position, 0.05, committed["acceptance"]
+            )
+        )
 
 
 # --- the committed manifest ------------------------------------------------
