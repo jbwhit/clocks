@@ -90,13 +90,19 @@ closest, most favorable range, not a reliability measurement.
 **Model-comparison runs.** The animation on
 [How Many Masses?](../story/how-many-masses.qmd) replays the packaged default
 run: 80 observations, 2,000 particles per candidate, and seed 42. With K=2
-truth, its final estimate is K=2: 0.3990 and K=3: 0.6010. The executed cell on that
-page is a separate 25-observation, 400-particle calculation that ends near
-K=2: 0.740 and K=3: 0.260. A different finite data horizon changes the
-evidence supplied by the noisy realization, and a different finite-particle
-budget changes the Monte Carlo estimate of that evidence. The split between
-two and three masses also moves substantially with the inference seed at
-these budgets, so neither number is a claim about which model generated the
+truth, its final estimate is K=2: 0.3990 and K=3: 0.6010. The page's two
+figures, and the numbers in its prose, come from two fixed-data studies
+computed at each build. The two-mass study uses the animation's truth; the
+one-mass study places a single mass at x = 1.5 with M = 0.05. For each case,
+80 observations are simulated once, with data seed 42, and the comparison is
+run 30 times at 2,000 particles per candidate (inference seeds 0–29) and 4
+times at 20,000 (seeds 100–103). A run counts as led by the count with the
+highest estimated probability, a tie going to the smaller count. A different
+finite data horizon changes the evidence supplied by the noisy realization,
+and a different finite-particle budget changes the Monte Carlo estimate of
+that evidence. The split between two and three masses also moves
+substantially with the inference seed at these budgets, so neither the clip's
+endpoint nor any run's estimate is a claim about which model generated the
 data. Comparing models responsibly means examining data horizon,
 particle-count, and seed sensitivity rather than reading one run's extra
 decimal places as certainty.

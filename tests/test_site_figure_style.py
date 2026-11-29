@@ -54,6 +54,15 @@ from typing import NamedTuple
 
 import numpy as np
 import pytest
+from _page_7_sentences import (
+    clip_replay,
+    sentences,
+    split_one,
+    split_two,
+    three_way_one,
+    unanimous_one,
+    unanimous_two,
+)
 
 import clocks.viz
 from clocks import (
@@ -2170,3 +2179,306 @@ def test_every_builder_cell_has_a_pinned_program() -> None:
             assert builders[0] in BUILDER_CELL_PROGRAMS, f"{page}: {builders[0]}"
             used.append(builders[0])
     assert sorted(used) == sorted(BUILDER_CELL_PROGRAMS)
+
+
+# --- page 7: the seed spreads, computed in the build ------------------------
+
+PAGE_7 = "story/how-many-masses.qmd"
+PAGE_7_HTML = _manifest_page(PAGE_7)
+# The page's inline expressions, in source order: each case's prose and figure
+# read one study object, computed once in a setup cell before either uses it.
+PAGE_7_EXPRESSIONS = [
+    "spread_sentence(one_mass)",
+    "ranking_sentence(one_mass)",
+    "verdict_sentence(one_mass)",
+    "clip_sentence(two_masses, clip_replay)",
+    "spread_sentence(two_masses)",
+    "ranking_sentence(two_masses)",
+    "verdict_sentence(two_masses)",
+]
+PAGE_7_ASSIGNMENTS = {
+    "one_mass": "study(one_mass_case())",
+    "two_masses": "study(two_mass_case())",
+    "clip_replay": (
+        'load_replay(Path("../../assets/replays/demo_model_comparison.npz"))'
+    ),
+}
+PAGE_7_PLOT_BODY = (
+    "for theme in THEMES:\n"
+    "    with style(theme) as colors:\n"
+    "        fig = model_spread_figure({}, colors)\n"
+    "        show(fig)\n"
+)
+CLOSING_SENTENCE = (
+    "These runs leave the exact posterior ranking of two masses against three open."
+)
+ALLOWED_VALUES = ("$x = 1.5$", "$M = 0.05$", "$x = 3.0$")
+NUMBER_LITERALS = (
+    re.compile(r"\d*\.\d+"),  # a decimal
+    re.compile(r"\d+\s*/\s*\d+"),  # a fraction
+    re.compile(r"\d+(?:\.\d+)?\s*\\?%"),  # a percent, TeX's or not
+    re.compile(r"\d+(?:\.\d+)?[eE][-+]?\d+"),  # scientific notation
+    re.compile(r"\d+\s+of\s+(?:the\s+)?\d+"),  # a hardcoded count of runs
+)
+FORBIDDEN_PHRASES = (
+    "is the answer",
+    "the right answer",
+    "the true posterior",
+    "confidence interval",
+    "recovery rate",
+)
+_INLINE = re.compile(r"(?<!`)`\{python\}[ \t]*([^`\n]*)`")
+_DESCRIPTION_DIV = re.compile(
+    r"^::: \{#demo-model-comparison-text\}\n.*?^:::[ \t]*$", re.MULTILINE | re.DOTALL
+)
+_ALT_ENTRY = _CAPTION_ENTRY
+
+
+def _masked_cells(text: str) -> str:
+    """The text with every ``{python}`` cell blanked, keeping offsets and lines."""
+    return _CELL.sub(lambda match: re.sub(r"[^\n]", " ", match.group(0)), text)
+
+
+def _bound_names(tree: ast.AST) -> list[str]:
+    """Every name a cell binds, wherever it binds it (``ast.walk``, not ``body``)."""
+    names: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            names.append(node.id)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names.append(node.name)
+        elif isinstance(node, ast.alias):
+            names.append(node.asname or node.name.split(".")[0])
+    return names
+
+
+def _after_options(cell: str) -> str:
+    """The cell's executable body: everything after its leading ``#|`` lines."""
+    lines = cell.splitlines()
+    start = next(
+        (i for i, line in enumerate(lines) if not line.startswith("#|")), len(lines)
+    )
+    return "".join(f"{line}\n" for line in lines[start:])
+
+
+def _alt_entries(cell: str) -> list[str]:
+    """Return the quoted entries of the list-form ``fig-alt`` option."""
+    lines = cell.splitlines()
+    try:
+        start = lines.index("#| fig-alt:")
+    except ValueError:
+        return []
+    entries = []
+    for line in lines[start + 1 :]:
+        match = _ALT_ENTRY.match(line)
+        if match is None:
+            break
+        entries.append(match.group(1))
+    return entries
+
+
+def _top_level_assignment(cell: str, name: str) -> ast.Assign | None:
+    found = [
+        statement
+        for statement in ast.parse(cell).body
+        if isinstance(statement, ast.Assign)
+        and len(statement.targets) == 1
+        and isinstance(statement.targets[0], ast.Name)
+        and statement.targets[0].id == name
+    ]
+    return found[0] if len(found) == 1 else None
+
+
+def test_page_7_computes_each_study_before_using_it() -> None:
+    text = (SITE / PAGE_7).read_text(encoding="utf-8")
+    cells = [(match.start(), match.group(1)) for match in _CELL.finditer(text)]
+    inline = [
+        (match.start(), match.group(1))
+        for match in _INLINE.finditer(_masked_cells(text))
+    ]
+    assert [expression for _, expression in inline] == PAGE_7_EXPRESSIONS
+
+    homes: dict[str, list[int]] = {name: [] for name in PAGE_7_ASSIGNMENTS}
+    for index, (_, cell) in enumerate(cells):
+        for name in _bound_names(ast.parse(cell)):
+            if name in homes:
+                homes[name].append(index)
+    assert {name: len(found) for name, found in homes.items()} == dict.fromkeys(
+        PAGE_7_ASSIGNMENTS, 1
+    ), homes
+    for name, expression in PAGE_7_ASSIGNMENTS.items():
+        cell = cells[homes[name][0]][1]
+        assert not _is_plot_cell(cell), f"{name} is assigned in a plot cell"
+        assert "#| code-fold: true" in cell.splitlines(), name
+        assignment = _top_level_assignment(cell, name)
+        assert assignment is not None, f"{name} is not assigned at the top level"
+        assert ast.dump(assignment.value) == ast.dump(
+            ast.parse(expression, mode="eval").body
+        ), name
+    one_home, two_home = homes["one_mass"][0], homes["two_masses"][0]
+    assert homes["clip_replay"] == [two_home] and one_home != two_home
+
+    plots = [(start, cell) for start, cell in cells if _is_plot_cell(cell)]
+    assert len(plots) == 2
+    for (_, cell), name in zip(plots, ("one_mass", "two_masses"), strict=True):
+        assert _after_options(cell) == PAGE_7_PLOT_BODY.format(name)
+
+    (embed,) = REPLAY_EMBEDS[PAGE_7]
+    starts = [start for start, _ in inline]
+    order = [
+        cells[one_home][0],
+        plots[0][0],
+        *starts[:3],
+        cells[two_home][0],
+        text.index(_embed_block(embed, PAGE_7)),
+        starts[3],
+        plots[1][0],
+        *starts[4:],
+    ]
+    assert order == sorted(set(order))
+
+
+def _page_7_prose() -> str:
+    """Page 7 from its "One mass" heading on, as whitespace-normalised prose.
+
+    The clip's block and description, every ``{python}`` cell and every inline
+    expression are left out; case is kept.
+    """
+    text = (SITE / PAGE_7).read_text(encoding="utf-8")
+    heading = "\n## One mass\n"
+    assert text.count(heading) == 1
+    text = text[text.index(heading) :]
+    (embed,) = REPLAY_EMBEDS[PAGE_7]
+    block = _embed_block(embed, PAGE_7)
+    assert text.count(block) == 1
+    text = text.replace(block, "\n")
+    text, count = _DESCRIPTION_DIV.subn("\n", text)
+    assert count == 1
+    text = _INLINE.sub(" ", _CELL.sub("\n", text))
+    return " ".join(text.split())
+
+
+def _number_literals(prose: str) -> list[str]:
+    for value in ALLOWED_VALUES:
+        prose = prose.replace(value, " ")
+    return [
+        match.group(0)
+        for pattern in NUMBER_LITERALS
+        for match in pattern.finditer(prose)
+    ]
+
+
+def test_page_7_new_prose_has_no_number_literal() -> None:
+    assert _number_literals(_page_7_prose()) == []
+
+
+@pytest.mark.parametrize(
+    ("literal", "pattern"),
+    [
+        ("0.64", 0),
+        (".35", 0),
+        ("2/3", 1),
+        ("1 / 3", 1),
+        ("40%", 2),
+        ("$40\\%$", 2),
+        ("9e-1", 3),
+        ("3 of 4", 4),
+    ],
+)
+def test_the_number_patterns_catch_each_literal(literal: str, pattern: int) -> None:
+    assert NUMBER_LITERALS[pattern].search(f"it ran {literal} here")
+    assert _number_literals(f"it ran {literal} here")
+
+
+@pytest.mark.parametrize("value", ALLOWED_VALUES)
+def test_the_number_patterns_pass_the_allowed_values(value: str) -> None:
+    assert _number_literals(f"a mass at {value} here") == []
+
+
+def test_page_7_new_prose_makes_no_exact_claim() -> None:
+    prose = _page_7_prose()
+    assert prose.count(CLOSING_SENTENCE) == 1
+    assert "can be punished by arithmetic" in prose
+    rest = prose.replace(CLOSING_SENTENCE, " ").casefold()
+    for phrase in ("exact posterior", *FORBIDDEN_PHRASES):
+        assert phrase not in rest, phrase
+
+
+REAL_ALT = check_site_figures.EXPECTED_ALT
+REAL_PROSE = check_site_figures.EXPECTED_PROSE
+
+
+def test_page_7_alt_manifest_is_the_pages_fig_alt() -> None:
+    assert set(REAL_ALT) == {PAGE_7_HTML}
+    alts = []
+    for cell in _plot_cells(SITE / PAGE_7):
+        entries = _alt_entries(cell)
+        assert len(entries) == 2 and entries[0], entries
+        assert entries[0] == entries[1]
+        alts.append(entries[0])
+    assert REAL_ALT[PAGE_7_HTML] == tuple(alts)
+
+
+def test_page_7_prose_manifest_has_seven_patterns() -> None:
+    assert set(REAL_PROSE) == {PAGE_7_HTML}
+    assert len(REAL_PROSE[PAGE_7_HTML]) == 7
+
+
+SENTENCE_LISTS = {
+    "unanimous_first": sentences(unanimous_one(), split_two(), clip_replay()),
+    "unanimous_second": sentences(split_one(), unanimous_two(), clip_replay()),
+    "three_counts": sentences(three_way_one(), split_two(), clip_replay()),
+}
+
+
+@pytest.mark.parametrize(
+    "found", list(SENTENCE_LISTS.values()), ids=list(SENTENCE_LISTS)
+)
+def test_each_prose_pattern_fully_matches_its_sentence(found: list[str]) -> None:
+    patterns = REAL_PROSE[PAGE_7_HTML]
+    matched = [
+        pattern.fullmatch(sentence) is not None
+        for pattern, sentence in zip(patterns, found, strict=True)
+    ]
+    assert matched == [True] * 7
+
+
+def test_the_sentence_lists_cover_both_verdict_forms_and_a_rounded_one() -> None:
+    first, second, three = SENTENCE_LISTS.values()
+    assert first[2].startswith("Every run") and second[6].startswith("Every run")
+    assert "two masses and three masses each led" in first[6]
+    assert "one mass, two masses and three masses each led" in three[2]
+    assert "1.00 for two" in second[4]
+    assert "2,000" in first[0] and "20,000" in first[1]
+
+
+_A_PROBABILITY = re.compile(r"\b[01]\.\d{2}\b")
+
+
+@pytest.mark.parametrize("value", ["1.87", "0.5", "0.123"])
+@pytest.mark.parametrize("index", [0, 3, 4])
+def test_prose_patterns_refuse_a_malformed_probability(index: int, value: str) -> None:
+    sentence = SENTENCE_LISTS["unanimous_first"][index]
+    malformed = _A_PROBABILITY.sub(value, sentence, count=1)
+    assert malformed != sentence
+    assert REAL_PROSE[PAGE_7_HTML][index].fullmatch(sentence)
+    assert not REAL_PROSE[PAGE_7_HTML][index].fullmatch(malformed)
+
+
+@pytest.mark.parametrize("index", [0, 1, 4, 5])
+def test_prose_patterns_refuse_a_particle_count_without_its_comma(index: int) -> None:
+    sentence = SENTENCE_LISTS["unanimous_first"][index]
+    malformed = re.sub(r"\b(\d{1,3}),(\d{3})\b", r"\1\2", sentence, count=1)
+    assert re.search(r"\b20?000 particles", malformed), malformed
+    assert REAL_PROSE[PAGE_7_HTML][index].fullmatch(sentence)
+    assert not REAL_PROSE[PAGE_7_HTML][index].fullmatch(malformed)
+
+
+@pytest.mark.parametrize("index", [2, 6])
+@pytest.mark.parametrize(
+    "malformed", ["", "Every run, at both budgets, ranked 2 first."]
+)
+def test_verdict_patterns_refuse_a_malformed_verdict(
+    index: int, malformed: str
+) -> None:
+    assert not REAL_PROSE[PAGE_7_HTML][index].fullmatch(malformed)

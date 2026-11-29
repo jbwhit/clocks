@@ -36,6 +36,14 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from _page_7_sentences import (
+    clip_replay,
+    sentences,
+    split_one,
+    split_two,
+    unanimous_one,
+    unanimous_two,
+)
 from matplotlib import image as mpimg
 from PIL import Image
 
@@ -51,6 +59,10 @@ check_site_figures = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(check_site_figures)
 
 Fig = check_site_figures.Fig
+# Captured before ``one_expected_page`` patches the module, so the page-7
+# fixtures below run against the real patterns.
+PAGE_7 = "story/how-many-masses.html"
+REAL_PROSE = check_site_figures.EXPECTED_PROSE[PAGE_7]
 
 PAGE = "story/demo.html"
 CAPTION = "Rate of <code>x</code> versus distance."
@@ -64,10 +76,13 @@ def _wrapper(
     tag: str = "div",
     extra_class: str = "",
     before_figure: str = "",
+    alt: str | None = None,
 ) -> str:
+    """One plot wrapper; ``alt`` is each image's alt text, or None for none."""
+    alt_attribute = "" if alt is None else f' alt="{html.escape(alt)}"'
     imgs = "".join(
         f'<p><img src="{src}" width="{width}" height="{height}" '
-        'class="figure-img"></p>\n'
+        f'class="figure-img"{alt_attribute}></p>\n'
         for src, width in images
     )
     caps = "".join(f"<figcaption>{c}</figcaption>\n" for c in captions)
@@ -126,6 +141,8 @@ def one_expected_page(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         check_site_figures, "EXPECTED_FIGURES", {PAGE: (Fig("plot", 420),)}
     )
+    monkeypatch.setattr(check_site_figures, "EXPECTED_ALT", {})
+    monkeypatch.setattr(check_site_figures, "EXPECTED_PROSE", {})
 
 
 def _pair(n: int, height: int) -> tuple[str, str]:
@@ -1506,3 +1523,226 @@ def test_an_unknown_kind_is_a_programming_error(
     site = _page(tmp_path, [light, dark] if order == "in_order" else [dark, light])
     with pytest.raises(ValueError, match="figure 1: no check for kind 'map'"):
         check_site_figures.figure_failures(site)
+
+
+# --- page 7: unsubstituted expressions, alt text and the rendered prose ------
+
+ALTS = ("The one-mass runs, by count.", "The two-mass runs, by count.")
+PAGE_7_FIGURES = (Fig("plot", 420), CLIP, Fig("plot", 420))
+UNANIMOUS_FIRST = sentences(unanimous_one(), split_two(), clip_replay())
+UNANIMOUS_SECOND = sentences(split_one(), unanimous_two(), clip_replay())
+LEAK = "<p><code>{python} spread_sentence(one_mass)</code></p>\n"
+
+
+def _paragraphs(found: Sequence[str]) -> list[str]:
+    """Page 7's three paragraphs of run-dependent sentences, as Pandoc writes them."""
+    groups = (found[:3], found[3:4], found[4:])
+    return [f"<p>{' '.join(group)}</p>\n" for group in groups]
+
+
+@pytest.fixture
+def page_7(
+    clip_site: Callable[..., Path], monkeypatch: pytest.MonkeyPatch
+) -> Callable[..., Path]:
+    """A builder of page 7: plot, clip, plot, with the real prose patterns."""
+    monkeypatch.setattr(
+        check_site_figures, "EXPECTED_FIGURES", {PAGE_7: PAGE_7_FIGURES}
+    )
+    monkeypatch.setattr(check_site_figures, "EXPECTED_ALT", {PAGE_7: ALTS})
+    monkeypatch.setattr(check_site_figures, "EXPECTED_PROSE", {PAGE_7: REAL_PROSE})
+
+    def build(
+        *,
+        paragraphs: Sequence[str] | None = None,
+        alts: Sequence[str | None] = (ALTS[0], ALTS[0], ALTS[1], ALTS[1]),
+        extra: str = "",
+    ) -> Path:
+        one, clip, two = paragraphs or _paragraphs(UNANIMOUS_FIRST)
+        plots = [
+            _wrapper(
+                theme, [(f"demo_files/{theme}{n}.png", 750)], [CAPTION], 420, alt=alt
+            )
+            for n, theme, alt in zip(
+                (1, 1, 2, 2), ("light", "dark") * 2, alts, strict=True
+            )
+        ]
+        return clip_site(
+            page=PAGE_7, before=[*plots[:2], one], after=[clip, *plots[2:], two, extra]
+        )
+
+    return build
+
+
+@pytest.mark.parametrize(
+    "found", [UNANIMOUS_FIRST, UNANIMOUS_SECOND], ids=["unanimous_first", "second"]
+)
+def test_a_well_formed_page_7_passes(
+    page_7: Callable[..., Path], found: list[str]
+) -> None:
+    assert "2,000" in found[0] and "20,000" in found[1]
+    assert (
+        check_site_figures.figure_failures(page_7(paragraphs=_paragraphs(found))) == OK
+    )
+
+
+def test_the_valid_fixtures_hold_both_verdicts_and_a_rounded_one() -> None:
+    assert UNANIMOUS_FIRST[2].startswith("Every run")
+    assert UNANIMOUS_FIRST[6].startswith("The runs disagree")
+    assert UNANIMOUS_SECOND[2].startswith("The runs disagree")
+    assert UNANIMOUS_SECOND[6].startswith("Every run")
+    assert "1.00 for two" in UNANIMOUS_SECOND[4]
+
+
+def test_an_expression_left_on_an_unlisted_page(page_7: Callable[..., Path]) -> None:
+    site = page_7()
+    _page(site, [LEAK], page="story/other.html")
+    assert check_site_figures.figure_failures(site) == [
+        "story/other.html: unsubstituted {python} in visible text"
+    ]
+
+
+def test_an_expression_left_on_page_7(page_7: Callable[..., Path]) -> None:
+    assert check_site_figures.figure_failures(page_7(extra=LEAK)) == [
+        f"{PAGE_7}: unsubstituted {{python}} in visible text"
+    ]
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "<pre>{python} spread_sentence(one_mass)</pre>\n",
+        "<details><p>{python}</p></details>\n",
+    ],
+    ids=["pre", "closed_details"],
+)
+def test_code_blocks_may_show_source(page_7: Callable[..., Path], extra: str) -> None:
+    assert check_site_figures.figure_failures(page_7(extra=extra)) == OK
+
+
+def _alt_failure(index: int, theme: str, actual: str | None, expected: str) -> str:
+    return (
+        f"{PAGE_7}: figure {index} {theme}-content: "
+        f"alt {actual!r}, expected {expected!r}"
+    )
+
+
+@pytest.mark.parametrize(
+    ("alts", "expected"),
+    [
+        (
+            ("Wrong.", ALTS[0], ALTS[1], ALTS[1]),
+            [_alt_failure(1, "light", "Wrong.", ALTS[0])],
+        ),
+        (
+            (ALTS[0], ALTS[0], ALTS[1], "Wrong."),
+            [_alt_failure(3, "dark", "Wrong.", ALTS[1])],
+        ),
+        (
+            (ALTS[1], ALTS[1], ALTS[0], ALTS[0]),
+            [
+                _alt_failure(1, "light", ALTS[1], ALTS[0]),
+                _alt_failure(1, "dark", ALTS[1], ALTS[0]),
+                _alt_failure(3, "light", ALTS[0], ALTS[1]),
+                _alt_failure(3, "dark", ALTS[0], ALTS[1]),
+            ],
+        ),
+        (
+            (ALTS[0], "", ALTS[1], ALTS[1]),
+            [_alt_failure(1, "dark", "", ALTS[0])],
+        ),
+        (
+            (ALTS[0], ALTS[0], None, ALTS[1]),
+            [_alt_failure(3, "light", None, ALTS[1])],
+        ),
+    ],
+    ids=["wrong_light", "wrong_dark", "swapped", "empty", "missing"],
+)
+def test_page_7_alt_text(
+    page_7: Callable[..., Path], alts: tuple[str | None, ...], expected: list[str]
+) -> None:
+    assert check_site_figures.figure_failures(page_7(alts=alts)) == expected
+
+
+def _two_mass_edit(edit: Callable[[list[str]], list[str]]) -> list[str]:
+    """The valid paragraphs with the two-mass sentences edited."""
+    found = list(UNANIMOUS_FIRST)
+    return _paragraphs([*found[:4], *edit(found[4:])])
+
+
+def _malformed(value: str) -> Callable[[list[str]], list[str]]:
+    def edit(two: list[str]) -> list[str]:
+        assert "0.64 for two" in two[0]
+        return [two[0].replace("0.64", value, 1), *two[1:]]
+
+    return edit
+
+
+@pytest.mark.parametrize(
+    ("edit", "expected"),
+    [
+        (lambda two: two[1:], f"{PAGE_7}: prose 5: not found in order"),
+        (
+            lambda two: [two[1], two[0], two[2]],
+            f"{PAGE_7}: prose 6: not found in order",
+        ),
+        (_malformed("1.87"), f"{PAGE_7}: prose 5: not found in order"),
+        (_malformed("0.5"), f"{PAGE_7}: prose 5: not found in order"),
+        (_malformed("0.123"), f"{PAGE_7}: prose 5: not found in order"),
+    ],
+    ids=["deleted", "swapped", "above_one", "one_decimal", "three_decimals"],
+)
+def test_page_7_prose_defects(
+    page_7: Callable[..., Path],
+    edit: Callable[[list[str]], list[str]],
+    expected: str,
+) -> None:
+    site = page_7(paragraphs=_two_mass_edit(edit))
+    assert check_site_figures.figure_failures(site) == [expected]
+
+
+EXCLUSIONS = {
+    "hidden": ("<div hidden><p>", "</p></div>"),
+    "aria_hidden": ('<div aria-hidden="true"><p>', "</p></div>"),
+    "inline_code": ("<p><code>", "</code></p>"),
+    "pre": ("<pre>", "</pre>"),
+    "closed_details": ("<details><p>", "</p></details>"),
+}
+
+
+@pytest.mark.parametrize("around", list(EXCLUSIONS.values()), ids=list(EXCLUSIONS))
+def test_a_sentence_where_the_prose_check_must_not_look(
+    page_7: Callable[..., Path], around: tuple[str, str]
+) -> None:
+    one, clip, _ = _paragraphs(UNANIMOUS_FIRST)
+    spread = UNANIMOUS_FIRST[4]
+    two = (
+        f"{around[0]}{spread}{around[1]}\n"
+        f"<p>{UNANIMOUS_FIRST[5]} {UNANIMOUS_FIRST[6]}</p>\n"
+    )
+    assert check_site_figures.figure_failures(page_7(paragraphs=[one, clip, two])) == [
+        f"{PAGE_7}: prose 5: not found in order"
+    ]
+
+
+@pytest.mark.parametrize("manifest", ["EXPECTED_ALT", "EXPECTED_PROSE"])
+def test_a_page_missing_from_the_figure_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, manifest: str
+) -> None:
+    site = _build(tmp_path)
+    monkeypatch.setattr(check_site_figures, manifest, {"story/gone.html": ()})
+    assert check_site_figures.figure_failures(site) == [
+        f"story/gone.html: in {manifest} but not in EXPECTED_FIGURES"
+    ]
+
+
+@pytest.mark.parametrize("count", [1, 3])
+def test_the_wrong_number_of_alt_strings(
+    page_7: Callable[..., Path], monkeypatch: pytest.MonkeyPatch, count: int
+) -> None:
+    site = page_7()
+    monkeypatch.setattr(
+        check_site_figures, "EXPECTED_ALT", {PAGE_7: (ALTS * 2)[:count]}
+    )
+    assert check_site_figures.figure_failures(site) == [
+        f"{PAGE_7}: {count} alt strings for 2 plots"
+    ]
