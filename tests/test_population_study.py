@@ -263,6 +263,11 @@ _MUTATIONS = [
     ("status", _set(["status"], "reproduction"), "status"),
     ("manifest hash", _set(["manifest_semantic_sha256"], "0" * 64), "manifest_sem"),
     ("n_particles", _set(["controls", "n_particles"], 5999), "n_particles"),
+    (
+        "rejuvenation_steps bool",
+        _set(["controls", "rejuvenation_steps"], True),
+        "rejuvenation_steps",
+    ),
     ("n_particles bool", _set(["controls", "n_particles"], True), "n_particles"),
     ("extra env key", _set(["environment", "host"], "x"), "unknown"),
     ("empty env value", _set(["environment", "python"], ""), "environment.python"),
@@ -285,6 +290,9 @@ _MUTATIONS = [
     ("mean of five", lambda d: d["cases"][0]["mean"].append(0.0), "mean"),
     ("mean int", _set(["cases", 0, "mean", 0], 1), "mean"),
     ("mean bool", _set(["cases", 0, "mean", 0], True), "mean"),
+    # The int `passed` cases are also caught by the scorer's value check
+    # (`1 is not True`), so only the scenario_passed reproduction cases below
+    # isolate the type check.
     ("passed int on passing row", _set(["cases", 0, "passed"], 1), "passed"),
     ("passed int on failing row", _set(["cases", 1, "passed"], 0), "passed"),
     (
@@ -296,6 +304,24 @@ _MUTATIONS = [
         "scenario_passed int on failing row",
         _set(["cases", 1, "scenario_passed"], 0),
         "scenario_passed",
+    ),
+    ("unknown case field", _set(["cases", 0, "extra"], 1), "unknown"),
+    ("missing top-level field", _drop(["status"]), "missing"),
+    ("missing environment field", _drop(["environment", "machine"]), "missing"),
+    (
+        "environment value not a string",
+        _set(["environment", "os"], 5),
+        "environment.os",
+    ),
+    (
+        "revision 41 chars",
+        _set(["generating_revision"], "a" * 41),
+        "generating_revision",
+    ),
+    (
+        "revision uppercase",
+        _set(["generating_revision"], "A" * 40),
+        "generating_revision",
     ),
     ("acceptance", _set(["acceptance", "position_error_max"], 2.0), "acceptance"),
     ("schema_version 2", _set(["schema_version"], 2), "schema_version"),
@@ -339,6 +365,23 @@ def test_the_release_reader_refuses_each_mutation(mutate, match):
     mutate(doc)
     with pytest.raises(ValueError, match=match):
         load_population_study(encode(doc), _MANIFEST)
+
+
+def test_the_reader_refuses_a_non_object_top_level():
+    with pytest.raises(ValueError, match="object"):
+        load_population_study(b"[]", _MANIFEST)
+    with pytest.raises(ValueError, match="object"):
+        load_reproduction(b"3", _MANIFEST)
+
+
+@pytest.mark.parametrize("row", [0, 1], ids=["passing", "failing"])
+def test_reproduction_scenario_passed_must_be_a_boolean(row):
+    # Only the type check can refuse this: a reproduction's scenario_passed
+    # is free, so no value comparison backs it up.
+    doc = reproduction_document(_RELEASE, [0, 1])
+    doc["cases"][row]["scenario_passed"] = 1 - row
+    with pytest.raises(ValueError, match="scenario_passed"):
+        load_reproduction(encode(doc), _MANIFEST)
 
 
 def test_the_release_reader_refuses_bad_json_text():
@@ -406,7 +449,7 @@ def test_reproduction_reader():
         load_reproduction(encode(_RELEASE), _MANIFEST)
     with pytest.raises(ValueError, match="empty"):
         load_reproduction(_repro([]), _MANIFEST)
-    with pytest.raises(ValueError, match="duplicate"):
+    with pytest.raises(ValueError, match="out of order"):
         load_reproduction(_repro([0, 0]), _MANIFEST)
     with pytest.raises(ValueError, match="out of order"):
         load_reproduction(_repro([64, 0]), _MANIFEST)

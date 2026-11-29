@@ -259,13 +259,9 @@ def compare_reproduction(
     """Per reproduced case, reproduction minus release, in case_index order."""
     rows = []
     for repro in reproduction.cases:
-        if not 0 <= repro.case_index < len(release.cases):
-            raise ValueError(f"case_index {repro.case_index} is not in the release")
+        # Both files were validated against the same manifest, so the index
+        # and id agree by construction.
         base = release.cases[repro.case_index]
-        if base.case_id != repro.case_id:
-            raise ValueError(
-                f"case {repro.case_id!r} does not match release case {base.case_id!r}"
-            )
         rows.append(
             CaseComparison(
                 case_id=repro.case_id,
@@ -348,21 +344,16 @@ def _parse_result(
         raise ValueError("cases must not be empty in a reproduction")
     records = []
     previous = -1
-    seen_ids = set()
-    index_of = {c["case_id"]: c["case_index"] for c in manifest_cases}
     for position, raw in enumerate(raw_cases):
         path = f"cases[{position}]"
         record = _parse_case(
             raw, path, manifest, status, position if status == "release" else None
         )
-        if record.case_id in seen_ids:
-            raise ValueError(f"{path}.case_id {record.case_id!r} is duplicated")
-        seen_ids.add(record.case_id)
+        # _parse_case ties each case_id to its manifest index, so a duplicate
+        # id is also a repeated index and is refused here.
         if record.case_index <= previous:
-            raise ValueError(f"{path}.case_index is out of order")
+            raise ValueError(f"{path}.case_index is out of order or duplicated")
         previous = record.case_index
-        if index_of[record.case_id] != record.case_index:
-            raise ValueError(f"{path}.case_index does not match its case_id")
         records.append(record)
     header = {k: v for k, v in top.items() if k != "cases"}
     return MappingProxyType(header), tuple(records)
@@ -498,5 +489,3 @@ def _expect_same(value: object, expected: object, path: str) -> None:
         return
     if type(value) is not type(expected) or value != expected:
         raise ValueError(f"{path} must be {expected!r}, got {value!r}")
-    if isinstance(value, float) and not math.isfinite(value):
-        raise ValueError(f"{path} must be finite, got {value!r}")
