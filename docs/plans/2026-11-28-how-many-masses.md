@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-Status: revised after Codex xhigh plan review rounds 1 (NOT YET at 04a7662) and 2 (NOT YET at 03f4270); trail on pull request #31.
+Status: revised after Codex xhigh plan review rounds 1 (NOT YET at 04a7662), 2 (NOT YET at 03f4270) and 3 (NOT YET at 32ecacf, no Blocking); trail on pull request #31.
 
 **Goal:** Replace page 7's single-run numbers with a 30-seed spread, plus four runs at ten times the particles, for the existing two-mass scenario and a new one-mass case, all computed at site build time.
 
@@ -175,6 +175,7 @@ Status: revised after Codex xhigh plan review rounds 1 (NOT YET at 04a7662) and 
       - `prior == PriorConfig((-8.0, 8.0), (0.005, 0.15))`;
       - the default controls;
       - the `simulate` result's observations object, for both calls.
+      - `clock_array` and `noise` equal to those `simulate` was given, for both calls.
   - **`test_study_runs_both_budgets_with_their_seeds`:** `monkeypatch` replaces `run_case` with a recorder returning distinct valid rows per call. The calls are exactly `[(case, tuple(range(30)), 2000), (case, (100, 101, 102, 103), 20000)]`, written as literals, not through the module's constants. `study.main` and `study.tenfold` hold those runs' summaries, in that order.
   - **`@pytest.mark.slow test_each_case_runs_on_a_small_block`**, parametrized over both cases. `rows = run_case(case, range(5), 2000)` has shape `(5, 3)`, finite values and rows summing to 1 within `1e-9`. Then:
     - for one mass, `summarize(...).median[0] > median[1] > median[2]`;
@@ -199,10 +200,11 @@ Status: revised after Codex xhigh plan review rounds 1 (NOT YET at 04a7662) and 
   - **Axes:**
     - one band per K, centred at x = K itself (1, 2, 3, never the column index), with ticks labelled `K = 1`, `K = 2`, `K = 3`; the true K's label gets `" (true)"`;
     - `ylim(-0.05, 1.05)` and the y label `"posterior probability"`;
-    - `xlim(0.5, 3.75)`.
-  - **The main runs:** `colors.belief` circles (`marker="o"`, `markersize=4`, `alpha=0.6`). They are laid out in rank order: the run with the r-th smallest value (stable sort) sits at `K - 0.30 + 0.60 * r / (n - 1)`. Distinct values show the distribution's shape left to right; equal values form an evenly spaced strip.
-  - **The medians:** one `colors.ink` horizontal line per K, from `K - 0.30` to `K + 0.30`.
-  - **The tenfold runs:** `colors.belief_alt` diamonds (`marker="D"`, `markersize=6`, opaque), run `i` at `K + 0.40 + 0.08 * i`. At the page's 100 dpi that is about 15 display pixels apart, wider than a diamond (about 8), so coincident values stay four separate diamonds. The main runs' spacing, 0.60 / 29 units, is about 4 pixels.
+    - `xlim(0.5, 3.5)`; each K's points all lie inside its own band, `[K - 0.45, K + 0.45]`, so a group never crosses the midpoint to the next K.
+  - **The main runs:** `colors.belief` circles (`marker="o"`, `markersize=4`, `alpha=0.6`). They are laid out in rank order, independently for each K: the run with the r-th smallest value (stable sort) sits at `K - 0.38 + 0.48 * r / (n - 1)`, and a lone run (`n == 1`) sits at `K - 0.14`. Distinct values show the distribution's shape left to right; equal values form an evenly spaced strip (about 3 pixels apart at 30 runs).
+  - **The medians:** one `colors.ink` horizontal line per K, from `K - 0.38` to `K + 0.10`.
+  - **The tenfold runs:** `colors.belief_alt` diamonds (`marker="D"`, `markersize=5`, opaque), run `i` at `K + 0.18 + 0.07 * i`, so the last sits at `K + 0.39`. At the page's 100 dpi, adjacent diamonds' centres are about 13 pixels apart and a diamond is about 7 wide, leaving a clear gap between edges. The gap from a group's last diamond to the next K's first circle (0.23 units) is wider than the gap between the budgets within one K (0.08), so each group reads as its own.
+  - **The caption and the alt text** both say that the circles are the main runs, ranked by value within each count, so that coincident runs form a strip, and that the diamonds are the four runs at ten times the particles.
   - **A legend** naming `f"{n} runs, {N:,} particles"`, `"median"` and `f"{n10} runs, {N10:,} particles"`, from the study.
   - **gids** `main-runs`, `medians` and `tenfold-runs` on the artists, for the test.
 
@@ -214,15 +216,15 @@ Status: revised after Codex xhigh plan review rounds 1 (NOT YET at 04a7662) and 
       - the tenfold y values equal that column of `tenfold.rows`, and there are 4;
       - the median line's y equals `main.median[k_index]`;
       - the main x positions are the rank-order positions for that column's values;
-      - every x lies within `[K - 0.30, K + 0.64]` for its own K.
+      - every x lies within `[K - 0.45, K + 0.45]` for its own K.
   - **`test_the_figure_labels_its_counts_and_truth`:**
     - The fixture of 5 main rows at 1,500 particles and 4 tenfold rows at 12,000 gives legend texts `"5 runs, 1,500 particles"`, `"median"` and `"4 runs, 12,000 particles"`.
     - The tick labels are `"K = 1"`, `"K = 2 (true)"` and `"K = 3"` for `two_mass_case()`, and `"K = 1 (true)"`, `"K = 2"` and `"K = 3"` for `one_mass_case()`.
   - **`test_the_figure_uses_its_palette_roles`**, in both `style("light")` and `style("dark")`: the main runs' colour equals `colors.belief`, the tenfold runs' colour `colors.belief_alt`, and the medians' colour `colors.ink`, with markers `"o"` and `"D"`.
   - **`test_coincident_runs_stay_visible`**, in both themes, after `fig.canvas.draw()`:
     - The fixture's tenfold rows are all `[0.0, 0.5, 0.5]`, and its 30 main rows are all 0 for K=1.
-    - In display coordinates (`ax.transData`), adjacent tenfold points per K are at least 6.5 pixels apart, which is wider than a diamond.
-    - Adjacent main points per K are at least 1.5 pixels apart, so a shrunken spacing fails.
+    - In display coordinates (`ax.transData`), adjacent tenfold points per K leave at least 3 pixels between marker edges: the centre distance minus the diamond's width, `markersize * dpi / 72` pixels. Halving the spacing fails.
+    - Adjacent main points per K are at least 1.5 pixels apart (centre to centre), so a shrunken spacing fails, and a lone run sits at `K - 0.14`.
     - Every point lies strictly inside the axes' x and y limits.
 - [ ] **Step 2: Run them to see them fail.** Run `uv run pytest -q tests/test_model_study.py -k "figure or coincident"`. Expected: `ImportError` for `model_spread_figure`.
 - [ ] **Step 3: Implement `model_spread_figure`, and register the module.** Add the module to `LIBRARY_DRAWING_MODULES`, so `test_every_figure_builder_module_is_scanned` and `test_library_drawing_code_has_no_unstyled_colour` cover it.
@@ -305,8 +307,10 @@ for theme in THEMES:
     - What remains matches none of:
       - `\d*\.\d+`, any decimal;
       - `\d+\s*/\s*\d+`, any fraction, spaced or not;
-      - `\d+(?:\.\d+)?\s*\\?%`, a percent, with or without TeX's backslash.
-    - A table of strings shows each pattern catching `0.64`, `.35`, `2/3`, `1 / 3`, `40%` and `$40\%$`, and passing the allowed values.
+      - `\d+(?:\.\d+)?\s*\\?%`, a percent, with or without TeX's backslash;
+      - `\d+(?:\.\d+)?[eE][-+]?\d+`, scientific notation (`9e-1`);
+      - `\d+\s+of\s+(?:the\s+)?\d+`, a hardcoded count of runs (`3 of 4`).
+    - A table of strings shows each pattern catching `0.64`, `.35`, `2/3`, `1 / 3`, `40%`, `$40\%$`, `9e-1` and `3 of 4`, and passing the allowed values.
   - **`test_page_7_new_prose_makes_no_exact_claim`:** in the same scope:
     - the prose holds none of "is the answer", "the right answer", "the true posterior", "confidence interval" and "recovery rate";
     - it holds the closing sentence exactly once, verbatim;
@@ -325,11 +329,12 @@ for theme in THEMES:
       3. spread, ranking and verdict for two masses.
 
       Each probability is `(?:0\.\d{2}|1\.00)`, each count `\d+`, and each particle count `\d{1,3}(?:,\d{3})*`. The verdict pattern matches either verdict form, for any count words. The patterns must be found in visible text, in order, without overlap.
-    - **Visible text.** `_FigureParser.texts` records only elements with an `id`, so the checks use a new visible-text stream: all text outside `hidden`, `aria-hidden="true"`, `<pre>`, `<code>`, `<script>` and `<style>` elements, ordinary paragraphs included.
+    - **Visible text.** `_FigureParser.texts` records only elements with an `id`, so the checks use a new visible-text stream. It holds all text outside `hidden`, `aria-hidden="true"`, `<script>` and `<style>` elements, and outside a code-fold `<details>` and any `<pre>`. Ordinary paragraphs and visible inline `<code>` are included, because Pandoc renders a leaked expression as `<code>{python} spread_sentence(one_mass)</code>`.
+    - **Sentences only in prose.** The prose patterns (c) match only text outside `<code>`, so a sentence is never satisfied by code.
   - **The fixtures:**
     - **Two valid pages**, each reporting no failures: one with the unanimous verdict before the clip and the disagreeing one after it, and one the other way round. Both use the right prose (including `2,000` and `20,000`), alts and figures.
     - **One fixture per defect**, each reporting exactly one failure:
-      - a `{python}` left on an unlisted page, and separately on the listed page 7;
+      - a `{python}` left on an unlisted page, and separately on the listed page 7, each in Pandoc's real form, `<code>{python} spread_sentence(one_mass)</code>`, beside otherwise valid prose;
       - a wrong alt on the light rendering only, then on the dark only;
       - the two plots' alts swapped;
       - an empty alt;
