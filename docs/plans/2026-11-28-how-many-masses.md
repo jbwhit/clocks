@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-Status: revised after Codex xhigh plan review rounds 1 (NOT YET at 04a7662), 2 (NOT YET at 03f4270), 3 (NOT YET at 32ecacf, no Blocking) and 4 (NOT YET at f89d981, no Blocking), and round 5, Codex and Gemini both NOT YET at a7b566d with no Blocking or Critical findings; trail on pull request #31.
+Status: revised after Codex xhigh plan review rounds 1 (NOT YET at 04a7662), 2 (NOT YET at 03f4270), 3 (NOT YET at 32ecacf, no Blocking) and 4 (NOT YET at f89d981, no Blocking), round 5 (Codex and Gemini both NOT YET at a7b566d, no Blocking or Critical) and round 6 (Codex and Gemini both NOT YET at a113cbe, no Blocking or Critical); trail on pull request #31.
 
 **Goal:** Replace page 7's single-run numbers with a 30-seed spread, plus four runs at ten times the particles, for the existing two-mass scenario and a new one-mass case, all computed at site build time.
 
@@ -126,16 +126,16 @@ Status: revised after Codex xhigh plan review rounds 1 (NOT YET at 04a7662), 2 (
     - text holding `` `{python} format(x, ".2f")` ``;
     - a second cell setting `y = x * 2`;
     - text holding `` `{python} format(y, ".2f")` ``;
-    - a plot cell with `renderings: [light, dark]`, one `fig-cap` and one `fig-alt` (a single string), drawing a trivial figure inside `for theme in THEMES: with style(theme) as colors:` and calling `show(fig)`.
+    - two plot cells with `renderings: [light, dark]`, each drawing a trivial figure inside `for theme in THEMES: with style(theme) as colors:` and calling `show(fig)`. Both give `fig-cap` as a two-entry list of identical strings, which `test_cell_gives_one_identical_caption_per_rendering` requires. The first gives `fig-alt` as one string, and the second as a two-entry list of identical strings.
   - Expected:
     - the HTML holds `0.12` and `0.25` in that order, and no `{python}`;
-    - both rendered images carry that alt text.
-  - Record how Quarto 1.11.9 emits `fig-alt` for the two renderings. Task 3's check (b) reads that form.
+    - for each cell, whether both rendered images carry the alt text.
+  - Record which `fig-alt` form puts the alt on both renderings. The page (Task 3) uses that form, and `tests/test_site_figure_style.py` pins it as two equal entries if it is the list form. Record also the HTML attribute the alt lands in, which Task 3's check (b) reads.
   - If substitution fails, stop and report. Do not change approach.
 - [ ] **Step 2: Write the failing tests** in `tests/test_model_study.py`.
   - **Two helpers** build fixtures from hand-made rows:
     - `_study(main_rows, tenfold_rows, main_particles=1500, tenfold_particles=12000, case=two_mass_case())` builds a `CaseStudy` through `summarize` itself, with `seeds=range(len(rows))`. Its default budgets are deliberately not the real ones, so a hardcoded `2,000` or `20,000` fails;
-    - `_replay(posterior_last_row, **meta)` builds an object with `.meta` and `.arrays` (`model_ks`, `model_posterior`).
+    - `_replay(posterior_last_row, **meta)` builds an object with `.meta` and `.arrays` (`model_ks`, `model_posterior`). Its `model_posterior` has a distinct earlier row before the last, so reading the first row fails.
   - **`test_summarize_reports_each_candidates_median_extremes_and_leads`:**
     - Rows `[[0.7, 0.2, 0.1], [0.5, 0.3, 0.2], [0.9, 0.08, 0.02], [0.1, 0.2, 0.7]]` give `median == [0.6, 0.2, 0.15]`, `minimum == [0.1, 0.08, 0.02]` and `maximum == [0.9, 0.3, 0.7]`.
     - The leads are `led == (3, 0, 1)`, so a K=3 win is counted.
@@ -210,7 +210,7 @@ Status: revised after Codex xhigh plan review rounds 1 (NOT YET at 04a7662), 2 (
   - **The medians:** one `colors.ink` horizontal line per K, from `K - 0.38` to `K + 0.10`.
   - **The tenfold runs:** `colors.belief_alt` diamonds (`marker="D"`, `markersize=5`, `markeredgewidth=0`, opaque), run `i` at `K + 0.18 + 0.08 * i`, so the last sits at `K + 0.42`. At the page's 100 dpi, adjacent centres are about 16 pixels apart and a diamond's fill is about 10 wide, leaving about 6 pixels between edges. The gap from a group's last diamond to the next K's first circle (0.20 units) is wider than the gap between the budgets within one K (0.08), so each group reads as its own.
   - **The caption and the alt text** both say that the circles are the main runs, ranked by value within each count, so that coincident runs form a strip, and that the diamonds are the four runs at ten times the particles.
-  - **A figure legend,** above the axes and outside them: `fig.legend(..., loc="upper center", ncol=3, frameon=False)`, with the axes' top lowered to make room. It names `f"{n} runs, {N:,} particles"`, `"median"` and `f"{n10} runs, {N10:,} particles"`, from the study, and so covers no point.
+  - **A figure legend,** above the axes and outside them: `fig.legend(..., loc="outside upper center", ncol=3, frameon=False)`. `style()` turns on constrained layout (`figure.constrained_layout.use`), which reserves the space for an `outside` legend, so no `subplots_adjust` is used. It names `f"{n} runs, {N:,} particles"`, `"median"` and `f"{n10} runs, {N10:,} particles"`, from the study, and so covers no point.
   - **The x label** is `"number of masses"`.
   - **Artists.** One `Line2D` per group per K, nine in all, made with `ax.plot(..., linestyle="none")` for the two marker groups. Their gids are `f"main-runs-{K}"`, `f"medians-{K}"` and `f"tenfold-runs-{K}"`, so `tests/_figure_artists.py`'s `one()` finds each.
   - **Capacity.** `model_spread_figure` raises `ValueError` if `study.tenfold` has more than 4 runs, since its layout holds four diamonds per band.
@@ -222,13 +222,15 @@ Status: revised after Codex xhigh plan review rounds 1 (NOT YET at 04a7662), 2 (
       - **The main runs.** Their `(x, y)` pairs, sorted by x, equal `zip(K - 0.38 + 0.48 * r / 4 for r in range(5), sorted(column))`, so the values and their rank-order positions are pinned together.
       - **The tenfold runs.** Their `(x, y)` pairs are `(K + 0.18 + 0.08 * i, tenfold.rows[i, k_index])` for `i` in 0 to 3, so the budgets cannot overlap.
       - **The median.** Its x data are exactly `[K - 0.38, K + 0.10]`, and its y data are both `main.median[k_index]`.
-      - **The marker groups.** Both have `get_linestyle() == "None"`. The main runs have `alpha == 0.6`, and the tenfold runs `alpha` of `None` or `1.0`.
+      - **The marker groups.** Both have `get_linestyle() == "None"`. The main runs have `alpha == 0.6` and `get_markersize() == 4`. The tenfold runs have `alpha` of `None` or `1.0` and `get_markersize() == 5`.
+      - **Every artist draws.** `tests/_figure_artists.py`'s `assert_shown(artist, "marks")` holds for the six marker artists, and `assert_shown(artist, "line")` for the three medians. Each median also has `get_linestyle() == "-"` and `get_linewidth() > 0`. So hiding an artist, zeroing a marker size or blanking the median stroke fails.
+      - **The frame.** `tuple(fig.get_size_inches()) == (7.5, 4.2)`, `ax.get_ylabel() == "posterior probability"`, `list(ax.get_xticks()) == [1, 2, 3]`, `ax.get_xlim() == (0.5, 3.5)` and `ax.get_ylim() == (-0.05, 1.05)`.
       - **The bands.** Every x lies within `[K - 0.45, K + 0.45]` for its own K.
     - Five tenfold rows raise `ValueError`.
   - **`test_the_figure_labels_its_counts_and_truth`:**
     - The fixture of 5 main rows at 1,500 particles and 4 tenfold rows at 12,000 gives legend texts `"5 runs, 1,500 particles"`, `"median"` and `"4 runs, 12,000 particles"`.
     - The tick labels are `"K = 1"`, `"K = 2 (true)"` and `"K = 3"` for `two_mass_case()`, and `"K = 1 (true)"`, `"K = 2"` and `"K = 3"` for `one_mass_case()`.
-    - The x label is `"number of masses"`, and the legend's bounding box lies above the axes' (both in display coordinates, after `fig.canvas.draw()`).
+    - The x label is `"number of masses"`. After `fig.canvas.draw()`, in display coordinates, the legend's bounding box lies above the axes' (`legend.y0 >= axes.y1`) and inside the figure (`legend.y1 <= fig.bbox.y1`), since `show` saves without `bbox_inches` and would clip it.
   - **`test_the_figure_uses_its_palette_roles`**, in both `style("light")` and `style("dark")`: the main runs' colour equals `colors.belief`, the tenfold runs' colour `colors.belief_alt`, and the medians' colour `colors.ink`, with markers `"o"` and `"D"`.
   - **`test_coincident_runs_stay_visible`**, in both themes, after `fig.canvas.draw()`:
     - The fixture's tenfold rows are all `[0.0, 0.5, 0.5]`, and its 30 main rows are all 0 for K=1.
@@ -265,7 +267,7 @@ Status: revised after Codex xhigh plan review rounds 1 (NOT YET at 04a7662), 2 (
    - **Why the larger models can fit about as closely:** splitting the mass among nearby, ordered positions, each above the prior's mass floor.
    - **Then:**
      - the setup cell for `one_mass`;
-     - its plot cell (code-folded; `renderings: [light, dark]`; the same `fig-cap` and the same `fig-alt` for both renderings);
+     - its plot cell (code-folded; `renderings: [light, dark]`; `fig-cap` as a two-entry list of identical strings; `fig-alt` in the form Task 1, Step 1 recorded, the same text for both renderings);
      - then, as one paragraph: `` `{python} spread_sentence(one_mass)` `` `` `{python} ranking_sentence(one_mass)` `` `` `{python} verdict_sentence(one_mass)` ``.
 3. **"Occam's razor, automatic," rewritten per the spec.**
    - It keeps the point that the models are not nested.
@@ -311,7 +313,7 @@ for theme in THEMES:
     - Each of `one_mass`, `two_masses` and `clip_replay` is assigned exactly once in the page, at a setup cell's top level, with exactly the expression the Interfaces block gives.
     - No expression or figure call names the other case's object.
   - **`test_page_7_new_prose_has_no_number_literal`:**
-    - The scope is the text from the "One mass" heading to the end. It excludes the clip description `div`, the clip's `{=html}` block, every `{python}` cell and every inline expression. Whitespace is normalized to single spaces and the text casefolded before every check here and in the next test.
+    - The scope is the text from the "One mass" heading to the end. It excludes the clip description `div`, the clip's `{=html}` block, every `{python}` cell and every inline expression. Whitespace is normalized to single spaces before every check here and in the next test, with case preserved, so the allowed physical values and the closing sentence are compared verbatim. Only the forbidden-phrase check of the next test casefolds.
     - The three allowed physical values (`$x = 1.5$`, `$M = 0.05$`, `$x = 3.0$`) are removed first.
     - What remains matches none of:
       - `\d*\.\d+`, any decimal;
@@ -338,35 +340,38 @@ for theme in THEMES:
       3. spread, ranking and verdict for two masses.
 
       Each probability is `(?:0\.\d{2}|1\.00)`, each count `\d+`, and each particle count `\d{1,3}(?:,\d{3})*`. The verdict pattern matches either verdict form, for any count words. The patterns must be found in visible text, in order, without overlap.
-    - **Visible text.** `_FigureParser.texts` records only elements with an `id`, so the checks use a new visible-text stream. It holds all text outside `hidden`, `aria-hidden="true"`, `<script>` and `<style>` elements, and outside a code-fold `<details>` and any `<pre>`. Ordinary paragraphs and visible inline `<code>` are included, because Pandoc renders a leaked expression as `<code>{python} spread_sentence(one_mass)</code>`.
+    - **Visible text.** `_FigureParser.texts` records only elements with an `id`, so the checks use a new visible-text stream. It holds all text outside `hidden`, `aria-hidden="true"`, `<script>` and `<style>` elements, and outside any closed `<details>` (Quarto's code fold is one; `_FigureParser`'s `_is_marked_hidden` already treats a `<details>` without `open` as hidden) and any `<pre>`. Ordinary paragraphs and visible inline `<code>` are included, because Pandoc renders a leaked expression as `<code>{python} spread_sentence(one_mass)</code>`.
     - **Sentences only in prose.** The prose patterns (c) match only text outside `<code>`, so a sentence is never satisfied by code.
-    - **Failure messages.** Check (b) reports one failure per rendering, `f"{page}: figure {n} {theme}-content: alt {actual!r}, expected {expected!r}"`, following `_plot_failures`'s per-rendering form. Check (c) reports `f"{page}: prose {i}: not found in order"` for the first sentence it cannot match, and stops there.
+    - **Failure messages.** Check (b) reports one failure per rendering, `f"{page}: figure {index} {theme}-content: alt {actual!r}, expected {expected!r}"`, following `_plot_failures`'s per-rendering form. `index` is the figure's position among all of the page's figures, clips included, as `_figure_list_failures` numbers them (figures 1 and 3 on page 7); the n-th `EXPECTED_ALT` string goes with the n-th plot. Check (c) reports `f"{page}: prose {i}: not found in order"` for the first sentence it cannot match, and stops there.
     - **Manifest validation.** `figure_failures` reports a failure, not a silent skip, for:
       - an `EXPECTED_ALT` or `EXPECTED_PROSE` key that is not in `EXPECTED_FIGURES`;
-      - an `EXPECTED_ALT[page]` whose length differs from that page's count of `Fig("plot", …)` entries.
+      - an `EXPECTED_ALT[page]` whose length differs from that page's count of `Fig("plot", …)` entries. This is one failure, `f"{page}: {len(alts)} alt strings for {plots} plots"`, and the page's per-plot alt checks are then skipped, never raising.
     - **The existing `autouse` fixture.** `one_expected_page` in `tests/test_check_site_figures.py` patches only `EXPECTED_FIGURES`. It is extended to set `EXPECTED_ALT` and `EXPECTED_PROSE` to `{}` as well, so the existing tests keep their meaning.
   - **The fixtures:**
     - **Two valid pages**, each reporting no failures: one with the unanimous verdict before the clip and the disagreeing one after it, and one the other way round. Both use the right prose (including `2,000` and `20,000`), alts and figures.
     - **One fixture per defect**, each asserting exactly the failure list given:
       - a `{python}` left on an unlisted page, and separately on the listed page 7, each in Pandoc's real form, `<code>{python} spread_sentence(one_mass)</code>`, beside otherwise valid prose: one failure each;
       - a wrong alt on the light rendering only, then on the dark only: one failure each;
-      - the two plots' alts swapped: four failures, one per rendering of each plot;
+      - the two plots' alts swapped: four failures, for figures 1 and 3 (the checker numbers every figure, the clip included), light then dark for each;
       - an empty alt on one rendering: one failure;
       - one case's spread sentence deleted: one failure;
       - a spread sentence and a ranking sentence swapped: one failure;
       - malformed probabilities `1.87`, `0.5` and `0.123`, each in its own fixture: one failure each;
-      - an `EXPECTED_ALT` key missing from `EXPECTED_FIGURES`, and an `EXPECTED_ALT` entry with one string for two plots: one failure each.
+      - a key missing from `EXPECTED_FIGURES`, parametrized over `EXPECTED_ALT` and `EXPECTED_PROSE`; an `EXPECTED_ALT` entry with one string for two plots; and one with three strings for two plots: one failure each.
     - **A sentence found only where the prose check must not look**, as five separate fixtures, each holding one exclusion and nothing else, each reporting one prose failure:
       - an element with a `hidden` attribute;
       - an element with `aria-hidden="true"`;
       - visible inline `<code>…</code>`, with no `<pre>` and no `<details>`;
       - a `<pre>…</pre>`, with no `<code>` and no `<details>`;
-      - a code-fold `<details><p>…</p></details>`, with no `<pre>` and no `<code>`.
-    - **Code blocks may show source.** A `<pre>` and a code-fold `<details>`, each holding the text `{python}`, are not reported by check (a).
+      - a closed `<details><p>…</p></details>` (no `open` attribute and no class), with no `<pre>` and no `<code>`.
+    - **Code blocks may show source.** A `<pre>` and a closed `<details>`, each holding the text `{python}`, are not reported by check (a).
+    - **The page-7 fixtures use the real patterns.** `tests/test_check_site_figures.py` captures `REAL_PROSE = check_site_figures.EXPECTED_PROSE["story/how-many-masses.html"]` at import, before `one_expected_page` patches the module. The valid pages and the prose-defect fixtures (deleted, swapped, malformed) patch `EXPECTED_PROSE` to `{PAGE: REAL_PROSE}`. So a weakened real pattern fails them.
     - **The real manifests are pinned** (in `tests/test_site_figure_style.py`):
       - `EXPECTED_ALT` and `EXPECTED_PROSE` hold `"story/how-many-masses.html"`;
       - `EXPECTED_ALT`'s two strings equal the page's two `fig-alt` values;
-      - each `EXPECTED_PROSE` pattern fully matches the matching sentence produced by Task 1's functions on fixture studies of both verdict forms.
+      - `EXPECTED_PROSE["story/how-many-masses.html"]` has exactly seven patterns.
+      - The real patterns reject malformed sentences: a probability of `1.87`, `0.5` or `0.123`, and a particle count of `2000` without its comma, each by `fullmatch`.
+      - Pattern i fully matches sentence i of `[spread(one), ranking(one), verdict(one), clip(two), spread(two), ranking(two), verdict(two)]`. Those sentences are built by Task 1's functions on fixture studies, once with the unanimous verdict first and once with it second, compared as two strict ordered lists, not a pairwise `zip`. So a deleted, extra or reordered pattern fails. A third list, whose disagreeing verdict names three counts (`a, b and c`), checks the verdict pattern against both disagreeing forms.
 - [ ] **Step 3: Run them to see them fail.** Run `uv run pytest -q tests/test_site_figure_style.py tests/test_check_site_figures.py`. Expected: the new tests fail.
 - [ ] **Step 4: Rewrite the page, and update the figure manifest.** Rewrite `site/story/how-many-masses.qmd` as above, filling `EXPECTED_ALT` from its `fig-alt` values. Set `EXPECTED_FIGURES["story/how-many-masses.html"]` to `(Fig("plot", 420), Fig("clip", 420, "demo_model_comparison"), Fig("plot", 420))`.
 - [ ] **Step 5: Implement checks (a)–(c)** in `scripts/check_site_figures.py`, reusing `_FigureParser`'s text and hiding logic, and add their failures to `figure_failures`.
