@@ -1,6 +1,6 @@
 # Echolocation population reliability, in its simplest form (design)
 
-Status: revised after Codex xhigh spec review rounds 1 (NOT YET at 398481e) and 2 (NOT YET at 4a187eb); trail on pull request #32. Track: the audit's P1 (`docs/audits/2026-11-17/README.md`, "Proportionality").
+Status: revised after Codex xhigh spec review rounds 1 (NOT YET at 398481e), 2 (NOT YET at 4a187eb) and 3 (NOT YET at 5841e4e); trail on pull request #32. Track: the audit's P1 (`docs/audits/2026-11-17/README.md`, "Proportionality").
 
 ## Intent
 
@@ -52,7 +52,10 @@ No threshold, control, population or reported subset is chosen after seeing the 
 
 - **Write it.** `scripts/run_echolocation_population.py freeze` writes `encode_manifest(generate_release_manifest())` to `assets/echolocation_population_manifest.json`, after `require_frozen_release()`, through the same no-replace publication as the release file (below), so two invocations cannot race and an existing file is never replaced. Nothing in `freeze` runs a case.
 - **Commit and review it.** The manifest is committed with the runner, the analysis module and their tests, before the release run. That pushed commit, the "generating revision", is reviewed: Codex, and Gemini on escalation.
-- **The gate.** Only when the review returns SOUND ENOUGH TO IMPLEMENT on that SHA, with the verdict posted on the pull request, may any release case run. The `release` command is the only one that may run release cases before the release file is published; `reproduce` requires it (below).
+- **The gate.** Only when the review returns SOUND ENOUGH TO IMPLEMENT on that SHA, with the verdict posted on the pull request, may any release case run.
+  - **A process rule, not a code check.** The coordinator who runs `release` enforces the gate and records it on the pull request: the verdict's comment, then the run, then the release commit.
+  - **What the code cannot see.** The runner checks only what it can verify mechanically (below). It cannot see a review verdict, and this design does not try to make it: that would be new protocol code, which the owner ruled out.
+  - **The only command** that runs release cases before the release file is published is `release`; `reproduce` needs a published release commit (below).
 - **After inference begins** (the August design's audit rule, kept):
   - **An operational interruption** is a crash, a killed process or power loss before the release file is written. Nothing is published, so the same command may be retried unchanged at the same SHA, and the retry is recorded on the pull request.
   - **A genuine implementation or specification defect** found after inference begins invalidates study version 1:
@@ -71,10 +74,11 @@ No threshold, control, population or reported subset is chosen after seeing the 
     - `assets/echolocation_population_study.json` does not exist.
   - **The run.** It reads the manifest with `load_manifest()` and runs all 384 cases. It writes nothing unless every case completes, and the whole result validates with `load_population_study()` before it is written.
   - **The write (no-replace publication).** The validated bytes are written to a temporary file in the destination directory and fsynced. Then they are linked into place with `os.link` (which fails if the destination exists), the temporary name is removed, and the directory is fsynced. An existing destination is never replaced.
-- **`reproduce --baseline <release file> --output <path> [--cases <case_id,...>]`, a post-publication operation:**
-  - It requires a published baseline: a release file that loads with `load_population_study`. Without one it refuses to run any case.
-  - It requires a clean tree with HEAD equal to the baseline's `generating_revision`, so reproduction runs the reviewed code.
-  - The baseline file is passed by path, since it is committed after the generating revision, for example extracted with `git show <later commit>:assets/echolocation_population_study.json`.
+- **`reproduce --release-commit <40-hex SHA> --output <path> [--cases <case_id,...>]`, a post-publication operation:**
+  - **The baseline comes from git, not from a file path.** It is read as `git show <release-commit>:assets/echolocation_population_study.json`: the canonical committed artifact, never an arbitrary file, so a hand-made file with every mean set to its truth cannot stand in. The commit must exist locally; the CI workflow fetches it first.
+  - **The baseline must load** with `load_population_study`, and its `generating_revision` must be an ancestor of the release commit (`git merge-base --is-ancestor`). Without both, it refuses to run any case.
+  - **It runs the reviewed code:** it requires a clean tree with HEAD equal to the baseline's `generating_revision`.
+  - **Both checks happen before any worker starts,** and tests cover each refusal.
   - It runs the chosen cases (the default is the six of the diagnostic, below) from the committed manifest.
   - Its output path is resolved first (`Path.resolve()`), then refused if it lies inside the repository's `assets/`.
   - Its output is marked `"status": "reproduction"` and published with the same no-replace write.
@@ -86,7 +90,11 @@ No threshold, control, population or reported subset is chosen after seeing the 
   - The pool uses the `spawn` start method, behind an `if __name__ == "__main__":` guard.
   - Results are collected in `case_index` order. Any worker exception stops the run and publishes nothing.
 - **Inside a worker.** It converts the position to a float64 array, passes the seeds unchanged, and calls `_run_validated_echolocation_case` with the manifest's controls.
-- **`passed`.** The worker recomputes it from the manifest's acceptance thresholds (inclusive) and asserts that it agrees with the scenario's flag. A disagreement is an error, not a silent choice.
+- **The study's scorer** (`score(mean, truth_position, truth_mass, acceptance)` in the analysis module) is used by the worker and by both readers, so all of them classify identically on every platform.
+  - **Position error** is `math.hypot` of the three float64 residuals, Python's own deterministic implementation rather than BLAS's `np.linalg.norm`. In Codex's round-3 synthetic probe, Accelerate and OpenBLAS returned `1.0000000000000002` and `1.0` for the same residuals, which classify oppositely.
+  - **Mass error** is the absolute residual.
+  - **`passed`** is the inclusive cutoffs applied to those two values.
+  - **The stored record uses the scorer's errors and flag.** The worker also compares the scorer's `passed` with the scenario's flag, which comes from `np.linalg.norm` and the module constants. A disagreement, possible only within an ulp of a cutoff, stops the run as a defect, never a silent choice (the August rule applies).
 
 ### Result file: `assets/echolocation_population_study.json` (schema 1)
 
@@ -102,13 +110,13 @@ No threshold, control, population or reported subset is chosen after seeing the 
 
 ### Analysis module: `src/clocks/_population_study.py` (new, private)
 
-- **`load_population_study(path, *, status="release") -> PopulationStudy`.** It reads strict JSON: duplicate keys rejected, as `_reliability._decode_manifest_json` does, and unknown or missing fields rejected at every level. Then it checks:
-  - the schema, study and `status`, so a `"reproduction"` file never loads as a release;
+- **`load_population_study(path) -> PopulationStudy`** (release files only). It reads strict JSON: duplicate keys rejected, as `_reliability._decode_manifest_json` does, and unknown or missing fields rejected at every level. Then it checks:
+  - the schema, study and `status` equal to `"release"`, so a reproduction file never loads as one;
   - that `manifest_sha256` equals the committed manifest's, that `controls` and `acceptance` equal it, and that the environment has exactly the allowlisted keys;
   - 384 cases with `case_index` 0–383 in order;
   - for each case, that `case_id`, `stratum_index`, `range_r` and `mass` equal the manifest's case exactly;
   - that `mean` holds four finite floats, with finite positive mass;
-  - **The errors.** It recomputes both errors from `mean` and the manifest's truth exactly as the scenario does: the float64 Euclidean norm of the three position residuals, and the absolute mass residual. The stored `position_error` and `mass_error` must be finite, nonnegative, and exactly equal to the recomputed values. A float survives the JSON round trip exactly, which was checked on a non-release case.
+  - **The errors.** It recomputes both errors from `mean` and the manifest's truth with the study's scorer (`math.hypot`, then the absolute mass residual), which gives the same bits on every platform. The stored `position_error` and `mass_error` must be finite, nonnegative and exactly equal to them; a float survives the JSON round trip exactly.
   - **`passed`.** It must equal `recomputed_position_error <= 1.0 and recomputed_mass_error <= 0.04`, inclusive, from the manifest's thresholds. So the classification at either cutoff comes from one computation, never from a tolerance. Boundary fixtures pin this: an error exactly at each cutoff passes, and the next float above it (`math.nextafter`) fails.
   - **`generating_revision`** is exactly 40 lowercase hexadecimal characters.
 
@@ -142,10 +150,14 @@ No threshold, control, population or reported subset is chosen after seeing the 
     - each case matches the manifest by `case_id` and `case_index`, with no duplicates, in `case_index` order;
     - each record passes the same per-case checks as the release loader.
   - **The comparison.** `compare_reproduction(reproduction, baseline)` returns, per case, the differences in `mean`, `position_error`, `mass_error` and `passed`; a script prints them.
-  - **On CI's Linux runner.** A reporting-only workflow, run by hand (`workflow_dispatch`):
-    - it checks out the generating revision exactly, not a merge checkout, and runs `uv sync --locked`;
-    - it fetches the published baseline from the release commit with `git show`;
-    - it runs `reproduce` and prints the comparison, and it cannot fail on a difference.
+  - **On CI's Linux runner.** A reporting-only workflow, `population-reproduction.yml`, runs on `pull_request` when `assets/echolocation_population_study.json` changes (a `paths:` filter), with draft gating, a timeout and `continue-on-error`. Its steps:
+    1. Fetch the pull request's head with full history (`fetch-depth: 0`), and take the release commit as the head SHA.
+    2. Extract the baseline with `git show <head>:assets/echolocation_population_study.json` to `$RUNNER_TEMP`, and read its `generating_revision`.
+    3. Check out that generating revision exactly (not a merge checkout), and run `uv sync --locked`.
+    4. Run `reproduce --release-commit <head> --output $RUNNER_TEMP/repro.json`.
+    5. Print the comparison.
+  - **Its results never fail it.** It fails only if a step cannot run. The comparison must list all six prescribed ids; a partial subset is reported as incomplete, not as a comparison.
+  - **It runs before merge**, on the ready head that adds the release file, so the record is on the pull request.
   - **On the record.** The pull request records the comparison from the development Mac and from that workflow. The Reproducibility page describes the result as belonging to the recorded run.
 
 ### Reproducibility page
@@ -171,7 +183,7 @@ A new subsection, "Echolocation population study" (anchor `#sec-population-study
   - **Computed prose:** one sentence listing all six bands with `successes/n` and the Wilson interval, rounded to two decimals; one sentence for the overall stratified mean, named as such, with the absence of its preregistered interval said beside it.
   - **Every number is an inline expression** from `stratum_summary` and `overall_rate`, as on page 7. No fixed sentence states a result.
 - **How to reproduce,** in fixed prose:
-  - the commands: check out the generating revision, then `uv run --locked scripts/run_echolocation_population.py reproduce --baseline <release file> --output <path> [--cases …]`;
+  - the commands: check out the generating revision, then `uv run --locked scripts/run_echolocation_population.py reproduce --release-commit <release commit> --output <path> [--cases …]`;
   - the run time;
   - the cross-platform caveat.
 
@@ -197,7 +209,11 @@ One fixed sentence, beside the range-study result, linking to `../reproduce/repr
   - `load_population_study`: each rejection listed above, on hand-made files, plus acceptance of a valid one;
   - `stratum_summary` and `overall_rate` on fixtures;
   - the figure's plotted points and bars, read back from the artists;
-  - the runner's preconditions (dirty tree, wrong revision, existing release, `reproduce` without a published baseline or at a revision other than the baseline's, an output inside `assets/` after resolution) and the no-replace publication for `freeze`, `release` and `reproduce`;
+  - the runner's preconditions, each refused before any worker starts:
+    - `release`: a dirty tree, a wrong revision, an existing release file;
+    - `reproduce`: a release commit whose file does not load as a release, a baseline whose `generating_revision` is not an ancestor of the release commit, HEAD other than that revision, and an output inside `assets/` after resolution;
+  - the no-replace publication for `freeze`, `release` and `reproduce`;
+  - the scorer at both cutoffs: exactly at each cutoff passes, `math.nextafter` above fails, and residuals whose `math.hypot` is exactly 1.0 pass;
   - `load_reproduction` and `compare_reproduction` on hand-made files, and the threshold-boundary fixtures for `passed`;
   - `run_case` on non-release truths.
 
@@ -240,4 +256,4 @@ One fixed sentence, beside the range-study result, linking to `../reproduce/repr
 - The pool size, and progress reporting.
 - The figure's marker and colour roles within the palette.
 - The exact prose, held to the structure above and the anti-goals.
-- How the Linux comparison is run on CI (a manual workflow or a non-asserting slow test).
+- The workflow's exact YAML, within the steps above.
