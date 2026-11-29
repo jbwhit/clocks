@@ -2272,6 +2272,31 @@ def _top_level_assignment(cell: str, name: str) -> ast.Assign | None:
     return found[0] if len(found) == 1 else None
 
 
+def _aliased_imports(source: str) -> list[str]:
+    """Every ``import``/``from`` name the source binds under a different name."""
+    return [
+        f"{alias.name} as {alias.asname}"
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, (ast.Import, ast.ImportFrom))
+        for alias in node.names
+        if alias.asname is not None
+    ]
+
+
+def test_page_7_imports_bind_each_name_to_itself() -> None:
+    text = (SITE / PAGE_7).read_text(encoding="utf-8")
+    cells = [match.group(1) for match in _CELL.finditer(text)]
+    assert any("clocks._model_study" in cell for cell in cells)
+    assert [name for cell in cells for name in _aliased_imports(cell)] == []
+
+
+def test_the_alias_guard_catches_a_swapped_case() -> None:
+    swapped = "from clocks._model_study import two_mass_case as one_mass_case, study"
+    assert _aliased_imports(swapped) == ["two_mass_case as one_mass_case"]
+    assert _aliased_imports("import numpy as np") == ["numpy as np"]
+    assert _aliased_imports("from clocks._model_study import one_mass_case") == []
+
+
 def test_page_7_computes_each_study_before_using_it() -> None:
     text = (SITE / PAGE_7).read_text(encoding="utf-8")
     cells = [(match.start(), match.group(1)) for match in _CELL.finditer(text)]

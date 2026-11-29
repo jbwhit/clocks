@@ -1724,6 +1724,21 @@ def test_a_sentence_where_the_prose_check_must_not_look(
     ]
 
 
+@pytest.mark.parametrize("around", list(EXCLUSIONS.values()), ids=list(EXCLUSIONS))
+def test_excluded_text_inside_a_sentence_breaks_it(
+    page_7: Callable[..., Path], around: tuple[str, str]
+) -> None:
+    """Dropped text must not be silently joined: the sentence is then not found."""
+    one, clip, _ = _paragraphs(UNANIMOUS_FIRST)
+    spread = UNANIMOUS_FIRST[4]
+    cut = spread.index("particles")
+    broken = f"{spread[:cut]}{around[0]}x{around[1]}{spread[cut:]}"
+    two = f"<p>{broken}</p>\n<p>{UNANIMOUS_FIRST[5]} {UNANIMOUS_FIRST[6]}</p>\n"
+    assert check_site_figures.figure_failures(page_7(paragraphs=[one, clip, two])) == [
+        f"{PAGE_7}: prose 5: not found in order"
+    ]
+
+
 @pytest.mark.parametrize("manifest", ["EXPECTED_ALT", "EXPECTED_PROSE"])
 def test_a_page_missing_from_the_figure_manifest(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, manifest: str

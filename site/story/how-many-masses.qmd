@@ -85,9 +85,9 @@ arithmetic.
 ## Two masses
 
 Now the truth holds two masses, and the scenario is the one animated
-below. Whatever one mass loses here, it loses by misfit, not by the razor: no
-single source fits readings pulled by two separated ones. Between two and three, the runs below
-show what they estimate.
+below. No single source can fit readings pulled by two separated ones, so this
+case does not test the razor against one mass. Between two and three, the runs
+below show what they estimate.
 
 ```{python}
 #| code-fold: true

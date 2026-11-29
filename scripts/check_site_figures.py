@@ -215,6 +215,11 @@ EXPECTED_PROSE: dict[str, tuple[re.Pattern[str], ...]] = {
 }
 
 
+# Dropped text (inline code, hidden elements, scripts) leaves this in the prose
+# stream, so a sentence interrupted by excluded content cannot match across it.
+_PROSE_GAP = "\x00"
+
+
 class _Open:
     """An open element whose end is found by counting its own tag."""
 
@@ -390,11 +395,13 @@ class _FigureParser(HTMLParser):
         if self._caption is not None:
             self._caption[1].append(data)
         if self._in_raw_text:
+            self._prose.append(_PROSE_GAP)
             return  # style and script contents are not description text
         if not self._hiders and not self._in_pre:
             self._visible.append(data)
-            if not self._in_code:
-                self._prose.append(data)
+            self._prose.append(_PROSE_GAP if self._in_code else data)
+        else:
+            self._prose.append(_PROSE_GAP)
         for element in self._text_elements:
             inner = next((h for h in self._hiders if h.serial > element.serial), None)
             if inner is None:

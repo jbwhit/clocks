@@ -159,7 +159,8 @@ def test_current_prose_identifies_corrected_assets_and_honest_model_results() ->
     data = demo_model_comparison.scenario()
     assert (
         "The page's two figures, and the numbers in its prose, come from two "
-        "fixed-data studies computed at each build. The two-mass study uses the "
+        "fixed-data studies. The spread summaries are computed at each build, on a "
+        "fixed simulated dataset per case. The two-mass study uses the "
         "animation's truth; the one-mass study places a single mass at "
         f"x = {ONE_MASS_X} with M = {ONE_MASS_M}. For each case, "
         f"{data.n_observations} observations are simulated once, with data seed "

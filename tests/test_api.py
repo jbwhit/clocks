@@ -416,8 +416,18 @@ def test_model_comparison_result_to_dict_includes_nested_results() -> None:
     assert "simulation" in payload
 
 
+@pytest.mark.parametrize(
+    ("posterior", "log_evidence", "winner"),
+    [
+        ({1: 0.1, 2: 0.7, 3: 0.2}, {1: -3.0, 2: -1.0, 3: -2.0}, 2),
+        ({1: 0.1, 2: 0.2, 3: 0.7}, {1: -3.0, 2: -2.0, 3: -1.0}, 3),
+    ],
+)
 def test_infer_model_comparison_reports_the_posteriors_argmax(
     monkeypatch: pytest.MonkeyPatch,
+    posterior: dict,
+    log_evidence: dict,
+    winner: int,
 ) -> None:
     class _StubComparison:
         filters: dict = {}
@@ -426,10 +436,7 @@ def test_infer_model_comparison_reports_the_posteriors_argmax(
             pass
 
         def evidence(self) -> dict:
-            return {
-                "posterior": {1: 0.1, 2: 0.7, 3: 0.2},
-                "log_evidence": {1: -3.0, 2: -1.0, 3: -2.0},
-            }
+            return {"posterior": posterior, "log_evidence": log_evidence}
 
     monkeypatch.setattr(
         "clocks.api.build_model_comparison", lambda config: _StubComparison()
@@ -441,7 +448,7 @@ def test_infer_model_comparison_reports_the_posteriors_argmax(
         _make_inference_config(n_masses=(1, 2, 3), n_particles=100, seed=1),
     )
 
-    assert result.best_model == 2
+    assert result.best_model == winner
 
 
 def test_noise_config_rejects_nonpositive_std() -> None:
