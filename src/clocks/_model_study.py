@@ -8,7 +8,9 @@ one-mass case, in the truth).
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.figure import Figure
 from numpy.typing import NDArray
 
 from clocks import (
@@ -22,6 +24,7 @@ from clocks import (
 )
 from clocks._demos import demo_model_comparison as demo
 from clocks._replay import Replay
+from clocks._style import Palette
 
 MODEL_KS = demo.MODEL_KS
 MAIN_SEEDS: tuple[int, ...] = tuple(range(30))
@@ -32,6 +35,7 @@ ONE_MASS_X = 1.5
 ONE_MASS_M = 0.05
 COUNT_WORDS = {1: "one mass", 2: "two masses", 3: "three masses"}
 _SUM_TOLERANCE = 1e-9
+_MAX_TENFOLD_RUNS = 4
 
 
 @dataclass(frozen=True)
@@ -144,6 +148,73 @@ def summarize(
         maximum=values.max(axis=0),
         led=tuple(int(n) for n in leaders),
     )
+
+
+def model_spread_figure(study: CaseStudy, colors: Palette) -> Figure:
+    """Each candidate count's probability over the runs, one band per count.
+
+    Call it inside ``with style(theme) as colors:``. Circles are the main runs,
+    ranked by value within each count so coincident runs form a strip; the line
+    is their median; diamonds are the tenfold runs, in seed order.
+    """
+    if len(study.tenfold.rows) > _MAX_TENFOLD_RUNS:
+        raise ValueError(
+            f"{len(study.tenfold.rows)} tenfold runs, but a band holds "
+            f"{_MAX_TENFOLD_RUNS}"
+        )
+    fig, ax = plt.subplots(figsize=(7.5, 4.2))
+    for column, k in enumerate(MODEL_KS):
+        values = np.sort(study.main.rows[:, column], kind="stable")
+        runs = len(values)
+        ranks = np.arange(runs)
+        offsets = 0.48 * ranks / (runs - 1) if runs > 1 else np.array([0.24])
+        main = ax.plot(
+            k - 0.38 + offsets,
+            values,
+            linestyle="none",
+            marker="o",
+            markersize=4,
+            alpha=0.6,
+            color=colors.belief,
+            gid=f"main-runs-{k}",
+        )[0]
+        median = ax.plot(
+            [k - 0.38, k + 0.10],
+            [study.main.median[column]] * 2,
+            color=colors.ink,
+            linewidth=2,
+            gid=f"medians-{k}",
+        )[0]
+        tenfold = ax.plot(
+            k + 0.18 + 0.08 * np.arange(len(study.tenfold.rows)),
+            study.tenfold.rows[:, column],
+            linestyle="none",
+            marker="D",
+            markersize=5,
+            markeredgewidth=0,
+            color=colors.belief_alt,
+            gid=f"tenfold-runs-{k}",
+        )[0]
+    ax.set_xlim(0.5, 3.5)
+    ax.set_ylim(-0.05, 1.05)
+    ax.set_xticks(list(MODEL_KS))
+    ax.set_xticklabels(
+        [f"K = {k}" + (" (true)" if k == study.case.true_k else "") for k in MODEL_KS]
+    )
+    ax.set_xlabel("number of masses")
+    ax.set_ylabel("posterior probability")
+    fig.legend(
+        [main, median, tenfold],
+        [
+            f"{len(study.main.rows)} runs, {study.main.n_particles:,} particles",
+            "median",
+            f"{len(study.tenfold.rows)} runs, {study.tenfold.n_particles:,} particles",
+        ],
+        loc="outside upper center",
+        ncol=3,
+        frameon=False,
+    )
+    return fig
 
 
 def study(case: Case) -> CaseStudy:

@@ -3,8 +3,11 @@
 from dataclasses import replace
 from types import SimpleNamespace
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pytest
+from _figure_artists import assert_shown, one
+from matplotlib.markers import MarkerStyle
 
 import clocks._model_study as model_study
 from clocks import InferenceConfig, NoiseConfig
@@ -12,6 +15,7 @@ from clocks._demos import demo_model_comparison as demo
 from clocks._model_study import (
     CaseStudy,
     clip_sentence,
+    model_spread_figure,
     one_mass_case,
     ranking_sentence,
     run_case,
@@ -21,6 +25,7 @@ from clocks._model_study import (
     two_mass_case,
     verdict_sentence,
 )
+from clocks._style import THEMES, style
 
 
 def _study(
@@ -341,3 +346,150 @@ def test_each_case_runs_on_a_small_block(make_case):
         assert median[0] > median[1] > median[2]
     else:
         assert median[0] < 1e-3
+
+
+_FIGURE_MAIN = [
+    [0.52, 0.31, 0.17],
+    [0.11, 0.62, 0.27],
+    [0.33, 0.14, 0.53],
+    [0.21, 0.44, 0.35],
+    [0.43, 0.23, 0.34],
+]
+_FIGURE_TENFOLD = [
+    [0.08, 0.72, 0.20],
+    [0.04, 0.66, 0.30],
+    [0.02, 0.79, 0.19],
+    [0.06, 0.58, 0.36],
+]
+
+
+def _draw(study_, theme="light"):
+    with style(theme) as colors:
+        fig = model_spread_figure(study_, colors)
+    return fig, colors
+
+
+def test_the_figure_draws_exactly_the_studys_values():
+    study_ = _study(_FIGURE_MAIN, _FIGURE_TENFOLD)
+    fig, _ = _draw(study_)
+    ax = fig.axes[0]
+    assert tuple(fig.get_size_inches()) == (7.5, 4.2)
+    assert ax.get_ylabel() == "posterior probability"
+    assert list(ax.get_xticks()) == [1, 2, 3]
+    assert ax.get_xlim() == (0.5, 3.5)
+    assert ax.get_ylim() == (-0.05, 1.05)
+    for k_index, k in enumerate((1, 2, 3)):
+        main = one(fig, f"main-runs-{k}")
+        tenfold = one(fig, f"tenfold-runs-{k}")
+        median = one(fig, f"medians-{k}")
+        pairs = sorted(zip(*main.get_data()))
+        want = list(
+            zip(
+                [k - 0.38 + 0.48 * r / 4 for r in range(5)],
+                sorted(study_.main.rows[:, k_index]),
+            )
+        )
+        np.testing.assert_allclose(pairs, want)
+        np.testing.assert_allclose(
+            list(zip(*tenfold.get_data())),
+            [(k + 0.18 + 0.08 * i, study_.tenfold.rows[i, k_index]) for i in range(4)],
+        )
+        np.testing.assert_allclose(median.get_xdata(), [k - 0.38, k + 0.10])
+        np.testing.assert_allclose(
+            median.get_ydata(), [study_.main.median[k_index]] * 2
+        )
+        for marks in (main, tenfold):
+            assert marks.get_linestyle() == "None"
+            assert_shown(marks, "marks")
+        assert main.get_alpha() == 0.6
+        assert main.get_markersize() == 4
+        assert tenfold.get_alpha() in (None, 1.0)
+        assert tenfold.get_markersize() == 5
+        assert_shown(median, "line")
+        assert median.get_linestyle() == "-"
+        assert median.get_linewidth() > 0
+        for line in (main, tenfold, median):
+            xs = np.asarray(line.get_xdata())
+            assert ((xs >= k - 0.45) & (xs <= k + 0.45)).all()
+    plt.close(fig)
+
+
+def test_the_figure_refuses_more_tenfold_runs_than_it_has_room_for():
+    five = [*_FIGURE_TENFOLD, [0.03, 0.77, 0.20]]
+    study_ = _study(_FIGURE_MAIN, five)
+    with style("light") as colors, pytest.raises(ValueError, match="holds 4"):
+        model_spread_figure(study_, colors)
+
+
+@pytest.mark.parametrize(
+    ("case", "labels"),
+    [
+        (two_mass_case(), ["K = 1", "K = 2 (true)", "K = 3"]),
+        (one_mass_case(), ["K = 1 (true)", "K = 2", "K = 3"]),
+    ],
+)
+def test_the_figure_labels_its_counts_and_truth(case, labels):
+    fig, _ = _draw(_study(_FIGURE_MAIN, _FIGURE_TENFOLD, case=case))
+    ax = fig.axes[0]
+    fig.canvas.draw()
+    assert [t.get_text() for t in ax.get_xticklabels()] == labels
+    assert ax.get_xlabel() == "number of masses"
+    legend = fig.legends[0]
+    assert [t.get_text() for t in legend.get_texts()] == [
+        "5 runs, 1,500 particles",
+        "median",
+        "4 runs, 12,000 particles",
+    ]
+    box, axes_box = legend.get_window_extent(), ax.get_window_extent()
+    assert box.y0 >= axes_box.y1
+    assert box.y1 <= fig.bbox.y1
+    plt.close(fig)
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_the_figure_uses_its_palette_roles(theme):
+    fig, colors = _draw(_study(_FIGURE_MAIN, _FIGURE_TENFOLD), theme)
+    for k in (1, 2, 3):
+        main = one(fig, f"main-runs-{k}")
+        tenfold = one(fig, f"tenfold-runs-{k}")
+        median = one(fig, f"medians-{k}")
+        assert (main.get_color(), main.get_marker()) == (colors.belief, "o")
+        assert (tenfold.get_color(), tenfold.get_marker()) == (colors.belief_alt, "D")
+        assert median.get_color() == colors.ink
+    plt.close(fig)
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_coincident_runs_stay_visible(theme):
+    main_rows = [[0.0, 0.4, 0.6]] * 30
+    tenfold_rows = [[0.0, 0.5, 0.5]] * 4
+    fig, _ = _draw(_study(main_rows, tenfold_rows), theme)
+    ax = fig.axes[0]
+    fig.canvas.draw()
+    to_pixels = ax.transData.transform
+    x_low, x_high = ax.get_xlim()
+    y_low, y_high = ax.get_ylim()
+    diamond = MarkerStyle("D")
+    unit_width = (
+        diamond.get_path().transformed(diamond.get_transform()).get_extents().width
+    )
+    for k in (1, 2, 3):
+        main = one(fig, f"main-runs-{k}")
+        tenfold = one(fig, f"tenfold-runs-{k}")
+        assert tenfold.get_markeredgewidth() == 0
+        drawn = unit_width * tenfold.get_markersize() * fig.dpi / 72
+        drawn += tenfold.get_markeredgewidth() * fig.dpi / 72
+        ten_px = to_pixels(np.column_stack(tenfold.get_data()))
+        assert (np.diff(ten_px[:, 0]) - drawn >= 3).all()
+        main_px = to_pixels(np.column_stack(main.get_data()))
+        assert (np.diff(np.sort(main_px[:, 0])) >= 1.5).all()
+        for line in (main, tenfold):
+            xs, ys = (np.asarray(v) for v in line.get_data())
+            assert ((xs > x_low) & (xs < x_high) & (ys > y_low) & (ys < y_high)).all()
+    lone, _ = _draw(_study([[0.2, 0.5, 0.3]], _FIGURE_TENFOLD), theme)
+    for k in (1, 2, 3):
+        assert list(one(lone, f"main-runs-{k}").get_xdata()) == pytest.approx(
+            [k - 0.14]
+        )
+    plt.close(fig)
+    plt.close(lone)
