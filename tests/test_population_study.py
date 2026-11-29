@@ -1,18 +1,36 @@
+import copy
 import decimal
+import json
 import math
+import statistics
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from _population_fixtures import (
+    encode,
+    release_document,
+    reproduction_document,
+    stratum_passes,
+)
 
 import clocks._population_study as study
 from clocks._population_study import (
     CaseOutcome,
+    compare_reproduction,
+    load_population_study,
+    load_reproduction,
+    overall_rate,
+    read_population_study,
     run_case,
     score,
+    stratum_summary,
     wilson_interval,
 )
-from clocks._reliability import generate_release_manifest
+from clocks._reliability import (
+    RELIABILITY_RANGE_STRATUM_EDGES,
+    generate_release_manifest,
+)
 from clocks._scenarios import ECHO_R_HEAD
 
 _MANIFEST = generate_release_manifest()
@@ -190,3 +208,283 @@ def test_run_case_runs_a_real_non_release_case():
     assert math.isfinite(outcome.position_error)
     assert math.isfinite(outcome.mass_error)
     assert outcome.passed is score(outcome.mean, position, 0.05, ACCEPTANCE)[2]
+
+
+# --- readers, comparison and summaries -------------------------------------
+
+
+def _ulp(value):
+    return math.nextafter(value, math.inf)
+
+
+def _set(path, value):
+    def mutate(doc):
+        target = doc
+        for key in path[:-1]:
+            target = target[key]
+        target[path[-1]] = value
+
+    return mutate
+
+
+def _drop(path):
+    def mutate(doc):
+        target = doc
+        for key in path[:-1]:
+            target = target[key]
+        del target[path[-1]]
+
+    return mutate
+
+
+def _flip_both(doc):
+    case = doc["cases"][0]
+    case["passed"] = not case["passed"]
+    case["scenario_passed"] = not case["scenario_passed"]
+
+
+def _swap_cases(doc):
+    doc["cases"][0], doc["cases"][1] = doc["cases"][1], doc["cases"][0]
+
+
+def _case_mean_x(doc):
+    return doc["cases"][0]["mean"][0]
+
+
+_RELEASE = release_document()
+# Case 0 passes and case 1 fails in the default fixture; case 64 is stratum 1.
+_FAIL_ROW = next(i for i, c in enumerate(_RELEASE["cases"]) if not c["passed"])
+_PASS_ROW = next(i for i, c in enumerate(_RELEASE["cases"]) if c["passed"])
+assert (_PASS_ROW, _FAIL_ROW) == (0, 1)
+
+_MUTATIONS = [
+    ("unknown top-level", lambda d: d.update(extra=1), "unknown"),
+    ("missing case field", _drop(["cases", 0, "mean"]), "missing"),
+    ("status", _set(["status"], "reproduction"), "status"),
+    ("manifest hash", _set(["manifest_semantic_sha256"], "0" * 64), "manifest_sem"),
+    ("n_particles", _set(["controls", "n_particles"], 5999), "n_particles"),
+    ("n_particles bool", _set(["controls", "n_particles"], True), "n_particles"),
+    ("extra env key", _set(["environment", "host"], "x"), "unknown"),
+    ("empty env value", _set(["environment", "python"], ""), "environment.python"),
+    ("383 cases", lambda d: d["cases"].pop(), "384"),
+    ("swapped order", _swap_cases, "case_index"),
+    ("wrong case_id", _set(["cases", 0, "case_id"], "x"), "case_id"),
+    (
+        "range_r ulp",
+        lambda d: d["cases"][0].update(range_r=_ulp(d["cases"][0]["range_r"])),
+        "range_r",
+    ),
+    (
+        "mass ulp",
+        lambda d: d["cases"][0].update(mass=_ulp(d["cases"][0]["mass"])),
+        "mass",
+    ),
+    ("mean mass zero", _set(["cases", 0, "mean", 3], 0.0), "mean"),
+    ("mean mass negative zero", _set(["cases", 0, "mean", 3], -0.0), "mean"),
+    ("mean mass negative", _set(["cases", 0, "mean", 3], -0.05), "mean"),
+    ("mean of five", lambda d: d["cases"][0]["mean"].append(0.0), "mean"),
+    ("mean int", _set(["cases", 0, "mean", 0], 1), "mean"),
+    ("mean bool", _set(["cases", 0, "mean", 0], True), "mean"),
+    ("passed int on passing row", _set(["cases", 0, "passed"], 1), "passed"),
+    ("passed int on failing row", _set(["cases", 1, "passed"], 0), "passed"),
+    (
+        "scenario_passed int on passing row",
+        _set(["cases", 0, "scenario_passed"], 1),
+        "scenario_passed",
+    ),
+    (
+        "scenario_passed int on failing row",
+        _set(["cases", 1, "scenario_passed"], 0),
+        "scenario_passed",
+    ),
+    ("acceptance", _set(["acceptance", "position_error_max"], 2.0), "acceptance"),
+    ("schema_version 2", _set(["schema_version"], 2), "schema_version"),
+    ("schema_version float", _set(["schema_version"], 1.0), "schema_version"),
+    ("schema_version bool", _set(["schema_version"], True), "schema_version"),
+    ("study", _set(["study"], "other"), "study"),
+    ("study_version 2", _set(["study_version"], 2), "study_version"),
+    ("study_version bool", _set(["study_version"], True), "study_version"),
+    ("case_index bool", _set(["cases", 0, "case_index"], False), "case_index"),
+    ("stratum_index bool", _set(["cases", 64, "stratum_index"], True), "stratum_index"),
+    ("stratum_index wrong", _set(["cases", 64, "stratum_index"], 0), "stratum_index"),
+    ("revision malformed", _set(["generating_revision"], "ABC"), "generating_revision"),
+    (
+        "position_error ulp",
+        lambda d: d["cases"][0].update(
+            position_error=_ulp(d["cases"][0]["position_error"])
+        ),
+        "position_error",
+    ),
+    (
+        "mass_error ulp",
+        lambda d: d["cases"][0].update(mass_error=_ulp(d["cases"][0]["mass_error"])),
+        "mass_error",
+    ),
+    ("both flags flipped", _flip_both, "passed"),
+    (
+        "scenario_passed flipped",
+        lambda d: d["cases"][0].update(scenario_passed=False),
+        "scenario_passed",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("mutate", "match"),
+    [(m, p) for _, m, p in _MUTATIONS],
+    ids=[name for name, _, _ in _MUTATIONS],
+)
+def test_the_release_reader_refuses_each_mutation(mutate, match):
+    doc = copy.deepcopy(_RELEASE)
+    mutate(doc)
+    with pytest.raises(ValueError, match=match):
+        load_population_study(encode(doc), _MANIFEST)
+
+
+def test_the_release_reader_refuses_bad_json_text():
+    text = json.dumps(_RELEASE)
+    duplicate = text.replace(
+        '{"schema_version": 1,', '{"schema_version": 1, "schema_version": 1,', 1
+    )
+    assert duplicate != text
+    with pytest.raises(ValueError, match="duplicate"):
+        load_population_study(duplicate.encode(), _MANIFEST)
+    nan = text.replace(f"{_case_mean_x(_RELEASE)!r}", "NaN", 1)
+    assert "NaN" in nan
+    with pytest.raises(ValueError, match="NaN"):
+        load_population_study(nan.encode(), _MANIFEST)
+    big = text.replace(f"{_case_mean_x(_RELEASE)!r}", "1e309", 1)
+    with pytest.raises(ValueError, match="mean"):
+        load_population_study(big.encode(), _MANIFEST)
+    with pytest.raises(ValueError, match="invalid JSON"):
+        load_population_study(b"{", _MANIFEST)
+
+
+def test_negative_zero_is_accepted_as_a_zero_coordinate():
+    doc = copy.deepcopy(_RELEASE)
+    case = doc["cases"][0]
+    truth = _MANIFEST["cases"][0]["position"]
+    case["mean"][1] = -0.0
+    pos, mass_error, passed = score(
+        case["mean"], truth, _MANIFEST["cases"][0]["mass"], ACCEPTANCE
+    )
+    case.update(position_error=pos, mass_error=mass_error, passed=passed)
+    case["scenario_passed"] = passed
+    load_population_study(encode(doc), _MANIFEST)
+
+
+def test_a_valid_release_loads(tmp_path):
+    data = encode(_RELEASE)
+    loaded = load_population_study(data, _MANIFEST)
+    assert len(loaded.cases) == 384
+    assert loaded.header["status"] == "release"
+    assert loaded.cases[3].case_id == _MANIFEST["cases"][3]["case_id"]
+    path = tmp_path / "study.json"
+    path.write_bytes(data)
+    assert read_population_study(path, _MANIFEST) == loaded
+
+
+def _repro(indices, mutate=None):
+    doc = reproduction_document(_RELEASE, indices)
+    if mutate:
+        mutate(doc)
+    return encode(doc)
+
+
+def test_reproduction_reader():
+    indices = [0, 64, 128, 192, 256, 320]
+    doc = reproduction_document(_RELEASE, indices)
+    doc["cases"][1]["scenario_passed"] = not doc["cases"][1]["passed"]
+    loaded = load_reproduction(encode(doc), _MANIFEST)
+    assert [c.case_index for c in loaded.cases] == indices
+    assert loaded.cases[1].scenario_passed is not loaded.cases[1].passed
+    assert loaded.header["status"] == "reproduction"
+
+    with pytest.raises(ValueError, match="status"):
+        load_population_study(encode(doc), _MANIFEST)
+    with pytest.raises(ValueError, match="status"):
+        load_reproduction(encode(_RELEASE), _MANIFEST)
+    with pytest.raises(ValueError, match="empty"):
+        load_reproduction(_repro([]), _MANIFEST)
+    with pytest.raises(ValueError, match="duplicate"):
+        load_reproduction(_repro([0, 0]), _MANIFEST)
+    with pytest.raises(ValueError, match="out of order"):
+        load_reproduction(_repro([64, 0]), _MANIFEST)
+    with pytest.raises(ValueError, match="case_id"):
+        load_reproduction(
+            _repro([0], lambda d: d["cases"][0].update(case_id="nope")), _MANIFEST
+        )
+    with pytest.raises(ValueError, match="case_index"):
+        load_reproduction(
+            _repro([0], lambda d: d["cases"][0].update(case_index=384)), _MANIFEST
+        )
+
+
+def test_compare_reproduction():
+    release_doc = release_document(lambda i: i % 3 == 0)
+    release = load_population_study(encode(release_doc), _MANIFEST)
+    indices = [0, 1, 2, 5]
+    doc = reproduction_document(release_doc, indices)
+    # Case 0: move x by +0.125 and mass by -0.005 and re-score.
+    case = doc["cases"][0]
+    truth = _MANIFEST["cases"][0]
+    case["mean"][0] += 0.125
+    case["mean"][3] -= 0.005
+    pos, mass_error, passed = score(
+        case["mean"], truth["position"], truth["mass"], ACCEPTANCE
+    )
+    case.update(position_error=pos, mass_error=mass_error, passed=passed)
+    case["scenario_passed"] = passed
+    # Case 1 (release failing): reproduction flips its verdict to passing.
+    doc["cases"][1] = reproduction_document(release_document(lambda i: True), [1])[
+        "cases"
+    ][0]
+    # Case 2: a scenario verdict that differs from its own passed.
+    doc["cases"][2]["scenario_passed"] = not doc["cases"][2]["passed"]
+    rows = compare_reproduction(load_reproduction(encode(doc), _MANIFEST), release)
+
+    assert [r.case_id for r in rows] == [
+        _MANIFEST["cases"][i]["case_id"] for i in indices
+    ]
+    first = rows[0]
+    base = release.cases[0]
+    assert first.mean_difference == (
+        pytest.approx(0.125),
+        0.0,
+        0.0,
+        pytest.approx(-0.005),
+    )
+    assert first.position_error_difference == pos - base.position_error != 0.0
+    assert first.mass_error_difference == mass_error - base.mass_error != 0.0
+    assert (rows[1].release_passed, rows[1].reproduction_passed) == (False, True)
+    assert rows[2].reproduction_scenario_passed is not rows[2].reproduction_passed
+    assert rows[2].release_scenario_passed is rows[2].release_passed
+    assert rows[3].mean_difference == (0.0, 0.0, 0.0, 0.0)
+    assert rows[3].position_error_difference == 0.0
+    assert rows[3].mass_error_difference == 0.0
+    assert rows[3].release_passed is release.cases[5].passed
+    assert rows[3].release_scenario_passed is release.cases[5].scenario_passed
+
+
+def test_stratum_summary_and_overall_rate():
+    counts = (64, 60, 40, 20, 5, 0)
+    summaries = stratum_summary(
+        load_population_study(
+            encode(release_document(stratum_passes(counts))), _MANIFEST
+        )
+    )
+    assert len(summaries) == 6
+    for index, (summary, k) in enumerate(zip(summaries, counts)):
+        assert summary.lower == RELIABILITY_RANGE_STRATUM_EDGES[index]
+        assert summary.upper == RELIABILITY_RANGE_STRATUM_EDGES[index + 1]
+        assert (summary.n, summary.successes, summary.rate) == (64, k, k / 64)
+        assert (summary.wilson_lower, summary.wilson_upper) == wilson_interval(k, 64)
+
+    shifted = load_population_study(
+        encode(release_document(stratum_passes(counts, offset=17))), _MANIFEST
+    )
+    assert stratum_summary(shifted) == summaries
+    assert overall_rate(shifted) == pytest.approx(
+        statistics.mean(s.rate for s in summaries), abs=1e-15
+    )
+    assert overall_rate(shifted) == pytest.approx(189 / 384)

@@ -1,8 +1,10 @@
-"""Scorer, Wilson interval and single-case runner for the population study."""
+"""Scorer, readers, comparison and summaries for the population study."""
 
 from __future__ import annotations
 
+import json
 import math
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import (
@@ -15,10 +17,13 @@ from decimal import (
     InvalidOperation,
     Overflow,
 )
+from pathlib import Path
+from types import MappingProxyType
 
 import numpy as np
 from scipy.stats import norm
 
+from clocks._reliability import RELIABILITY_RANGE_STRATUM_EDGES
 from clocks._scenarios import run_echolocation_case
 
 DIAGNOSTIC_CASE_IDS: tuple[str, ...] = tuple(
@@ -35,6 +40,65 @@ class CaseOutcome:
     mass_error: float
     passed: bool
     scenario_passed: bool
+
+
+@dataclass(frozen=True)
+class CaseRecord:
+    """One stored case of a result file."""
+
+    case_id: str
+    case_index: int
+    stratum_index: int
+    range_r: float
+    mass: float
+    mean: tuple[float, float, float, float]
+    position_error: float
+    mass_error: float
+    passed: bool
+    scenario_passed: bool
+
+
+@dataclass(frozen=True)
+class PopulationStudy:
+    """A validated release file: its header and all 384 cases."""
+
+    header: Mapping[str, object]
+    cases: tuple[CaseRecord, ...]
+
+
+@dataclass(frozen=True)
+class Reproduction:
+    """A validated reproduction file: its header and a subset of the cases."""
+
+    header: Mapping[str, object]
+    cases: tuple[CaseRecord, ...]
+
+
+@dataclass(frozen=True)
+class CaseComparison:
+    """Reproduction minus release for one case, with each side's verdicts."""
+
+    case_id: str
+    mean_difference: tuple[float, ...]
+    position_error_difference: float
+    mass_error_difference: float
+    release_passed: bool
+    reproduction_passed: bool
+    release_scenario_passed: bool
+    reproduction_scenario_passed: bool
+
+
+@dataclass(frozen=True)
+class StratumSummary:
+    """One range stratum's pass count, rate and Wilson interval."""
+
+    lower: float
+    upper: float
+    n: int
+    successes: int
+    rate: float
+    wilson_lower: float
+    wilson_upper: float
 
 
 def score(
@@ -138,3 +202,301 @@ def _isolated_context() -> Context:
         flags=[],
         traps=[InvalidOperation, DivisionByZero, Overflow],
     )
+
+
+_HEADER_FIELDS = {
+    "schema_version",
+    "study",
+    "study_version",
+    "status",
+    "manifest_semantic_sha256",
+    "generating_revision",
+    "controls",
+    "acceptance",
+    "environment",
+    "cases",
+}
+_ENVIRONMENT_FIELDS = {"python", "numpy", "scipy", "os", "os_release", "machine"}
+_CASE_FIELDS = {
+    "case_id",
+    "case_index",
+    "stratum_index",
+    "range_r",
+    "mass",
+    "mean",
+    "position_error",
+    "mass_error",
+    "passed",
+    "scenario_passed",
+}
+_REVISION = re.compile(r"[0-9a-f]{40}")
+
+
+def load_population_study(
+    data: bytes, manifest: Mapping[str, object]
+) -> PopulationStudy:
+    """Validate release-file bytes against the manifest; raise ValueError."""
+    header, cases = _parse_result(data, manifest, "release")
+    return PopulationStudy(header=header, cases=cases)
+
+
+def read_population_study(
+    path: Path, manifest: Mapping[str, object]
+) -> PopulationStudy:
+    """Read and validate a release file."""
+    return load_population_study(Path(path).read_bytes(), manifest)
+
+
+def load_reproduction(data: bytes, manifest: Mapping[str, object]) -> Reproduction:
+    """Validate reproduction-file bytes against the manifest; raise ValueError."""
+    header, cases = _parse_result(data, manifest, "reproduction")
+    return Reproduction(header=header, cases=cases)
+
+
+def compare_reproduction(
+    reproduction: Reproduction, release: PopulationStudy
+) -> tuple[CaseComparison, ...]:
+    """Per reproduced case, reproduction minus release, in case_index order."""
+    rows = []
+    for repro in reproduction.cases:
+        if not 0 <= repro.case_index < len(release.cases):
+            raise ValueError(f"case_index {repro.case_index} is not in the release")
+        base = release.cases[repro.case_index]
+        if base.case_id != repro.case_id:
+            raise ValueError(
+                f"case {repro.case_id!r} does not match release case {base.case_id!r}"
+            )
+        rows.append(
+            CaseComparison(
+                case_id=repro.case_id,
+                mean_difference=tuple(a - b for a, b in zip(repro.mean, base.mean)),
+                position_error_difference=repro.position_error - base.position_error,
+                mass_error_difference=repro.mass_error - base.mass_error,
+                release_passed=base.passed,
+                reproduction_passed=repro.passed,
+                release_scenario_passed=base.scenario_passed,
+                reproduction_scenario_passed=repro.scenario_passed,
+            )
+        )
+    return tuple(rows)
+
+
+def stratum_summary(study: PopulationStudy) -> tuple[StratumSummary, ...]:
+    """Pass counts, rates and Wilson intervals for the six range strata."""
+    edges = RELIABILITY_RANGE_STRATUM_EDGES
+    summaries = []
+    for stratum in range(len(edges) - 1):
+        members = [c for c in study.cases if c.stratum_index == stratum]
+        n = len(members)
+        successes = sum(1 for c in members if c.passed)
+        low, high = wilson_interval(successes, n)
+        summaries.append(
+            StratumSummary(
+                lower=edges[stratum],
+                upper=edges[stratum + 1],
+                n=n,
+                successes=successes,
+                rate=successes / n,
+                wilson_lower=low,
+                wilson_upper=high,
+            )
+        )
+    return tuple(summaries)
+
+
+def overall_rate(study: PopulationStudy) -> float:
+    """The equal-weighted mean of the six stratum rates."""
+    rates = [s.rate for s in stratum_summary(study)]
+    return math.fsum(rates) / len(rates)
+
+
+def _parse_result(
+    data: bytes, manifest: Mapping[str, object], status: str
+) -> tuple[Mapping[str, object], tuple[CaseRecord, ...]]:
+    document = _decode(data)
+    top = _fields(document, "result", _HEADER_FIELDS)
+    _expect_same(top["schema_version"], manifest["schema_version"], "schema_version")
+    _expect_same(top["study"], manifest["study"], "study")
+    _expect_same(top["study_version"], manifest["study_version"], "study_version")
+    _expect_same(top["status"], status, "status")
+    _expect_same(
+        top["manifest_semantic_sha256"],
+        manifest["semantic_sha256"],
+        "manifest_semantic_sha256",
+    )
+    revision = top["generating_revision"]
+    if not isinstance(revision, str) or not _REVISION.fullmatch(revision):
+        raise ValueError(
+            f"generating_revision must be 40 lowercase hex characters, got {revision!r}"
+        )
+    _expect_same(top["controls"], manifest["controls"], "controls")
+    _expect_same(top["acceptance"], manifest["acceptance"], "acceptance")
+    environment = _fields(top["environment"], "environment", _ENVIRONMENT_FIELDS)
+    for key, value in environment.items():
+        if not isinstance(value, str) or not value:
+            raise ValueError(f"environment.{key} must be a non-empty string")
+    raw_cases = top["cases"]
+    if not isinstance(raw_cases, list):
+        raise ValueError("cases must be a list")
+    manifest_cases = manifest["cases"]
+    if status == "release":
+        if len(raw_cases) != len(manifest_cases):
+            raise ValueError(
+                f"cases must hold {len(manifest_cases)} entries, got {len(raw_cases)}"
+            )
+    elif not raw_cases:
+        raise ValueError("cases must not be empty in a reproduction")
+    records = []
+    previous = -1
+    seen_ids = set()
+    index_of = {c["case_id"]: c["case_index"] for c in manifest_cases}
+    for position, raw in enumerate(raw_cases):
+        path = f"cases[{position}]"
+        record = _parse_case(
+            raw, path, manifest, status, position if status == "release" else None
+        )
+        if record.case_id in seen_ids:
+            raise ValueError(f"{path}.case_id {record.case_id!r} is duplicated")
+        seen_ids.add(record.case_id)
+        if record.case_index <= previous:
+            raise ValueError(f"{path}.case_index is out of order")
+        previous = record.case_index
+        if index_of[record.case_id] != record.case_index:
+            raise ValueError(f"{path}.case_index does not match its case_id")
+        records.append(record)
+    header = {k: v for k, v in top.items() if k != "cases"}
+    return MappingProxyType(header), tuple(records)
+
+
+def _parse_case(
+    raw: object,
+    path: str,
+    manifest: Mapping[str, object],
+    status: str,
+    expected_index: int | None,
+) -> CaseRecord:
+    fields = _fields(raw, path, _CASE_FIELDS)
+    case_id = fields["case_id"]
+    index = _strict_int(fields["case_index"], f"{path}.case_index")
+    manifest_cases = manifest["cases"]
+    if expected_index is not None and index != expected_index:
+        raise ValueError(f"{path}.case_index must be {expected_index}, got {index}")
+    if not 0 <= index < len(manifest_cases):
+        raise ValueError(f"{path}.case_index {index} is outside the manifest")
+    truth = manifest_cases[index]
+    if case_id != truth["case_id"]:
+        raise ValueError(
+            f"{path}.case_id must be {truth['case_id']!r}, got {case_id!r}"
+        )
+    stratum = _strict_int(fields["stratum_index"], f"{path}.stratum_index")
+    if stratum != truth["stratum_index"]:
+        raise ValueError(f"{path}.stratum_index must be {truth['stratum_index']}")
+    for name in ("range_r", "mass"):
+        value = _strict_float(fields[name], f"{path}.{name}")
+        if value != truth[name]:
+            raise ValueError(f"{path}.{name} must equal the manifest's {truth[name]!r}")
+    mean = _parse_mean(fields["mean"], f"{path}.mean")
+    position_error = _strict_float(fields["position_error"], f"{path}.position_error")
+    mass_error = _strict_float(fields["mass_error"], f"{path}.mass_error")
+    passed = _strict_bool(fields["passed"], f"{path}.passed")
+    scenario_passed = _strict_bool(fields["scenario_passed"], f"{path}.scenario_passed")
+    expected_position, expected_mass, expected_passed = score(
+        mean, truth["position"], truth["mass"], manifest["acceptance"]
+    )
+    if position_error != expected_position:
+        raise ValueError(
+            f"{path}.position_error must be {expected_position!r}, "
+            f"got {position_error!r}"
+        )
+    if mass_error != expected_mass:
+        raise ValueError(
+            f"{path}.mass_error must be {expected_mass!r}, got {mass_error!r}"
+        )
+    if passed is not expected_passed:
+        raise ValueError(f"{path}.passed must be {expected_passed}, got {passed}")
+    if status == "release" and scenario_passed is not passed:
+        raise ValueError(f"{path}.scenario_passed must equal passed in a release")
+    return CaseRecord(
+        case_id=case_id,
+        case_index=index,
+        stratum_index=stratum,
+        range_r=fields["range_r"],  # type: ignore[arg-type]
+        mass=fields["mass"],  # type: ignore[arg-type]
+        mean=mean,
+        position_error=position_error,
+        mass_error=mass_error,
+        passed=passed,
+        scenario_passed=scenario_passed,
+    )
+
+
+def _parse_mean(value: object, path: str) -> tuple[float, float, float, float]:
+    if not isinstance(value, list) or len(value) != 4:
+        raise ValueError(f"{path} must be a list of four numbers")
+    numbers = tuple(_strict_float(v, f"{path}[{i}]") for i, v in enumerate(value))
+    if not numbers[3] > 0.0:
+        raise ValueError(f"{path}[3] (the mass) must be positive, got {numbers[3]!r}")
+    return numbers  # type: ignore[return-value]
+
+
+def _decode(data: bytes) -> object:
+    def reject_duplicates(pairs: list[tuple[str, object]]) -> dict[str, object]:
+        result: dict[str, object] = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError(f"result has a duplicate key {key!r}")
+            result[key] = value
+        return result
+
+    def reject_constant(name: str) -> object:
+        raise ValueError(f"result contains the non-finite constant {name}")
+
+    try:
+        return json.loads(
+            data, object_pairs_hook=reject_duplicates, parse_constant=reject_constant
+        )
+    except json.JSONDecodeError as error:
+        raise ValueError(f"result contains invalid JSON: {error.msg}") from error
+
+
+def _fields(value: object, path: str, expected: set[str]) -> dict[str, object]:
+    if not isinstance(value, dict):
+        raise ValueError(f"{path} must be an object")
+    missing = expected - set(value)
+    if missing:
+        raise ValueError(f"{path} is missing fields: {sorted(missing)}")
+    unknown = set(value) - expected
+    if unknown:
+        raise ValueError(f"{path} has unknown fields: {sorted(unknown)}")
+    return value
+
+
+def _strict_int(value: object, path: str) -> int:
+    if type(value) is not int:
+        raise ValueError(f"{path} must be an integer, got {value!r}")
+    return value
+
+
+def _strict_bool(value: object, path: str) -> bool:
+    if type(value) is not bool:
+        raise ValueError(f"{path} must be a boolean, got {value!r}")
+    return value
+
+
+def _strict_float(value: object, path: str) -> float:
+    if type(value) is not float or not math.isfinite(value):
+        raise ValueError(f"{path} must be a finite number, got {value!r}")
+    return value
+
+
+def _expect_same(value: object, expected: object, path: str) -> None:
+    """Require the same JSON type and value, recursively; ``-0.0`` equals ``0.0``."""
+    if isinstance(expected, Mapping):
+        fields = _fields(value, path, set(expected))
+        for key, item in expected.items():
+            _expect_same(fields[key], item, f"{path}.{key}")
+        return
+    if type(value) is not type(expected) or value != expected:
+        raise ValueError(f"{path} must be {expected!r}, got {value!r}")
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ValueError(f"{path} must be finite, got {value!r}")
