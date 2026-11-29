@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-Status: revised after Codex xhigh plan review rounds 1 (NOT YET at 04a7662), 2 (NOT YET at 03f4270), 3 (NOT YET at 32ecacf, no Blocking) and 4 (NOT YET at f89d981, no Blocking); trail on pull request #31.
+Status: revised after Codex xhigh plan review rounds 1 (NOT YET at 04a7662), 2 (NOT YET at 03f4270), 3 (NOT YET at 32ecacf, no Blocking) and 4 (NOT YET at f89d981, no Blocking), and round 5, Codex and Gemini both NOT YET at a7b566d with no Blocking or Critical findings; trail on pull request #31.
 
 **Goal:** Replace page 7's single-run numbers with a 30-seed spread, plus four runs at ten times the particles, for the existing two-mass scenario and a new one-mass case, all computed at site build time.
 
@@ -69,7 +69,7 @@ Status: revised after Codex xhigh plan review rounds 1 (NOT YET at 04a7662), 2 (
     - `rows: NDArray`, `median: NDArray`, `minimum: NDArray`, `maximum: NDArray`, the last three each of shape `(len(MODEL_KS),)`;
     - `led: tuple[int, ...]`, the number of rows whose argmax is each K, a tie going to the lowest K.
   - **`summarize(rows: NDArray, seeds: Sequence[int], n_particles: int) -> Spread`:** raises `ValueError` for every case in Review Focus 1. The messages:
-    - `"no runs to summarize"`;
+    - `"no runs to summarize"`, checked first, before any shape check, so `summarize([], [], 1500)` raises it rather than an index error;
     - `f"{len(rows)} rows but {len(seeds)} seeds"`;
     - `f"rows have {width} columns, expected {len(MODEL_KS)}"`;
     - `f"seed {seed}: …"` for the first bad row (a non-finite value, a value outside `[0, 1]`, or a row sum more than `1e-9` from 1).
@@ -121,12 +121,16 @@ Status: revised after Codex xhigh plan review rounds 1 (NOT YET at 04a7662), 2 (
 
 - [ ] **Step 1: Confirm notebook-order substitution on the pinned Quarto.**
   - Install Quarto 1.11.9 into a scratch directory, outside the repository, from its GitHub release tarball for this platform.
-  - Render a throwaway `.qmd` outside the repository with `uv run --frozen <that quarto> render`, as CI does. It holds:
+  - Render a throwaway `.qmd` outside the repository with `uv run --frozen --project <repository root> <that quarto> render <file>`, as CI does. `--project` is needed, since `uv` finds no `pyproject.toml` outside the repository. The file holds:
     - a cell setting `x = 0.123456`;
     - text holding `` `{python} format(x, ".2f")` ``;
     - a second cell setting `y = x * 2`;
-    - text holding `` `{python} format(y, ".2f")` ``.
-  - Expected: the HTML holds `0.12` and `0.25` in that order, and no `{python}`.
+    - text holding `` `{python} format(y, ".2f")` ``;
+    - a plot cell with `renderings: [light, dark]`, one `fig-cap` and one `fig-alt` (a single string), drawing a trivial figure inside `for theme in THEMES: with style(theme) as colors:` and calling `show(fig)`.
+  - Expected:
+    - the HTML holds `0.12` and `0.25` in that order, and no `{python}`;
+    - both rendered images carry that alt text.
+  - Record how Quarto 1.11.9 emits `fig-alt` for the two renderings. Task 3's check (b) reads that form.
   - If substitution fails, stop and report. Do not change approach.
 - [ ] **Step 2: Write the failing tests** in `tests/test_model_study.py`.
   - **Two helpers** build fixtures from hand-made rows:
@@ -158,6 +162,7 @@ Status: revised after Codex xhigh plan review rounds 1 (NOT YET at 04a7662), 2 (
     - Parametrized cases with another demo, another particle count, another observation count, and `one_mass_case()` each raise `ValueError`.
   - **`test_cases_reuse_the_demos_scenario`:**
     - `np.testing` comparisons: `two_mass_case().truth.positions` against `scenario().true_params[:2].reshape(2, 1)`, and its `masses` against `scenario().true_params[2:]`.
+    - With `monkeypatch` replacing `clocks._demos.demo_model_comparison.scenario` by one returning a `Scenario` whose `seed` is 7 and `n_observations` 9, `run_case` (with `simulate` and `infer` recorded) simulates with seed 7 and 9 observations. A module that copied the constants fails.
     - `one_mass_case().truth.positions == [[1.5]]`, `masses == [0.05]`.
     - The `true_k` values are 2 and 1.
   - **`test_run_case_wires_seeds_budget_data_and_settings`:**
@@ -168,14 +173,14 @@ Status: revised after Codex xhigh plan review rounds 1 (NOT YET at 04a7662), 2 (
       - `seed == 42` and `n_observations == 80` (literals);
       - the case's truth;
       - `noise.observation_std == 0.005`;
-      - the demo's clock array.
+      - the demo's clock array, compared with `np.testing` on `positions` and with `==` on `track_offset`, since these dataclasses hold arrays and `==` between instances raises.
     - `infer` saw:
       - seeds `[5, 8]` and `n_particles` 321;
       - `n_masses == (1, 2, 3)`;
-      - `prior == PriorConfig((-8.0, 8.0), (0.005, 0.15))`;
+      - `prior.position_range == (-8.0, 8.0)` and `prior.mass_range == (0.005, 0.15)`;
       - the default controls;
       - the `simulate` result's observations object, for both calls.
-      - `clock_array` and `noise` equal to those `simulate` was given, for both calls.
+      - `clock_array` the same object `simulate` was given (`is`), and `noise.observation_std` equal to it, for both calls.
   - **`test_study_runs_both_budgets_with_their_seeds`:** `monkeypatch` replaces `run_case` with a recorder returning distinct valid rows per call. The calls are exactly `[(case, tuple(range(30)), 2000), (case, (100, 101, 102, 103), 20000)]`, written as literals, not through the module's constants. `study.main` and `study.tenfold` hold those runs' summaries, in that order.
   - **`@pytest.mark.slow test_each_case_runs_on_a_small_block`**, parametrized over both cases. `rows = run_case(case, range(5), 2000)` has shape `(5, 3)`, finite values and rows summing to 1 within `1e-9`. Then:
     - for one mass, `summarize(...).median[0] > median[1] > median[2]`;
@@ -205,21 +210,25 @@ Status: revised after Codex xhigh plan review rounds 1 (NOT YET at 04a7662), 2 (
   - **The medians:** one `colors.ink` horizontal line per K, from `K - 0.38` to `K + 0.10`.
   - **The tenfold runs:** `colors.belief_alt` diamonds (`marker="D"`, `markersize=5`, `markeredgewidth=0`, opaque), run `i` at `K + 0.18 + 0.08 * i`, so the last sits at `K + 0.42`. At the page's 100 dpi, adjacent centres are about 16 pixels apart and a diamond's fill is about 10 wide, leaving about 6 pixels between edges. The gap from a group's last diamond to the next K's first circle (0.20 units) is wider than the gap between the budgets within one K (0.08), so each group reads as its own.
   - **The caption and the alt text** both say that the circles are the main runs, ranked by value within each count, so that coincident runs form a strip, and that the diamonds are the four runs at ten times the particles.
-  - **A legend** naming `f"{n} runs, {N:,} particles"`, `"median"` and `f"{n10} runs, {N10:,} particles"`, from the study.
-  - **gids** `main-runs`, `medians` and `tenfold-runs` on the artists, for the test.
+  - **A figure legend,** above the axes and outside them: `fig.legend(..., loc="upper center", ncol=3, frameon=False)`, with the axes' top lowered to make room. It names `f"{n} runs, {N:,} particles"`, `"median"` and `f"{n10} runs, {N10:,} particles"`, from the study, and so covers no point.
+  - **The x label** is `"number of masses"`.
+  - **Artists.** One `Line2D` per group per K, nine in all, made with `ax.plot(..., linestyle="none")` for the two marker groups. Their gids are `f"main-runs-{K}"`, `f"medians-{K}"` and `f"tenfold-runs-{K}"`, so `tests/_figure_artists.py`'s `one()` finds each.
+  - **Capacity.** `model_spread_figure` raises `ValueError` if `study.tenfold` has more than 4 runs, since its layout holds four diamonds per band.
 
 - [ ] **Step 1: Write the failing tests.**
   - **`test_the_figure_draws_exactly_the_studys_values`:**
     - The fixture, through Task 1's `_study`, has 5 main rows and 4 tenfold rows. Every value differs across candidates and budgets, each K's median comes from a different source row, and each median differs from its minimum and maximum.
-    - The test reads the plotted points back by gid and asserts, per K:
-      - the multiset of main-run y values equals that column of `main.rows`, and there are 5;
-      - the tenfold y values equal that column of `tenfold.rows`, and there are 4;
-      - the median line's y equals `main.median[k_index]`;
-      - the main x positions are the rank-order positions for that column's values;
-      - every x lies within `[K - 0.45, K + 0.45]` for its own K.
+    - The test reads each artist with `one(fig, gid)` and asserts, per K:
+      - **The main runs.** Their `(x, y)` pairs, sorted by x, equal `zip(K - 0.38 + 0.48 * r / 4 for r in range(5), sorted(column))`, so the values and their rank-order positions are pinned together.
+      - **The tenfold runs.** Their `(x, y)` pairs are `(K + 0.18 + 0.08 * i, tenfold.rows[i, k_index])` for `i` in 0 to 3, so the budgets cannot overlap.
+      - **The median.** Its x data are exactly `[K - 0.38, K + 0.10]`, and its y data are both `main.median[k_index]`.
+      - **The marker groups.** Both have `get_linestyle() == "None"`. The main runs have `alpha == 0.6`, and the tenfold runs `alpha` of `None` or `1.0`.
+      - **The bands.** Every x lies within `[K - 0.45, K + 0.45]` for its own K.
+    - Five tenfold rows raise `ValueError`.
   - **`test_the_figure_labels_its_counts_and_truth`:**
     - The fixture of 5 main rows at 1,500 particles and 4 tenfold rows at 12,000 gives legend texts `"5 runs, 1,500 particles"`, `"median"` and `"4 runs, 12,000 particles"`.
     - The tick labels are `"K = 1"`, `"K = 2 (true)"` and `"K = 3"` for `two_mass_case()`, and `"K = 1 (true)"`, `"K = 2"` and `"K = 3"` for `one_mass_case()`.
+    - The x label is `"number of masses"`, and the legend's bounding box lies above the axes' (both in display coordinates, after `fig.canvas.draw()`).
   - **`test_the_figure_uses_its_palette_roles`**, in both `style("light")` and `style("dark")`: the main runs' colour equals `colors.belief`, the tenfold runs' colour `colors.belief_alt`, and the medians' colour `colors.ink`, with markers `"o"` and `"D"`.
   - **`test_coincident_runs_stay_visible`**, in both themes, after `fig.canvas.draw()`:
     - The fixture's tenfold rows are all `[0.0, 0.5, 0.5]`, and its 30 main rows are all 0 for K=1.
@@ -297,12 +306,12 @@ for theme in THEMES:
       7. the `two_masses` plot cell;
       8. the three `two_masses` inline expressions.
     - Each inline expression is matched whole.
-    - The assignments sit at a cell's top level, outside any loop.
+    - The assignments sit at a cell's top level, outside any loop. The check walks every `ast.Name` with `Store` context in every `{python}` cell (`ast.walk`, not only `tree.body`), so a reassignment inside a loop or block fails.
     - Each plot cell's executable body equals the four-line form above, compared as text after its `#|` lines, so `model_spread_figure(study(...), colors)` fails.
     - Each of `one_mass`, `two_masses` and `clip_replay` is assigned exactly once in the page, at a setup cell's top level, with exactly the expression the Interfaces block gives.
     - No expression or figure call names the other case's object.
   - **`test_page_7_new_prose_has_no_number_literal`:**
-    - The scope is the text from the "One mass" heading to the end, excluding the clip description `div`, code cells and inline expressions.
+    - The scope is the text from the "One mass" heading to the end. It excludes the clip description `div`, the clip's `{=html}` block, every `{python}` cell and every inline expression. Whitespace is normalized to single spaces and the text casefolded before every check here and in the next test.
     - The three allowed physical values (`$x = 1.5$`, `$M = 0.05$`, `$x = 3.0$`) are removed first.
     - What remains matches none of:
       - `\d*\.\d+`, any decimal;
@@ -331,17 +340,33 @@ for theme in THEMES:
       Each probability is `(?:0\.\d{2}|1\.00)`, each count `\d+`, and each particle count `\d{1,3}(?:,\d{3})*`. The verdict pattern matches either verdict form, for any count words. The patterns must be found in visible text, in order, without overlap.
     - **Visible text.** `_FigureParser.texts` records only elements with an `id`, so the checks use a new visible-text stream. It holds all text outside `hidden`, `aria-hidden="true"`, `<script>` and `<style>` elements, and outside a code-fold `<details>` and any `<pre>`. Ordinary paragraphs and visible inline `<code>` are included, because Pandoc renders a leaked expression as `<code>{python} spread_sentence(one_mass)</code>`.
     - **Sentences only in prose.** The prose patterns (c) match only text outside `<code>`, so a sentence is never satisfied by code.
+    - **Failure messages.** Check (b) reports one failure per rendering, `f"{page}: figure {n} {theme}-content: alt {actual!r}, expected {expected!r}"`, following `_plot_failures`'s per-rendering form. Check (c) reports `f"{page}: prose {i}: not found in order"` for the first sentence it cannot match, and stops there.
+    - **Manifest validation.** `figure_failures` reports a failure, not a silent skip, for:
+      - an `EXPECTED_ALT` or `EXPECTED_PROSE` key that is not in `EXPECTED_FIGURES`;
+      - an `EXPECTED_ALT[page]` whose length differs from that page's count of `Fig("plot", …)` entries.
+    - **The existing `autouse` fixture.** `one_expected_page` in `tests/test_check_site_figures.py` patches only `EXPECTED_FIGURES`. It is extended to set `EXPECTED_ALT` and `EXPECTED_PROSE` to `{}` as well, so the existing tests keep their meaning.
   - **The fixtures:**
     - **Two valid pages**, each reporting no failures: one with the unanimous verdict before the clip and the disagreeing one after it, and one the other way round. Both use the right prose (including `2,000` and `20,000`), alts and figures.
-    - **One fixture per defect**, each reporting exactly one failure:
-      - a `{python}` left on an unlisted page, and separately on the listed page 7, each in Pandoc's real form, `<code>{python} spread_sentence(one_mass)</code>`, beside otherwise valid prose;
-      - a wrong alt on the light rendering only, then on the dark only;
-      - the two plots' alts swapped;
-      - an empty alt;
-      - one case's spread sentence deleted;
-      - a spread sentence and a ranking sentence swapped;
-      - malformed probabilities `1.87`, `0.5` and `0.123`, each in its own fixture.
-    - **A sentence found only inside a hidden element**, as three separate fixtures: a `hidden` attribute, `aria-hidden="true"`, and a `<pre>`/`<code>` inside a code-fold `<details>`.
+    - **One fixture per defect**, each asserting exactly the failure list given:
+      - a `{python}` left on an unlisted page, and separately on the listed page 7, each in Pandoc's real form, `<code>{python} spread_sentence(one_mass)</code>`, beside otherwise valid prose: one failure each;
+      - a wrong alt on the light rendering only, then on the dark only: one failure each;
+      - the two plots' alts swapped: four failures, one per rendering of each plot;
+      - an empty alt on one rendering: one failure;
+      - one case's spread sentence deleted: one failure;
+      - a spread sentence and a ranking sentence swapped: one failure;
+      - malformed probabilities `1.87`, `0.5` and `0.123`, each in its own fixture: one failure each;
+      - an `EXPECTED_ALT` key missing from `EXPECTED_FIGURES`, and an `EXPECTED_ALT` entry with one string for two plots: one failure each.
+    - **A sentence found only where the prose check must not look**, as five separate fixtures, each holding one exclusion and nothing else, each reporting one prose failure:
+      - an element with a `hidden` attribute;
+      - an element with `aria-hidden="true"`;
+      - visible inline `<code>…</code>`, with no `<pre>` and no `<details>`;
+      - a `<pre>…</pre>`, with no `<code>` and no `<details>`;
+      - a code-fold `<details><p>…</p></details>`, with no `<pre>` and no `<code>`.
+    - **Code blocks may show source.** A `<pre>` and a code-fold `<details>`, each holding the text `{python}`, are not reported by check (a).
+    - **The real manifests are pinned** (in `tests/test_site_figure_style.py`):
+      - `EXPECTED_ALT` and `EXPECTED_PROSE` hold `"story/how-many-masses.html"`;
+      - `EXPECTED_ALT`'s two strings equal the page's two `fig-alt` values;
+      - each `EXPECTED_PROSE` pattern fully matches the matching sentence produced by Task 1's functions on fixture studies of both verdict forms.
 - [ ] **Step 3: Run them to see them fail.** Run `uv run pytest -q tests/test_site_figure_style.py tests/test_check_site_figures.py`. Expected: the new tests fail.
 - [ ] **Step 4: Rewrite the page, and update the figure manifest.** Rewrite `site/story/how-many-masses.qmd` as above, filling `EXPECTED_ALT` from its `fig-alt` values. Set `EXPECTED_FIGURES["story/how-many-masses.html"]` to `(Fig("plot", 420), Fig("clip", 420, "demo_model_comparison"), Fig("plot", 420))`.
 - [ ] **Step 5: Implement checks (a)–(c)** in `scripts/check_site_figures.py`, reusing `_FigureParser`'s text and hiding logic, and add their failures to `figure_failures`.
@@ -375,7 +400,7 @@ for theme in THEMES:
   - `result.best_model == max(result.posterior_by_model, key=result.posterior_by_model.get)`.
 - [ ] **Step 2: Change the serialization test.**
   - Replace `assert payload["best_model"] == 2` with `assert payload["best_model"] == result.best_model`.
-  - Add: `dataclasses.replace(result, best_model=3).to_dict()["best_model"] == 3`. That result type is a frozen dataclass (`src/clocks/results.py`).
+  - Add, with `other = 3 if result.best_model != 3 else 2`: `dataclasses.replace(result, best_model=other).to_dict()["best_model"] == other`. That result type is a frozen dataclass (`src/clocks/results.py`). A serializer hardcoded to either 2 or 3 then fails on every platform.
 - [ ] **Step 2b: Add `test_infer_model_comparison_reports_the_posteriors_argmax`.** It uses `monkeypatch` to replace `clocks.api.build_model_comparison` with a stand-in:
   - `update` is a no-op;
   - `evidence()` returns `{"posterior": {1: 0.1, 2: 0.2, 3: 0.7}, "log_evidence": {1: -3.0, 2: -2.0, 3: -1.0}}`;
