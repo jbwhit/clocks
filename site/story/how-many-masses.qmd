@@ -71,8 +71,9 @@ Why should the larger models not win automatically, or at least tie? A larger
 model can approximate a smaller one by pushing an extra mass toward the lower
 [prior](../method/notation-and-glossary.qmd#term-prior) bound or into a weakly
 visible location. Here that lower bound is strictly positive and positions are
-bounded, so the candidate models are not guaranteed to be nested: a larger $K$
-need not have an equally good best fit. Evidence does not score the best fit
+bounded, so in general the candidate models are not guaranteed to be nested: a
+larger $K$ need not have an equally good best fit, though here, as above,
+splitting the mass lets it come close. Evidence does not score the best fit
 anyway. It averages the likelihood over each model's prior, on its ordered,
 weak-field-valid support, and a model that can fit closely somewhere in that
 support can still earn lower evidence on average. That averaging *can* lower a
@@ -83,9 +84,9 @@ arithmetic.
 
 ## Two masses
 
-Now the truth holds two masses, and the scenario is the animation's. Whatever
-one mass loses here, it loses by misfit, not by the razor: no single source fits
-readings pulled by two separated ones. Between two and three, the runs below
+Now the truth holds two masses, and the scenario is the one animated
+below. Whatever one mass loses here, it loses by misfit, not by the razor: no
+single source fits readings pulled by two separated ones. Between two and three, the runs below
 show what they estimate.
 
 ```{python}

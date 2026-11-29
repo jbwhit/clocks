@@ -92,6 +92,7 @@ def test_summarize_refuses_a_failed_or_malformed_run(bad_row):
         ([], [], "no runs to summarize"),
         ([[0.6, 0.3, 0.1]] * 3, [1, 2], "3 rows but 2 seeds"),
         ([[0.5, 0.5]], [1], "rows have 2 columns, expected 3"),
+        ([0.2, 0.3, 0.5], [1, 2, 3], r"rows must be 2-D, got shape \(3,\)"),
     ],
 )
 def test_summarize_refuses_inconsistent_shapes(rows, seeds, message):
@@ -443,6 +444,18 @@ def test_the_figure_labels_its_counts_and_truth(case, labels):
     box, axes_box = legend.get_window_extent(), ax.get_window_extent()
     assert box.y0 >= axes_box.y1
     assert box.y1 <= fig.bbox.y1
+    plt.close(fig)
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_the_legend_handles_match_their_labels(theme):
+    fig, colors = _draw(_study(_FIGURE_MAIN, _FIGURE_TENFOLD), theme)
+    legend = fig.legends[0]
+    main, median, tenfold = legend.legend_handles
+    assert (main.get_color(), main.get_marker()) == (colors.belief, "o")
+    assert median.get_color() == colors.ink
+    assert median.get_marker() in ("None", "", None)
+    assert (tenfold.get_color(), tenfold.get_marker()) == (colors.belief_alt, "D")
     plt.close(fig)
 
 

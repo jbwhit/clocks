@@ -133,9 +133,12 @@ def summarize(
     values = np.asarray(rows, dtype=np.float64)
     if len(values) != len(seeds):
         raise ValueError(f"{len(values)} rows but {len(seeds)} seeds")
-    if values.ndim != 2 or values.shape[1] != len(MODEL_KS):
-        width = values.shape[1] if values.ndim == 2 else values.ndim
-        raise ValueError(f"rows have {width} columns, expected {len(MODEL_KS)}")
+    if values.ndim != 2:
+        raise ValueError(f"rows must be 2-D, got shape {values.shape}")
+    if values.shape[1] != len(MODEL_KS):
+        raise ValueError(
+            f"rows have {values.shape[1]} columns, expected {len(MODEL_KS)}"
+        )
     for seed, row in zip(seeds, values):
         _check_row(seed, row)
     leaders = np.bincount(values.argmax(axis=1), minlength=len(MODEL_KS))

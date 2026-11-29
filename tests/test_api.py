@@ -427,8 +427,8 @@ def test_infer_model_comparison_reports_the_posteriors_argmax(
 
         def evidence(self) -> dict:
             return {
-                "posterior": {1: 0.1, 2: 0.2, 3: 0.7},
-                "log_evidence": {1: -3.0, 2: -2.0, 3: -1.0},
+                "posterior": {1: 0.1, 2: 0.7, 3: 0.2},
+                "log_evidence": {1: -3.0, 2: -1.0, 3: -2.0},
             }
 
     monkeypatch.setattr(
@@ -441,7 +441,7 @@ def test_infer_model_comparison_reports_the_posteriors_argmax(
         _make_inference_config(n_masses=(1, 2, 3), n_particles=100, seed=1),
     )
 
-    assert result.best_model == 3
+    assert result.best_model == 2
 
 
 def test_noise_config_rejects_nonpositive_std() -> None:

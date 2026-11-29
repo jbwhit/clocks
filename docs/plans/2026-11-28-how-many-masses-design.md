@@ -1,6 +1,6 @@
 # "How Many Masses?": seed spread and a one-mass case (design)
 
-Status: revised after Codex xhigh spec review rounds 1 (NOT YET at 6cf3123), 2 (NOT YET at 93ae6a0) and 3 (NOT YET at 51fe7b7); trail on pull request #31. Track: the audit's C2 and S4 (`docs/audits/2026-11-17/README.md`), page 7 of the story.
+Status: revised after Codex xhigh spec review rounds 1 (NOT YET at 6cf3123), 2 (NOT YET at 93ae6a0) 3 (NOT YET at 51fe7b7) and 4 (SOUND ENOUGH TO IMPLEMENT at 6c1aec0); trail on pull request #31. Track: the audit's C2 and S4 (`docs/audits/2026-11-17/README.md`), page 7 of the story.
 
 ## Intent
 

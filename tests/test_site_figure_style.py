@@ -2402,6 +2402,27 @@ def test_page_7_alt_manifest_is_the_pages_fig_alt() -> None:
     assert REAL_ALT[PAGE_7_HTML] == tuple(alts)
 
 
+def test_page_7_copy_counts_follow_the_study_constants() -> None:
+    from clocks._model_study import (
+        MAIN_PARTICLES,
+        MAIN_SEEDS,
+        TENFOLD_PARTICLES,
+        TENFOLD_SEEDS,
+    )
+
+    assert TENFOLD_PARTICLES == 10 * MAIN_PARTICLES
+    assert len(TENFOLD_SEEDS) == 4
+    phrase = f"{len(MAIN_SEEDS)} at {MAIN_PARTICLES:,} particles"
+    for cell in _plot_cells(SITE / PAGE_7):
+        for option in ("fig-cap", "fig-alt"):
+            entries = _option_entries(cell, option)
+            assert len(entries) == 2, (option, entries)
+            for entry in entries:
+                assert phrase in entry, (option, entry)
+                assert "ten times the particles" in entry, (option, entry)
+                assert "four runs" in entry, (option, entry)
+
+
 def test_page_7_prose_manifest_has_seven_patterns() -> None:
     assert PAGE_7_HTML in REAL_PROSE
     assert len(REAL_PROSE[PAGE_7_HTML]) == 7

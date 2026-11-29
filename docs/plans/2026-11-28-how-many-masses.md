@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-Status: revised after Codex xhigh plan review rounds 1 (NOT YET at 04a7662), 2 (NOT YET at 03f4270), 3 (NOT YET at 32ecacf, no Blocking) and 4 (NOT YET at f89d981, no Blocking), round 5 (Codex and Gemini both NOT YET at a7b566d, no Blocking or Critical) and round 6 (Codex and Gemini both NOT YET at a113cbe, no Blocking or Critical); trail on pull request #31.
+Status: revised after Codex xhigh plan review rounds 1 (NOT YET at 04a7662), 2 (NOT YET at 03f4270), 3 (NOT YET at 32ecacf, no Blocking) and 4 (NOT YET at f89d981, no Blocking), round 5 (Codex and Gemini both NOT YET at a7b566d, no Blocking or Critical) round 6 (Codex and Gemini both NOT YET at a113cbe, no Blocking or Critical), round 7 (Gemini SOUND ENOUGH TO IMPLEMENT, Codex no Blocking or Important) and round 8 (Codex SOUND ENOUGH TO IMPLEMENT) at 87265b5, the gate; trail on pull request #31.
 
 **Goal:** Replace page 7's single-run numbers with a 30-seed spread, plus four runs at ten times the particles, for the existing two-mass scenario and a new one-mass case, all computed at site build time.
 
