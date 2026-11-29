@@ -3,8 +3,12 @@ import decimal
 import json
 import math
 import statistics
+import subprocess
+import sys
 from types import SimpleNamespace
 
+import matplotlib.colors
+import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 from _population_fixtures import (
@@ -17,10 +21,13 @@ from _population_fixtures import (
 import clocks._population_study as study
 from clocks._population_study import (
     CaseOutcome,
+    bands_sentence,
     compare_reproduction,
     load_population_study,
     load_reproduction,
     overall_rate,
+    overall_sentence,
+    population_study_figure,
     read_population_study,
     run_case,
     score,
@@ -32,6 +39,7 @@ from clocks._reliability import (
     generate_release_manifest,
 )
 from clocks._scenarios import ECHO_R_HEAD
+from clocks._style import THEMES, style
 
 _MANIFEST = generate_release_manifest()
 CONTROLS = _MANIFEST["controls"]
@@ -531,3 +539,109 @@ def test_stratum_summary_and_overall_rate():
         statistics.mean(s.rate for s in summaries), abs=1e-15
     )
     assert overall_rate(shifted) == pytest.approx(189 / 384)
+
+
+def _loaded(counts):
+    return load_population_study(
+        encode(release_document(stratum_passes(counts))), _MANIFEST
+    )
+
+
+_TAIL = ", each with a nominal 95% pointwise Wilson interval."
+_HEAD = "By range band, in head circumradii, the runs that passed were "
+
+
+def test_sentences_are_the_exact_copy():
+    mixed = _loaded((64, 60, 40, 20, 5, 0))
+    assert bands_sentence(mixed) == (
+        _HEAD
+        + "2.00 to 2.52: 64/64 (0.94 to 1.00); 2.52 to 3.17: 60/64 (0.85 to 0.98); "
+        "3.17 to 4.00: 40/64 (0.50 to 0.73); 4.00 to 5.04: 20/64 (0.21 to 0.43); "
+        "5.04 to 6.35: 5/64 (0.03 to 0.17); 6.35 to 8.00: 0/64 (0.00 to 0.06)" + _TAIL
+    )
+    overall = (
+        "Weighting the six bands equally, the stratified estimate of the success "
+        "rate over the whole declared population is {}; the preregistered "
+        "stratified-bootstrap interval for it is not computed."
+    )
+    assert overall_sentence(mixed) == overall.format("0.49")
+
+    allpass = _loaded((64,) * 6)
+    assert bands_sentence(allpass) == (
+        _HEAD
+        + "2.00 to 2.52: 64/64 (0.94 to 1.00); 2.52 to 3.17: 64/64 (0.94 to 1.00); "
+        "3.17 to 4.00: 64/64 (0.94 to 1.00); 4.00 to 5.04: 64/64 (0.94 to 1.00); "
+        "5.04 to 6.35: 64/64 (0.94 to 1.00); 6.35 to 8.00: 64/64 (0.94 to 1.00)" + _TAIL
+    )
+    assert overall_sentence(allpass) == overall.format("1.00")
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_the_figure_draws_each_stratum(theme):
+    counts = (64, 60, 40, 20, 5, 0)
+    loaded = _loaded(counts)
+    with style(theme) as colors:
+        fig = population_study_figure(loaded, colors)
+        ax = fig.axes[0]
+        by_gid = {a.get_gid(): a for a in ax.get_children() if a.get_gid()}
+        edges = RELIABILITY_RANGE_STRATUM_EDGES
+        for i, summary in enumerate(stratum_summary(loaded)):
+            point = by_gid[f"rate-{i}"]
+            np.testing.assert_allclose(
+                point.get_xdata(), [math.sqrt(edges[i] * edges[i + 1])]
+            )
+            np.testing.assert_allclose(point.get_ydata(), [summary.rate])
+            assert point.get_color() == colors.belief
+            bar = by_gid[f"interval-{i}"]
+            (segment,) = bar.get_segments()
+            np.testing.assert_allclose(
+                segment[:, 1], [summary.wilson_lower, summary.wilson_upper]
+            )
+            assert segment[0, 0] == segment[1, 0]
+            assert matplotlib.colors.same_color(bar.get_color()[0], colors.belief)
+            label = by_gid[f"count-{i}"]
+            assert label.get_text() == f"{counts[i]}/64"
+            assert label.get_color() == colors.muted
+        assert ax.get_xscale() == "log"
+        assert ax.get_xlim() == (2, 8)
+        np.testing.assert_allclose(ax.get_xticks(), edges)
+        assert [t.get_text() for t in ax.get_xticklabels()] == [
+            "2.00",
+            "2.52",
+            "3.17",
+            "4.00",
+            "5.04",
+            "6.35",
+            "8.00",
+        ]
+        assert len(ax.get_xticks(minor=True)) == 0
+        assert ax.get_ylim() == (-0.05, 1.05)
+        np.testing.assert_allclose(ax.get_yticks(), [0, 0.25, 0.5, 0.75, 1])
+        assert tuple(fig.get_size_inches()) == (7.5, 4.2)
+        assert ax.get_xlabel() == "range (head circumradii)"
+        assert ax.get_ylabel() == "success rate"
+        edge_lines = [
+            line
+            for line in ax.get_lines()
+            if line.get_gid() is None and len(set(line.get_xdata())) == 1
+        ]
+        assert sorted(
+            float(line.get_xdata()[0]) for line in edge_lines
+        ) == pytest.approx(sorted(edges))
+        for line in edge_lines:
+            assert line.get_color() == colors.grid
+    plt.close(fig)
+
+
+def test_importing_the_module_does_not_start_matplotlib():
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys, clocks._population_study; print('matplotlib' in sys.modules)",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.stdout.strip() == "False"

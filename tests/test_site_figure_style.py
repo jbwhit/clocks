@@ -245,6 +245,7 @@ LIBRARY_DRAWING_MODULES: tuple[str, ...] = (
     "src/clocks/_demos/demo_density.py",
     "src/clocks/_echo_study.py",
     "src/clocks/_model_study.py",
+    "src/clocks/_population_study.py",
     "src/clocks/_clip_parts.py",
     "src/clocks/_clip_maps.py",
     "src/clocks/_clip_models.py",

@@ -19,12 +19,18 @@ from decimal import (
 )
 from pathlib import Path
 from types import MappingProxyType
+from typing import TYPE_CHECKING
 
 import numpy as np
 from scipy.stats import norm
 
 from clocks._reliability import RELIABILITY_RANGE_STRATUM_EDGES
 from clocks._scenarios import run_echolocation_case
+
+if TYPE_CHECKING:
+    from matplotlib.figure import Figure
+
+    from clocks._style import Palette
 
 DIAGNOSTIC_CASE_IDS: tuple[str, ...] = tuple(
     f"echolocation-population-v1-release-s0{n}-c000" for n in range(6)
@@ -304,6 +310,83 @@ def overall_rate(study: PopulationStudy) -> float:
     """The equal-weighted mean of the six stratum rates."""
     rates = [s.rate for s in stratum_summary(study)]
     return math.fsum(rates) / len(rates)
+
+
+def bands_sentence(study: PopulationStudy) -> str:
+    """The six bands' pass counts with their Wilson intervals, as one sentence."""
+    bands = "; ".join(
+        f"{s.lower:.2f} to {s.upper:.2f}: {s.successes}/{s.n} "
+        f"({s.wilson_lower:.2f} to {s.wilson_upper:.2f})"
+        for s in stratum_summary(study)
+    )
+    return (
+        f"By range band, in head circumradii, the runs that passed were {bands}"
+        ", each with a nominal 95% pointwise Wilson interval."
+    )
+
+
+def overall_sentence(study: PopulationStudy) -> str:
+    """The equal-weighted success rate, stating that its bootstrap is not computed."""
+    return (
+        "Weighting the six bands equally, the stratified estimate of the success "
+        f"rate over the whole declared population is {overall_rate(study):.2f}; "
+        "the preregistered stratified-bootstrap interval for it is not computed."
+    )
+
+
+def population_study_figure(study: PopulationStudy, colors: Palette) -> Figure:
+    """Each range band's success rate with its Wilson interval and pass count.
+
+    Call it inside ``with style(theme) as colors:``. Matplotlib is imported here,
+    so importing this module (for example in a spawn worker) does not start it.
+    """
+    import matplotlib.pyplot as plt
+    from matplotlib.ticker import NullLocator
+
+    edges = RELIABILITY_RANGE_STRATUM_EDGES
+    fig, ax = plt.subplots(figsize=(7.5, 4.2))
+    for edge in edges:
+        ax.axvline(edge, color=colors.grid, linewidth=0.8, zorder=0)
+    for i, s in enumerate(stratum_summary(study)):
+        middle = math.sqrt(s.lower * s.upper)
+        ax.vlines(
+            middle,
+            s.wilson_lower,
+            s.wilson_upper,
+            color=colors.belief,
+            linewidth=1.5,
+            gid=f"interval-{i}",
+        )
+        ax.plot(
+            [middle],
+            [s.rate],
+            linestyle="none",
+            marker="o",
+            markersize=5,
+            color=colors.belief,
+            gid=f"rate-{i}",
+        )
+        ax.text(
+            middle,
+            1.0,
+            f"{s.successes}/{s.n}",
+            transform=ax.get_xaxis_transform(),
+            color=colors.muted,
+            ha="center",
+            va="bottom",
+            clip_on=False,
+            gid=f"count-{i}",
+        )
+    ax.set_xscale("log")
+    ax.set_xlim(edges[0], edges[-1])
+    ax.xaxis.set_minor_locator(NullLocator())
+    ax.set_xticks(list(edges))
+    ax.set_xticklabels([f"{edge:.2f}" for edge in edges])
+    ax.set_ylim(-0.05, 1.05)
+    ax.set_yticks([0, 0.25, 0.5, 0.75, 1])
+    ax.set_xlabel("range (head circumradii)")
+    ax.set_ylabel("success rate")
+    return fig
 
 
 def _parse_result(
