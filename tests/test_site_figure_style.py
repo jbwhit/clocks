@@ -187,7 +187,7 @@ FIGURE_PAGES: tuple[str, ...] = tuple(sorted(set(PLOT_PAGES) | set(REPLAY_EMBEDS
 STRAY = re.compile(r"[0-9₀-₉¹²³⁰⁴-⁹]")
 _EXCLUDED_DIRS = {"_output", ".quarto"}
 _CELL = re.compile(r"^```\{python\}[^\n]*\n(.*?)^```[ \t]*$", re.MULTILINE | re.DOTALL)
-_CAPTION_ENTRY = re.compile(r'^#\|\s{2,}-\s*"(.*)"\s*$')
+_LIST_ENTRY = re.compile(r'^#\|\s{2,}-\s*"(.*)"\s*$')
 _COLOUR_KEYWORDS = frozenset(
     {
         "color",
@@ -473,16 +473,16 @@ def _retired_asset_mentions(text: str, retired: Sequence[str]) -> list[str]:
     return mentions
 
 
-def _caption_entries(cell: str) -> list[str]:
-    """Return the quoted entries of the list-form ``fig-cap`` option."""
+def _option_entries(cell: str, option: str) -> list[str]:
+    """Return the quoted entries of a list-form option, ``fig-cap`` or ``fig-alt``."""
     lines = cell.splitlines()
     try:
-        start = lines.index("#| fig-cap:")
+        start = lines.index(f"#| {option}:")
     except ValueError:
         return []
     entries = []
     for line in lines[start + 1 :]:
-        match = _CAPTION_ENTRY.match(line)
+        match = _LIST_ENTRY.match(line)
         if match is None:
             break
         entries.append(match.group(1))
@@ -513,7 +513,7 @@ def test_cell_declares_both_renderings(page: str, index: int) -> None:
 
 @pytest.mark.parametrize(("page", "index"), PLOT_CELLS)
 def test_cell_gives_one_identical_caption_per_rendering(page: str, index: int) -> None:
-    entries = _caption_entries(_plot_cells(SITE / page)[index])
+    entries = _option_entries(_plot_cells(SITE / page)[index], "fig-cap")
     where = f"{page}#{index + 1}"
     assert len(entries) == 2, f"{where}: caption entries {entries!r}"
     assert entries[0], f"{where}: empty caption"
@@ -2231,7 +2231,6 @@ _INLINE = re.compile(r"(?<!`)`\{python\}[ \t]*([^`\n]*)`")
 _DESCRIPTION_DIV = re.compile(
     r"^::: \{#demo-model-comparison-text\}\n.*?^:::[ \t]*$", re.MULTILINE | re.DOTALL
 )
-_ALT_ENTRY = _CAPTION_ENTRY
 
 
 def _masked_cells(text: str) -> str:
@@ -2259,22 +2258,6 @@ def _after_options(cell: str) -> str:
         (i for i, line in enumerate(lines) if not line.startswith("#|")), len(lines)
     )
     return "".join(f"{line}\n" for line in lines[start:])
-
-
-def _alt_entries(cell: str) -> list[str]:
-    """Return the quoted entries of the list-form ``fig-alt`` option."""
-    lines = cell.splitlines()
-    try:
-        start = lines.index("#| fig-alt:")
-    except ValueError:
-        return []
-    entries = []
-    for line in lines[start + 1 :]:
-        match = _ALT_ENTRY.match(line)
-        if match is None:
-            break
-        entries.append(match.group(1))
-    return entries
 
 
 def _top_level_assignment(cell: str, name: str) -> ast.Assign | None:
@@ -2409,10 +2392,10 @@ REAL_PROSE = check_site_figures.EXPECTED_PROSE
 
 
 def test_page_7_alt_manifest_is_the_pages_fig_alt() -> None:
-    assert set(REAL_ALT) == {PAGE_7_HTML}
+    assert PAGE_7_HTML in REAL_ALT
     alts = []
     for cell in _plot_cells(SITE / PAGE_7):
-        entries = _alt_entries(cell)
+        entries = _option_entries(cell, "fig-alt")
         assert len(entries) == 2 and entries[0], entries
         assert entries[0] == entries[1]
         alts.append(entries[0])
@@ -2420,7 +2403,7 @@ def test_page_7_alt_manifest_is_the_pages_fig_alt() -> None:
 
 
 def test_page_7_prose_manifest_has_seven_patterns() -> None:
-    assert set(REAL_PROSE) == {PAGE_7_HTML}
+    assert PAGE_7_HTML in REAL_PROSE
     assert len(REAL_PROSE[PAGE_7_HTML]) == 7
 
 

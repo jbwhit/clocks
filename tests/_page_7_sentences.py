@@ -32,7 +32,9 @@ CLIP_ARCHIVE = (
 )
 
 
-def _study(case_name: str, main: list[list[float]], tenfold: list[list[float]]):
+def _study(
+    case_name: str, main: list[list[float]], tenfold: list[list[float]]
+) -> CaseStudy:
     case = one_mass_case() if case_name == "one" else two_mass_case()
     return CaseStudy(
         case=case,

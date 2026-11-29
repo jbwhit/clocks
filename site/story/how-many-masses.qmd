@@ -16,8 +16,9 @@ by-product of running, and that estimate carries sampling noise of its own.
 
 Start with a case whose answer key is simple: a single mass at $x = 1.5$,
 with $M = 0.05$, read by the same clocks, with the same noise and as many
-observations, as the two-mass case below. The readings are simulated once and then held fixed, and the comparison is run many times
-on them, each run with a different seed for the filter's own randomness. So
+observations, as the two-mass case below. The readings are simulated once and
+then held fixed, and the comparison is run many times on them, each run with a
+different seed for the filter's own randomness. So
 the runs below show how the *estimated* probabilities vary with that
 randomness for one fixed dataset, not how often fresh data would mislead.
 Both budgets are finite-particle estimates: the main runs, and four runs with
@@ -84,7 +85,8 @@ arithmetic.
 
 Now the truth holds two masses, and the scenario is the animation's. Whatever
 one mass loses here, it loses by misfit, not by the razor: no single source fits
-readings pulled by two separated ones. The live question is two against three.
+readings pulled by two separated ones. Between two and three, the runs below
+show what they estimate.
 
 ```{python}
 #| code-fold: true

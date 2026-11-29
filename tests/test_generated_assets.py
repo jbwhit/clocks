@@ -177,6 +177,7 @@ def test_current_prose_identifies_corrected_assets_and_honest_model_results() ->
         "which model generated the data."
     ) in provenance
     assert "25-observation" not in provenance
+    assert "400-particle" not in provenance
     assert (
         "A different finite data horizon changes the evidence supplied by the "
         "noisy realization, and a different finite-particle budget changes the "
