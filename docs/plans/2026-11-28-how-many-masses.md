@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-Status: revised after Codex xhigh plan review round 1 (NOT YET at 04a7662; trail on pull request #31).
+Status: revised after Codex xhigh plan review rounds 1 (NOT YET at 04a7662) and 2 (NOT YET at 03f4270); trail on pull request #31.
 
 **Goal:** Replace page 7's single-run numbers with a 30-seed spread, plus four runs at ten times the particles, for the existing two-mass scenario and a new one-mass case, all computed at site build time.
 
@@ -47,7 +47,7 @@ Status: revised after Codex xhigh plan review round 1 (NOT YET at 04a7662; trail
    - a row width other than `len(MODEL_KS)`.
 2. **A tie for the leading K within a run.** A run leads for the lowest K among its maxima (NumPy `argmax`). The docstring says so, and so does the Reproducibility page, for readers (Tasks 1 and 3).
 3. **Values that round to 0.00 or 1.00.** The sentences say the values are rounded to two decimals and print `0.00` and `1.00`, never `0`, `1.0` or scientific notation (Task 1).
-4. **Coincident values in the figure.** The two-mass case's four tenfold runs are all exactly 0 for K=1, and its thirty main runs are 0 there too. Each tenfold run has its own horizontal position, and every point lies inside the axes in both themes (Task 2).
+4. **Coincident values in the figure.** The two-mass case's four tenfold runs are all exactly 0 for K=1, and its thirty main runs are 0 there too. The four tenfold runs are drawn fully separate. The thirty main runs are laid out in rank order at evenly spaced positions, as translucent markers, so equal values read as a solid strip and never as one dot. That is a stated limit: 30 markers of readable size cannot be fully separated in one band. Every point lies inside the axes in both themes (Task 2).
 5. **The site build on the CI runner.** About 2.5 min more render time, within `site-check.yml`'s 15-minute limit. The page's own render time is measured locally (Task 3), and the runner's full render time is recorded from the first ready run (After the tasks).
 
 ---
@@ -68,7 +68,11 @@ Status: revised after Codex xhigh plan review round 1 (NOT YET at 04a7662; trail
     - `seeds: tuple[int, ...]`, `n_particles: int`;
     - `rows: NDArray`, `median: NDArray`, `minimum: NDArray`, `maximum: NDArray`, the last three each of shape `(len(MODEL_KS),)`;
     - `led: tuple[int, ...]`, the number of rows whose argmax is each K, a tie going to the lowest K.
-  - **`summarize(rows: NDArray, seeds: Sequence[int], n_particles: int) -> Spread`:** raises `ValueError` for every case in Review Focus 1, naming the first bad seed.
+  - **`summarize(rows: NDArray, seeds: Sequence[int], n_particles: int) -> Spread`:** raises `ValueError` for every case in Review Focus 1. The messages:
+    - `"no runs to summarize"`;
+    - `f"{len(rows)} rows but {len(seeds)} seeds"`;
+    - `f"rows have {width} columns, expected {len(MODEL_KS)}"`;
+    - `f"seed {seed}: …"` for the first bad row (a non-finite value, a value outside `[0, 1]`, or a row sum more than `1e-9` from 1).
   - **`@dataclass(frozen=True) class CaseStudy`:** `case: Case`, `main: Spread`, `tenfold: Spread`.
   - **`study(case: Case) -> CaseStudy`:** `run_case(case, MAIN_SEEDS, MAIN_PARTICLES)`, then `run_case(case, TENFOLD_SEEDS, TENFOLD_PARTICLES)`, run serially (about 80 s per case), each summarized.
   - **The sentence functions** (exact copy below), and the archive check:
@@ -97,7 +101,7 @@ Status: revised after Codex xhigh plan review round 1 (NOT YET at 04a7662; trail
   ```
 - **`verdict_sentence`:**
   - When exactly one K led every run at both budgets: `f"Every run, at both budgets, ranked {COUNT_WORDS[k]} first."`
-  - Otherwise: `f"The runs disagree on which count ranks first: {listed} each led in at least one run."` Here `listed` joins `COUNT_WORDS[k]` for every K with a lead at either budget, in K order, with ", " and a final " and ".
+  - Otherwise: `f"The runs disagree on which count ranks first: {listed} each led in at least one run."` Here `listed` joins `COUNT_WORDS[k]` for every K with a lead at either budget, in K order, as "a and b" for two and "a, b and c" for three: for example `"one mass, two masses and three masses each led in at least one run."`
 - **`clip_sentence`:**
 
   ```python
@@ -106,10 +110,10 @@ Status: revised after Codex xhigh plan review round 1 (NOT YET at 04a7662; trail
   f"budget, ranged from {p(s.minimum[1])} to {p(s.maximum[1])} for two masses."
   ```
 
-  `c2` and `c3` are the replay's last `model_posterior` row at the indices of K = 2 and K = 3 in its `model_ks`, and `s = study.main`.
+  `c2` and `c3` are the replay's last `model_posterior` row at the positions of K = 2 and K = 3 in its `model_ks`, looked up by value, never by a fixed index. `s = study.main`.
 - **`_check_clip_replay` raises `ValueError` unless:**
   - `replay.meta["demo"] == "demo_model_comparison"`;
-  - `replay.meta["n_particles"] == study.main.n_particles`;
+  - `replay.meta["n_particles"] == study.main.n_particles`, compared with the study's value, never with a literal `2000`;
   - `replay.meta["n_observations"] == scenario().n_observations`;
   - `study.case.true_k == 2`.
 
@@ -126,7 +130,7 @@ Status: revised after Codex xhigh plan review round 1 (NOT YET at 04a7662; trail
   - If substitution fails, stop and report. Do not change approach.
 - [ ] **Step 2: Write the failing tests** in `tests/test_model_study.py`.
   - **Two helpers** build fixtures from hand-made rows:
-    - `_study(main_rows, tenfold_rows)` builds a `CaseStudy` through `summarize` itself, with `seeds=range(len(rows))`, 2,000 and 20,000 particles, and `two_mass_case()`;
+    - `_study(main_rows, tenfold_rows, main_particles=1500, tenfold_particles=12000, case=two_mass_case())` builds a `CaseStudy` through `summarize` itself, with `seeds=range(len(rows))`. Its default budgets are deliberately not the real ones, so a hardcoded `2,000` or `20,000` fails;
     - `_replay(posterior_last_row, **meta)` builds an object with `.meta` and `.arrays` (`model_ks`, `model_posterior`).
   - **`test_summarize_reports_each_candidates_median_extremes_and_leads`:**
     - Rows `[[0.7, 0.2, 0.1], [0.5, 0.3, 0.2], [0.9, 0.08, 0.02], [0.1, 0.2, 0.7]]` give `median == [0.6, 0.2, 0.15]`, `minimum == [0.1, 0.08, 0.02]` and `maximum == [0.9, 0.3, 0.7]`.
@@ -134,34 +138,47 @@ Status: revised after Codex xhigh plan review round 1 (NOT YET at 04a7662; trail
   - **`test_summarize_counts_a_tie_for_the_lower_count`:** the row `[0.0, 0.5, 0.5]` gives `led == (0, 1, 0)`.
   - **`test_summarize_refuses_a_failed_or_malformed_run`**, parametrized. A valid row `[0.6, 0.3, 0.1]` with seed 7 comes first, then the bad row with seed 9. The message must contain `"seed 9"`. The bad rows:
     - `[nan, 0.5, 0.5]`;
-    - `[-0.1, 0.1, 1.0]`;
-    - `[0.5, 0.2, 0.2]`;
-    - `[1.2, -0.1, -0.1]`.
+    - `[-0.1, 0.1, 1.0]`, only the lower bound;
+    - `[0.5, 0.2, 0.2]`, the sum;
+    - `[1.0 + 5e-10, 0.0, 0.0]`, which only the upper bound catches, since its sum is within `1e-9`.
 
-    Also parametrized, each raising `ValueError`: no rows; three rows with two seeds; and rows of width 2.
+    Also parametrized, each matching its exact message: no rows; three rows with two seeds; and rows of width 2.
   - **`test_spread_sentence_is_the_exact_copy`:**
     - Main rows have distinct values in every cell, with medians from different source rows per K.
     - A second case uses main values `0.004` and `0.996`, so `0.00` and `1.00` appear.
     - The expected sentences are written out as literals in the test.
-  - **`test_ranking_sentence_is_the_exact_copy`:** 10 main rows whose leads are `(6, 3, 1)` and 7 tenfold rows whose leads are `(0, 2, 5)`, all six counts distinct. The expected literal includes `20,000` and `of 7`.
+  - **`test_ranking_sentence_is_the_exact_copy`:** 10 main rows whose leads are `(6, 3, 1)` and 7 tenfold rows whose leads are `(0, 2, 5)`, all six counts distinct. The expected literal includes `12,000` and `of 7`.
   - **`test_verdict_sentence_follows_the_leads`**, parametrized:
     - every row led by K=1 at both budgets gives `"Every run, at both budgets, ranked one mass first."`;
     - the leads `(0, 30, 0)` and `(0, 3, 1)` give `"The runs disagree on which count ranks first: two masses and three masses each led in at least one run."`;
-    - the leads `(6, 3, 1)` and `(0, 2, 5)` list all three counts.
+    - the leads `(6, 3, 1)` and `(0, 2, 5)` give `"The runs disagree on which count ranks first: one mass, two masses and three masses each led in at least one run."`;
+    - every row led by K=2 at both budgets gives `"Every run, at both budgets, ranked two masses first."`, and by K=3 the same with "three masses".
   - **`test_clip_sentence_compares_the_clip_with_the_main_range`:**
-    - `_replay((0.0, 0.123, 0.877), seed=7, demo="demo_model_comparison", n_particles=2000, n_observations=80)` gives `seed 7`, `0.12`, `0.88` and the main K=2 range, verbatim.
+    - `_replay(...)` with `model_ks=(2, 3, 1)` and a last posterior row of `(0.123, 0.877, 0.0)`, so a fixed index fails, plus `seed=7`, `demo="demo_model_comparison"`, `n_particles=1500` (the fixture study's) and `n_observations=80`. It gives `seed 7`, `0.12`, `0.88` and the main K=2 range, verbatim.
     - Parametrized cases with another demo, another particle count, another observation count, and `one_mass_case()` each raise `ValueError`.
   - **`test_cases_reuse_the_demos_scenario`:**
     - `np.testing` comparisons: `two_mass_case().truth.positions` against `scenario().true_params[:2].reshape(2, 1)`, and its `masses` against `scenario().true_params[2:]`.
     - `one_mass_case().truth.positions == [[1.5]]`, `masses == [0.05]`.
     - The `true_k` values are 2 and 1.
   - **`test_run_case_wires_seeds_budget_data_and_settings`:**
-    - `monkeypatch` replaces `clocks._model_study.infer` with a recorder that returns a stand-in result with `posterior_by_model = {1: 0.2, 2: 0.3, 3: 0.5}`.
-    - `run_case(two_mass_case(), (5, 8), 321)` returns `[[0.2, 0.3, 0.5]] * 2`.
-    - The recorder saw seeds `[5, 8]` and `n_particles` 321 for both calls, and `n_masses == MODEL_KS`.
-    - It saw `prior == PriorConfig(*scenario().prior_ranges)`, the default controls, and the same observations object for both calls, of length `scenario().n_observations`.
-  - **`test_study_runs_both_budgets_with_their_seeds`:** `monkeypatch` replaces `run_case` with a recorder returning valid rows. The calls are exactly `[(case, MAIN_SEEDS, 2000), (case, TENFOLD_SEEDS, 20000)]`, and `study.main` and `study.tenfold` hold those runs' summaries.
-  - **`@pytest.mark.slow test_the_one_mass_staircase_holds_on_a_small_block`:** `rows = run_case(one_mass_case(), range(5), 2000)` has shape `(5, 3)`, finite values, rows summing to 1 within `1e-9`, and `summarize(...).median[0] > median[1] > median[2]`.
+    - `monkeypatch` replaces both `clocks._model_study.simulate` and `clocks._model_study.infer` with recorders.
+    - The `infer` recorder returns `{1: 0.2, 2: 0.3, 3: 0.5}` for seed 5 and `{1: 0.1, 2: 0.6, 3: 0.3}` for seed 8.
+    - `run_case(two_mass_case(), (5, 8), 321)` returns exactly `[[0.2, 0.3, 0.5], [0.1, 0.6, 0.3]]`, so repeating the first result fails.
+    - `simulate` was called once, with:
+      - `seed == 42` and `n_observations == 80` (literals);
+      - the case's truth;
+      - `noise.observation_std == 0.005`;
+      - the demo's clock array.
+    - `infer` saw:
+      - seeds `[5, 8]` and `n_particles` 321;
+      - `n_masses == (1, 2, 3)`;
+      - `prior == PriorConfig((-8.0, 8.0), (0.005, 0.15))`;
+      - the default controls;
+      - the `simulate` result's observations object, for both calls.
+  - **`test_study_runs_both_budgets_with_their_seeds`:** `monkeypatch` replaces `run_case` with a recorder returning distinct valid rows per call. The calls are exactly `[(case, tuple(range(30)), 2000), (case, (100, 101, 102, 103), 20000)]`, written as literals, not through the module's constants. `study.main` and `study.tenfold` hold those runs' summaries, in that order.
+  - **`@pytest.mark.slow test_each_case_runs_on_a_small_block`**, parametrized over both cases. `rows = run_case(case, range(5), 2000)` has shape `(5, 3)`, finite values and rows summing to 1 within `1e-9`. Then:
+    - for one mass, `summarize(...).median[0] > median[1] > median[2]`;
+    - for two masses, `median[0] < 1e-3`.
 - [ ] **Step 3: Run them to see them fail.** Run `uv run pytest -q tests/test_model_study.py`. Expected: collection fails with `ModuleNotFoundError: clocks._model_study`.
 - [ ] **Step 4: Implement `src/clocks/_model_study.py`** to the interfaces above.
   - `run_case` builds its configurations as `docs/plans/2026-11-28-how-many-masses-probe.py` does, importing `infer` and `simulate` into the module namespace so the tests can patch them.
@@ -183,9 +200,9 @@ Status: revised after Codex xhigh plan review round 1 (NOT YET at 04a7662; trail
     - one band per K, centred at x = K itself (1, 2, 3, never the column index), with ticks labelled `K = 1`, `K = 2`, `K = 3`; the true K's label gets `" (true)"`;
     - `ylim(-0.05, 1.05)` and the y label `"posterior probability"`;
     - `xlim(0.5, 3.75)`.
-  - **The main runs:** `colors.belief` circles (`marker="o"`), at `K + offset`. The offsets come from `np.random.default_rng(0).uniform(-0.18, 0.18, size)`, so runs with equal values still sit side by side.
-  - **The medians:** one `colors.ink` horizontal line per K, from `K - 0.25` to `K + 0.25`.
-  - **The tenfold runs:** `colors.belief_alt` diamonds (`marker="D"`), each run with its own position, `K + 0.30 + 0.07 * i` for run `i`. Coincident values stay four visible diamonds.
+  - **The main runs:** `colors.belief` circles (`marker="o"`, `markersize=4`, `alpha=0.6`). They are laid out in rank order: the run with the r-th smallest value (stable sort) sits at `K - 0.30 + 0.60 * r / (n - 1)`. Distinct values show the distribution's shape left to right; equal values form an evenly spaced strip.
+  - **The medians:** one `colors.ink` horizontal line per K, from `K - 0.30` to `K + 0.30`.
+  - **The tenfold runs:** `colors.belief_alt` diamonds (`marker="D"`, `markersize=6`, opaque), run `i` at `K + 0.40 + 0.08 * i`. At the page's 100 dpi that is about 15 display pixels apart, wider than a diamond (about 8), so coincident values stay four separate diamonds. The main runs' spacing, 0.60 / 29 units, is about 4 pixels.
   - **A legend** naming `f"{n} runs, {N:,} particles"`, `"median"` and `f"{n10} runs, {N10:,} particles"`, from the study.
   - **gids** `main-runs`, `medians` and `tenfold-runs` on the artists, for the test.
 
@@ -196,13 +213,18 @@ Status: revised after Codex xhigh plan review round 1 (NOT YET at 04a7662; trail
       - the multiset of main-run y values equals that column of `main.rows`, and there are 5;
       - the tenfold y values equal that column of `tenfold.rows`, and there are 4;
       - the median line's y equals `main.median[k_index]`;
-      - every x lies within `[K - 0.25, K + 0.55]` for its own K.
+      - the main x positions are the rank-order positions for that column's values;
+      - every x lies within `[K - 0.30, K + 0.64]` for its own K.
+  - **`test_the_figure_labels_its_counts_and_truth`:**
+    - The fixture of 5 main rows at 1,500 particles and 4 tenfold rows at 12,000 gives legend texts `"5 runs, 1,500 particles"`, `"median"` and `"4 runs, 12,000 particles"`.
+    - The tick labels are `"K = 1"`, `"K = 2 (true)"` and `"K = 3"` for `two_mass_case()`, and `"K = 1 (true)"`, `"K = 2"` and `"K = 3"` for `one_mass_case()`.
   - **`test_the_figure_uses_its_palette_roles`**, in both `style("light")` and `style("dark")`: the main runs' colour equals `colors.belief`, the tenfold runs' colour `colors.belief_alt`, and the medians' colour `colors.ink`, with markers `"o"` and `"D"`.
-  - **`test_coincident_runs_stay_visible`:**
-    - The fixture's tenfold rows are all `[0.0, 0.5, 0.5]`, and its main rows are all 0 for K=1.
-    - The four tenfold x positions per K are distinct, and so are the main x positions per K.
+  - **`test_coincident_runs_stay_visible`**, in both themes, after `fig.canvas.draw()`:
+    - The fixture's tenfold rows are all `[0.0, 0.5, 0.5]`, and its 30 main rows are all 0 for K=1.
+    - In display coordinates (`ax.transData`), adjacent tenfold points per K are at least 6.5 pixels apart, which is wider than a diamond.
+    - Adjacent main points per K are at least 1.5 pixels apart, so a shrunken spacing fails.
     - Every point lies strictly inside the axes' x and y limits.
-- [ ] **Step 2: Run them to see them fail.** Run `uv run pytest -q tests/test_model_study.py -k figure`. Expected: `ImportError` for `model_spread_figure`.
+- [ ] **Step 2: Run them to see them fail.** Run `uv run pytest -q tests/test_model_study.py -k "figure or coincident"`. Expected: `ImportError` for `model_spread_figure`.
 - [ ] **Step 3: Implement `model_spread_figure`, and register the module.** Add the module to `LIBRARY_DRAWING_MODULES`, so `test_every_figure_builder_module_is_scanned` and `test_library_drawing_code_has_no_unstyled_colour` cover it.
 - [ ] **Step 4: Run the tests to see them pass.** Run `uv run pytest -q tests/test_model_study.py tests/test_site_figure_style.py`. Expected: all pass.
 - [ ] **Step 5: Full gate, then commit.** Commit with the message "Draw page 7's seed spread in the house style".
@@ -238,6 +260,7 @@ Status: revised after Codex xhigh plan review round 1 (NOT YET at 04a7662; trail
    - It keeps the point that the models are not nested.
    - It explains that evidence averages the likelihood over each model's prior, on its ordered, weak-field-valid support, and that this *can* lower a larger model's evidence. The staircase is the illustration.
    - The "vast regions … the data reject" clause goes.
+   - It keeps the link `[prior](../method/notation-and-glossary.qmd#term-prior)`, the page's only link to that glossary entry, which `scripts/check_site_links.py` requires. Every link the page has today stays.
    - It ends "Complexity isn't punished by rule; it can be punished by arithmetic."
 4. **A section, "Two masses".**
    - K=1 is out by misfit, not by the razor.
@@ -247,10 +270,11 @@ Status: revised after Codex xhigh plan review round 1 (NOT YET at 04a7662; trail
    - The plot cell for `two_masses`.
    - Then, as one paragraph: `` `{python} spread_sentence(two_masses)` `` `` `{python} ranking_sentence(two_masses)` `` `` `{python} verdict_sentence(two_masses)` ``.
    - The geometric note.
-   - One closing sentence: the exact posterior ranking of two against three is left open by these runs.
+   - The closing sentence, exactly: "These runs leave the exact posterior ranking of two masses against three open."
+   - Physical values in the new prose are written only in these forms: `$x = 1.5$`, `$M = 0.05$` and the retained `$x = 3.0$`.
 5. **Removed:** the "Run it live" cell and the "Two runs, two answers" callout.
 
-Each plot cell's body is exactly the following, with `<obj>` the case's object:
+Each plot cell's executable body (after its `#|` option lines) is exactly the following, with `<obj>` the case's object and nothing else, no imports included. Imports and assignments live in the setup cells.
 
 ```python
 for theme in THEMES:
@@ -272,22 +296,22 @@ for theme in THEMES:
       8. the three `two_masses` inline expressions.
     - Each inline expression is matched whole.
     - The assignments sit at a cell's top level, outside any loop.
-    - Each plot cell's body is the four-line form above, checked through the existing `_style_block` and `_is_canonical` helpers (called directly, since `BUILDER_NAMES` holds only `clocks.viz` names).
+    - Each plot cell's executable body equals the four-line form above, compared as text after its `#|` lines, so `model_spread_figure(study(...), colors)` fails.
+    - Each of `one_mass`, `two_masses` and `clip_replay` is assigned exactly once in the page, at a setup cell's top level, with exactly the expression the Interfaces block gives.
     - No expression or figure call names the other case's object.
-  - **`test_page_7_new_prose_has_no_probability_literal`:**
+  - **`test_page_7_new_prose_has_no_number_literal`:**
     - The scope is the text from the "One mass" heading to the end, excluding the clip description `div`, code cells and inline expressions.
-    - It matches none of:
-      - `(?<![\d.])0?\.\d+` (`0.64`, `.35`, but not the `3.0` in the geometric note);
-      - `(?<![\d.])1\.0+\b`;
-      - `(?<!\d)[01]/\d+\b`;
-      - `\d+(\.\d+)?\s*%`.
-    - A table of strings shows each pattern catching its intended literal and passing the geometric note.
-  - **`test_page_7_new_prose_makes_no_exact_claim`:** in the same scope, the prose holds none of:
-    - "is the answer", "the right answer", "the true posterior";
-    - "exact posterior ranking is" followed by a count word;
-    - "confidence interval", "recovery rate".
-
-    It does hold "can be punished by arithmetic" and "left open".
+    - The three allowed physical values (`$x = 1.5$`, `$M = 0.05$`, `$x = 3.0$`) are removed first.
+    - What remains matches none of:
+      - `\d*\.\d+`, any decimal;
+      - `\d+\s*/\s*\d+`, any fraction, spaced or not;
+      - `\d+(?:\.\d+)?\s*\\?%`, a percent, with or without TeX's backslash.
+    - A table of strings shows each pattern catching `0.64`, `.35`, `2/3`, `1 / 3`, `40%` and `$40\%$`, and passing the allowed values.
+  - **`test_page_7_new_prose_makes_no_exact_claim`:** in the same scope:
+    - the prose holds none of "is the answer", "the right answer", "the true posterior", "confidence interval" and "recovery rate";
+    - it holds the closing sentence exactly once, verbatim;
+    - it holds "can be punished by arithmetic";
+    - "exact posterior" appears only in that closing sentence.
   - **The existing pins:**
     - the embed, caption, description and `_sentences_model_comparison` pins stay as they are;
     - `PLOT_PAGES` keeps the page.
@@ -300,16 +324,18 @@ for theme in THEMES:
       2. the clip sentence;
       3. spread, ranking and verdict for two masses.
 
-      Each probability is `[01]\.\d\d`, each count `\d+`, and each particle count `\d{1,3}(?:,\d{3})*`. The verdict pattern matches either verdict form. The patterns must be found in visible text, in order, without overlap.
+      Each probability is `(?:0\.\d{2}|1\.00)`, each count `\d+`, and each particle count `\d{1,3}(?:,\d{3})*`. The verdict pattern matches either verdict form, for any count words. The patterns must be found in visible text, in order, without overlap.
+    - **Visible text.** `_FigureParser.texts` records only elements with an `id`, so the checks use a new visible-text stream: all text outside `hidden`, `aria-hidden="true"`, `<pre>`, `<code>`, `<script>` and `<style>` elements, ordinary paragraphs included.
   - **The fixtures:**
-    - **A valid page** with the right prose (including `2,000` and `20,000`), alts and figures, which reports no failures.
+    - **Two valid pages**, each reporting no failures: one with the unanimous verdict before the clip and the disagreeing one after it, and one the other way round. Both use the right prose (including `2,000` and `20,000`), alts and figures.
     - **One fixture per defect**, each reporting exactly one failure:
-      - a `{python}` left on an unlisted page;
-      - each theme carrying the same wrong alt;
+      - a `{python}` left on an unlisted page, and separately on the listed page 7;
+      - a wrong alt on the light rendering only, then on the dark only;
       - the two plots' alts swapped;
       - an empty alt;
       - one case's spread sentence deleted;
-      - two sentences out of order.
+      - a spread sentence and a ranking sentence swapped;
+      - malformed probabilities `1.87`, `0.5` and `0.123`, each in its own fixture.
     - **A sentence found only inside a hidden element**, as three separate fixtures: a `hidden` attribute, `aria-hidden="true"`, and a `<pre>`/`<code>` inside a code-fold `<details>`.
 - [ ] **Step 3: Run them to see them fail.** Run `uv run pytest -q tests/test_site_figure_style.py tests/test_check_site_figures.py`. Expected: the new tests fail.
 - [ ] **Step 4: Rewrite the page, and update the figure manifest.** Rewrite `site/story/how-many-masses.qmd` as above, filling `EXPECTED_ALT` from its `fig-alt` values. Set `EXPECTED_FIGURES["story/how-many-masses.html"]` to `(Fig("plot", 420), Fig("clip", 420, "demo_model_comparison"), Fig("plot", 420))`.
@@ -325,9 +351,9 @@ for theme in THEMES:
   - Update `tests/test_generated_assets.py`'s pins to the new sentences.
 - [ ] **Step 7: Run the unit suite to see it pass.** Run `uv run pytest -q`. Expected: all pass.
 - [ ] **Step 8: Render, check and time it.**
-  - From `site/`, run `time uv run --frozen <quarto 1.11.9> render story/how-many-masses.qmd` and record the page's time.
-  - Then run `uv run --frozen <quarto 1.11.9> render` (the whole site) and `uv run --frozen python scripts/check_site_figures.py`. Expected: `Figure contract OK: 10 pages, 19 figures checked.`
-  - Also run `uv run --frozen python scripts/check_site_links.py`, which must pass.
+  - From `site/`, run `uv run --frozen <quarto 1.11.9> render` (the whole site, which also redraws the clips on a first build).
+  - Then, from `site/` again, run `time uv run --frozen <quarto 1.11.9> render story/how-many-masses.qmd` with the clip media already fresh, and record that as the page's time.
+  - From the repository root, run `uv run --frozen python scripts/check_site_links.py` and `uv run --frozen python scripts/check_site_figures.py`. Expected: both pass, the second printing `Figure contract OK: 10 pages, 19 figures checked.`
   - Open the rendered page in both themes and confirm that the figures, the alt text and the inline sentences read correctly.
 - [ ] **Step 9: Full gate, then commit.** Commit with the message "Rebuild page 7 on seed spreads, with a one-mass case".
 
@@ -345,8 +371,15 @@ for theme in THEMES:
 - [ ] **Step 2: Change the serialization test.**
   - Replace `assert payload["best_model"] == 2` with `assert payload["best_model"] == result.best_model`.
   - Add: `dataclasses.replace(result, best_model=3).to_dict()["best_model"] == 3`. That result type is a frozen dataclass (`src/clocks/results.py`).
+- [ ] **Step 2b: Add `test_infer_model_comparison_reports_the_posteriors_argmax`.** It uses `monkeypatch` to replace `clocks.api.build_model_comparison` with a stand-in:
+  - `update` is a no-op;
+  - `evidence()` returns `{"posterior": {1: 0.1, 2: 0.2, 3: 0.7}, "log_evidence": {1: -3.0, 2: -2.0, 3: -1.0}}`;
+  - `filters` is `{}`.
+
+  `infer` on a two-observation simulation then reports `best_model == 3`, so a winner hardcoded to 2 fails.
 - [ ] **Step 3: Show each assertion catches its breakage.** Make each mutation, then restore it and confirm `git status --porcelain` shows only `tests/test_api.py`:
-  - **`best_model`'s `max` changed to `min`** in `src/clocks/api.py`. Run `uv run pytest -q tests/test_api.py`. Expected: the inference test fails.
+  - **`best_model`'s `max` changed to `min`** in `src/clocks/api.py`. Run `uv run pytest -q tests/test_api.py`. Expected: the inference test and the argmax test fail.
+  - **`best_model=2` hardcoded** there. Expected: the argmax test fails.
   - **`"best_model": self.best_model` changed to `"best_model": 2`** in `src/clocks/results.py`. Expected: the serialization test fails.
 - [ ] **Step 4: Full gate, then commit.** Commit with the message "Assert what model comparison reliably delivers, not one seed's pick".
 
