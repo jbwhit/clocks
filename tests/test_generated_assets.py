@@ -10,6 +10,15 @@ from statistics import median
 
 import pytest
 
+from clocks._demos import demo_model_comparison
+from clocks._model_study import (
+    MAIN_PARTICLES,
+    MAIN_SEEDS,
+    ONE_MASS_M,
+    ONE_MASS_X,
+    TENFOLD_PARTICLES,
+    TENFOLD_SEEDS,
+)
 from clocks._replay import DEMOS, load_replay
 
 ROOT = Path(__file__).parents[1]
@@ -147,10 +156,29 @@ def test_current_prose_identifies_corrected_assets_and_honest_model_results() ->
         f"With K={meta['true_k']} truth, its final estimate is K=2: {p2:.4f} and "
         f"K=3: {p3:.4f}. "
     ) in provenance
+    data = demo_model_comparison.scenario()
     assert (
-        "The executed cell on that page is a separate 25-observation, "
-        "400-particle calculation that ends near K=2: 0.740 and K=3: 0.260. "
+        "The page's two figures and their spread summaries come from two "
+        "fixed-data studies. The summaries are computed at each build, on a "
+        "fixed simulated dataset per case. The two-mass study uses the "
+        "animation's truth; the one-mass study places a single mass at "
+        f"x = {ONE_MASS_X} with M = {ONE_MASS_M}. For each case, "
+        f"{data.n_observations} observations are simulated once, with data seed "
+        f"{data.seed}, and the comparison is run {len(MAIN_SEEDS)} times at "
+        f"{MAIN_PARTICLES:,} particles per candidate (inference seeds "
+        f"{MAIN_SEEDS[0]}–{MAIN_SEEDS[-1]}) and {len(TENFOLD_SEEDS)} times at "
+        f"{TENFOLD_PARTICLES:,} (seeds {TENFOLD_SEEDS[0]}–{TENFOLD_SEEDS[-1]}). "
+        "A run counts as led by the count with the highest estimated "
+        "probability, a tie going to the smaller count. "
     ) in provenance
+    assert MAIN_SEEDS == tuple(range(MAIN_SEEDS[0], MAIN_SEEDS[-1] + 1))
+    assert TENFOLD_SEEDS == tuple(range(TENFOLD_SEEDS[0], TENFOLD_SEEDS[-1] + 1))
+    assert (
+        "so neither the clip's endpoint nor any run's estimate is a claim about "
+        "which model generated the data."
+    ) in provenance
+    assert "25-observation" not in provenance
+    assert "400-particle" not in provenance
     assert (
         "A different finite data horizon changes the evidence supplied by the "
         "noisy realization, and a different finite-particle budget changes the "

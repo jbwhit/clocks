@@ -39,6 +39,22 @@ and requires, for every listed page:
   a visible description element whose every word sits inside a nested hidden
   one fails as having text only inside a hidden element.
 
+Three checks read a page's visible text: the text outside `<script>`,
+`<style>` and `<pre>` and outside every element marked hidden as above (a
+closed `<details>`, Quarto's code fold, among them), inline `<code>` included:
+
+- no page, listed or not, may show `{python}` there: an inline expression that
+  was not substituted renders as `<code>{python} ...</code>`;
+- `EXPECTED_ALT` gives, for a listed page, the alt text of each plot in plot
+  order (clips skipped), and both renderings of the n-th plot must carry exactly
+  the n-th string;
+- `EXPECTED_PROSE` gives, for a listed page, patterns for its computed
+  sentences in rendered order, each found after the one before in the visible
+  text outside `<code>`, so code never satisfies one.
+
+A key of either that `EXPECTED_FIGURES` does not list is a failure, and so is an
+`EXPECTED_ALT` entry with one string too few or too many for the page's plots.
+
 A page not in the manifest must hold no themed element at all. Images outside
 the wrappers are ignored. The output's `media/` must hold only
 the clips and posters of the clips the manifest lists. When the manifest lists
@@ -67,6 +83,7 @@ Run from the repo root, after rendering the site:
 
 from __future__ import annotations
 
+import re
 import sys
 import zlib
 from collections.abc import Iterator, Sequence
@@ -127,6 +144,7 @@ EXPECTED_FIGURES: dict[str, tuple[Fig, ...]] = {
         Fig("plot", 420),
     ),
     "story/how-many-masses.html": (
+        Fig("plot", 420),
         Fig("clip", 420, "demo_model_comparison"),
         Fig("plot", 420),
     ),
@@ -138,6 +156,68 @@ EXPECTED_FIGURES: dict[str, tuple[Fig, ...]] = {
     ),
     "method/the-particle-filter.html": (Fig("plot", 540),),
 }
+
+# Page -> the alt text of each of its plots, in plot order; clips are skipped.
+EXPECTED_ALT: dict[str, tuple[str, ...]] = {
+    "story/how-many-masses.html": (
+        "Strip chart for the one-mass case. For each candidate count, one, two "
+        "and three masses, it shows the estimated posterior probability from "
+        "every run on one fixed dataset. Circles are the main runs, 30 at 2,000 "
+        "particles, ranked by value within each count, so that runs with equal "
+        "values form a strip, with a line at their median. Diamonds are the "
+        "four runs at ten times the particles. The true count is one.",
+        "Strip chart for the two-mass case. For each candidate count, one, two "
+        "and three masses, it shows the estimated posterior probability from "
+        "every run on one fixed dataset. Circles are the main runs, 30 at 2,000 "
+        "particles, ranked by value within each count, so that runs with equal "
+        "values form a strip, with a line at their median. Diamonds are the "
+        "four runs at ten times the particles. The true count is two.",
+    ),
+}
+
+# The sentences of `clocks._model_study`, as patterns: a probability rounded to
+# two decimals, a run count, a comma-grouped particle count, a count's words.
+_P = r"(?:0\.\d{2}|1\.00)"
+_N = r"\d{1,3}(?:,\d{3})*"
+_COUNT = r"(?:one mass|two masses|three masses)"
+_SPREAD = re.compile(
+    rf"Over \d+ runs with {_N} particles per candidate, the median estimated "
+    rf"probability, rounded to two decimals, was {_P} for one mass, {_P} for two "
+    rf"and {_P} for three; the runs ranged from {_P} to {_P}, {_P} to {_P} and "
+    rf"{_P} to {_P}\."
+)
+_RANKING = re.compile(
+    r"One mass led in \d+ of the \d+ runs, two masses in \d+ and three in \d+; "
+    rf"with {_N} particles, in \d+, \d+ and \d+ of \d+\."
+)
+_VERDICT = re.compile(
+    rf"Every run, at both budgets, ranked {_COUNT} first\."
+    rf"|The runs disagree on which count ranks first: {_COUNT}(?:, {_COUNT})* "
+    rf"and {_COUNT} each led in at least one run\."
+)
+_CLIP = re.compile(
+    rf"The animated run above, inference seed \d+, ended at {_P} for two masses "
+    rf"and {_P} for three; the \d+ runs below, at the same budget, ranged from "
+    rf"{_P} to {_P} for two masses\."
+)
+
+# Page -> patterns for its computed sentences, in rendered order.
+EXPECTED_PROSE: dict[str, tuple[re.Pattern[str], ...]] = {
+    "story/how-many-masses.html": (
+        _SPREAD,
+        _RANKING,
+        _VERDICT,
+        _CLIP,
+        _SPREAD,
+        _RANKING,
+        _VERDICT,
+    ),
+}
+
+
+# Dropped text (inline code, hidden elements, scripts) leaves this in the prose
+# stream, so a sentence interrupted by excluded content cannot match across it.
+_PROSE_GAP = "\x00"
 
 
 class _Open:
@@ -245,10 +325,18 @@ class _FigureParser(HTMLParser):
         self._caption: tuple[list[str], list[str]] | None = None
         self._serial = 0
         self._in_raw_text = 0  # inside a <style> or <script>, whose text is code
+        self._in_pre = 0
+        self._in_code = 0
+        self._visible: list[str] = []  # text a reader sees, inline code included
+        self._prose: list[str] = []  # the same, without inline code
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag in _RAW_TEXT_TAGS:
             self._in_raw_text += 1
+        if tag == "pre":
+            self._in_pre += 1
+        if tag == "code":
+            self._in_code += 1
         for element in self._tracked():
             if element.tag == tag:
                 element.depth += 1
@@ -287,6 +375,10 @@ class _FigureParser(HTMLParser):
     def handle_endtag(self, tag: str) -> None:
         if tag in _RAW_TEXT_TAGS and self._in_raw_text:
             self._in_raw_text -= 1
+        if tag == "pre" and self._in_pre:
+            self._in_pre -= 1
+        if tag == "code" and self._in_code:
+            self._in_code -= 1
         if tag == "figcaption" and self._caption is not None:
             sink, parts = self._caption
             sink.append(" ".join("".join(parts).split()))
@@ -303,13 +395,29 @@ class _FigureParser(HTMLParser):
         if self._caption is not None:
             self._caption[1].append(data)
         if self._in_raw_text:
+            self._prose.append(_PROSE_GAP)
             return  # style and script contents are not description text
+        if not self._hiders and not self._in_pre:
+            self._visible.append(data)
+            self._prose.append(_PROSE_GAP if self._in_code else data)
+        else:
+            self._prose.append(_PROSE_GAP)
         for element in self._text_elements:
             inner = next((h for h in self._hiders if h.serial > element.serial), None)
             if inner is None:
                 element.entry.parts.append(data)
             elif data.strip() and element.entry.hidden_text_by is None:
                 element.entry.hidden_text_by = inner.start_tag
+
+    @property
+    def visible_text(self) -> str:
+        """The page's visible text, whitespace-normalised (see the module doc)."""
+        return " ".join("".join(self._visible).split())
+
+    @property
+    def prose_text(self) -> str:
+        """The visible text outside inline ``<code>``, whitespace-normalised."""
+        return " ".join("".join(self._prose).split())
 
     def _tracked(self) -> Iterator[_Open]:
         yield from self._open
@@ -370,7 +478,7 @@ def _is_marked_hidden(
 
 def figure_failures(output_dir: Path) -> list[str]:
     """Return one message per violated rule across the manifest and the site."""
-    failures: list[str] = []
+    failures = _manifest_failures()
     lists_a_clip = bool(_listed_clips())
     encoder: str | None = None
     if lists_a_clip:
@@ -385,10 +493,24 @@ def figure_failures(output_dir: Path) -> list[str]:
             continue
         failures.extend(_page_failures(page, path, figures, output_dir, encoder))
     failures.extend(_unlisted_page_failures(output_dir))
+    failures.extend(_unsubstituted_failures(output_dir))
     failures.extend(_media_set_failures(output_dir))
     if lists_a_clip:
         failures.extend(_stylesheet_failures(output_dir))
     return failures
+
+
+def _manifest_failures() -> list[str]:
+    """Every page the alt and prose manifests name must be a listed page."""
+    return [
+        f"{page}: in {name} but not in EXPECTED_FIGURES"
+        for name, manifest in (
+            ("EXPECTED_ALT", EXPECTED_ALT),
+            ("EXPECTED_PROSE", EXPECTED_PROSE),
+        )
+        for page in manifest
+        if page not in EXPECTED_FIGURES
+    ]
 
 
 def _listed_clips() -> set[str]:
@@ -417,6 +539,20 @@ def _unlisted_page_failures(output_dir: Path) -> list[str]:
             failures.append(
                 f"{relative.as_posix()}: not in the figure manifest, "
                 f"but has {len(parser.themed)} theme wrapper(s)"
+            )
+    return failures
+
+
+def _unsubstituted_failures(output_dir: Path) -> list[str]:
+    """No page, listed or not, may show an unsubstituted inline expression."""
+    failures: list[str] = []
+    for path in sorted(output_dir.rglob("*.html")):
+        relative = path.relative_to(output_dir)
+        if "site_libs" in relative.parts:
+            continue
+        if "{python}" in _parse(path).visible_text:
+            failures.append(
+                f"{relative.as_posix()}: unsubstituted {{python}} in visible text"
             )
     return failures
 
@@ -462,7 +598,50 @@ def _page_failures(
         parser.stylesheets, path, output_dir
     ):
         failures.append(f"{page}: no stylesheet link to replay.css")
+    failures.extend(_alt_failures(page, parser, figures))
+    failures.extend(_prose_failures(page, parser))
     return failures
+
+
+def _alt_failures(
+    page: str, parser: _FigureParser, figures: tuple[Fig, ...]
+) -> list[str]:
+    """Both renderings of the n-th plot must carry the n-th ``EXPECTED_ALT`` string.
+
+    A figure is numbered among all the page's figures, clips included.
+    """
+    alts = EXPECTED_ALT.get(page)
+    if alts is None:
+        return []
+    plots = [n for n, figure in enumerate(figures, start=1) if figure.kind == "plot"]
+    if len(alts) != len(plots):
+        return [f"{page}: {len(alts)} alt strings for {len(plots)} plots"]
+    if len(parser.themed) != 2 * len(figures):
+        return []  # the figure checks report the miscount
+    failures: list[str] = []
+    for index, expected in zip(plots, alts, strict=True):
+        for element in parser.themed[2 * index - 2 : 2 * index]:
+            if not isinstance(element, _Wrapper) or len(element.images) != 1:
+                continue  # the figure checks report a clip or an image miscount
+            actual = element.images[0].get("alt")
+            if actual != expected:
+                failures.append(
+                    f"{page}: figure {index} {element.themes[0]}-content: "
+                    f"alt {actual!r}, expected {expected!r}"
+                )
+    return failures
+
+
+def _prose_failures(page: str, parser: _FigureParser) -> list[str]:
+    """Find each pattern after the one before; report the first that is not."""
+    text = parser.prose_text
+    position = 0
+    for number, pattern in enumerate(EXPECTED_PROSE.get(page, ()), start=1):
+        match = pattern.search(text, position)
+        if match is None:
+            return [f"{page}: prose {number}: not found in order"]
+        position = match.end()
+    return []
 
 
 def _figure_list_failures(

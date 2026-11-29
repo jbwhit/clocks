@@ -1,5 +1,6 @@
 """Tests for the public library API."""
 
+import dataclasses
 import importlib.util
 import tomllib
 from pathlib import Path
@@ -364,7 +365,11 @@ def test_infer_model_comparison_returns_model_probabilities() -> None:
     )
 
     assert set(result.posterior_by_model) == {1, 2, 3}
-    assert result.best_model == 2
+    assert result.posterior_by_model[1] < 1e-3
+    assert abs(sum(result.posterior_by_model.values()) - 1) < 1e-9
+    assert result.best_model == max(
+        result.posterior_by_model, key=result.posterior_by_model.get
+    )
     assert len(result.history) == len(simulation.observations)
 
 
@@ -403,9 +408,47 @@ def test_model_comparison_result_to_dict_includes_nested_results() -> None:
 
     payload = result.to_dict()
 
-    assert payload["best_model"] == 2
+    assert payload["best_model"] == result.best_model
+    other = 3 if result.best_model != 3 else 2
+    replaced = dataclasses.replace(result, best_model=other)
+    assert replaced.to_dict()["best_model"] == other
     assert set(payload["result_by_model"]) == {1, 2, 3}
     assert "simulation" in payload
+
+
+@pytest.mark.parametrize(
+    ("posterior", "log_evidence", "winner"),
+    [
+        ({1: 0.1, 2: 0.7, 3: 0.2}, {1: -3.0, 2: -1.0, 3: -2.0}, 2),
+        ({1: 0.1, 2: 0.2, 3: 0.7}, {1: -3.0, 2: -2.0, 3: -1.0}, 3),
+    ],
+)
+def test_infer_model_comparison_reports_the_posteriors_argmax(
+    monkeypatch: pytest.MonkeyPatch,
+    posterior: dict,
+    log_evidence: dict,
+    winner: int,
+) -> None:
+    class _StubComparison:
+        filters: dict = {}
+
+        def update(self, observation: Observation) -> None:
+            pass
+
+        def evidence(self) -> dict:
+            return {"posterior": posterior, "log_evidence": log_evidence}
+
+    monkeypatch.setattr(
+        "clocks.api.build_model_comparison", lambda config: _StubComparison()
+    )
+    simulation = simulate(_make_simulation_config(n_observations=2, seed=1))
+
+    result = infer(
+        simulation.observations,
+        _make_inference_config(n_masses=(1, 2, 3), n_particles=100, seed=1),
+    )
+
+    assert result.best_model == winner
 
 
 def test_noise_config_rejects_nonpositive_std() -> None:
