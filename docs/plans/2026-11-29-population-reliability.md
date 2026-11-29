@@ -17,6 +17,8 @@
 
 **Tech Stack:** Python (uv), NumPy, SciPy (`scipy.stats.norm`), `decimal`, Matplotlib through `clocks._style`, Quarto 1.11.9, pytest.
 
+Status: revised after Codex xhigh plan review round 1 (NOT YET at ad72332); trail on pull request #32.
+
 **Spec:** `docs/plans/2026-11-29-population-reliability-design.md`, approved by Codex and Gemini at 89a7ff8. Its two round-8 Minors are folded in here:
 - the `assets/` exclusion compares filesystem identity (Task 4);
 - `clocks._style` is imported at runtime only where it is called (Task 3).
@@ -81,20 +83,26 @@
     - truth `(0, 0, 0)` with mean `(1.0, 0, 0, m)` passes, and mean `(math.nextafter(1.0, 2), 0, 0, m)` fails on position;
     - with truth mass `0.0`, so the residual is exactly the mean's mass, a mean mass of `0.04` passes and `math.nextafter(0.04, 1.0)` fails on mass.
   - **`test_score_pins_exact_bits`:**
-    - for the triples `(1.0, 2**-26, math.nextafter(2**-53, math.inf))` (Codex's round-5 triple), `(0.6, 0.8, 0.0)` and `(3e-5, -4e-5, 1.2e-5)`, the position error's `float.hex()` equals a literal recorded in the test;
-    - the test file says how each literal was derived: from this rule, on the development Mac, and checked by CI on Linux.
+    - **The triples:**
+      - `(1.0, 2**-26, math.nextafter(2**-53, math.inf))`, Codex's round-5 triple;
+      - `(0.6, 0.8, 0.0)`;
+      - a triple, found by searching while writing the test and recorded in it, for which the binary64 computation `math.sqrt(x*x + y*y + z*z)` gives different bits from this rule. That pins the decimal rule against a float shortcut.
+    - **The pinned bits:** each position error's `float.hex()` equals a literal in the test. The test file says how each literal was derived: from this rule on the development Mac, checked by CI on Linux.
+    - **The shortcut fails:** for the searched triple, the test also asserts that the binary64 shortcut's bits differ, so a scorer rewritten as the shortcut fails.
+  - **`test_score_reads_its_cutoffs_from_acceptance`:** with a synthetic acceptance `{"position_error_max": 0.5, "mass_error_max": 0.01, "threshold_policy": "inclusive"}`, a position error of 0.7 fails, and with the real acceptance it passes.
   - **`test_score_ignores_the_callers_decimal_context`:**
     - set `decimal.DefaultContext` and the thread context to `prec=5`, `ROUND_CEILING`, with `FloatOperation` trapped (restored in a `finally`);
     - `score` returns the same bits as the clean run;
     - the thread context's flags are unchanged (compare `dict(getcontext().flags)` before and after).
   - **`test_wilson_interval_values`:**
     - `(0, 64)` gives `(0.0, ≈0.056624)` and `(64, 64)` gives `(≈0.943376, 1.0)`, both to `abs=1e-6`;
-    - `(32, 64)` is symmetric about 0.5;
+    - `(32, 64)` gives `(≈0.381021, ≈0.618979)` to `abs=1e-6`;
+    - `confidence=math.nextafter(1.0, 0.0)` returns finite bounds in [0, 1], which a return to the upper-tail quantile would break;
     - parametrized `ValueError` cases: `(True, 64)`, `(1.0, 64)`, `(0, 0)`, `(65, 64)`, `(-1, 64)`, `confidence=1.0`, `confidence=0.0`, `confidence=float("nan")`.
   - **`test_run_case_scores_a_non_release_truth`:**
-    - `monkeypatch` replaces `clocks._population_study.run_echolocation_case` with a recorder returning an object with `mean=np.array([2.5, 0.0, 0.0, 0.05])` and `passed=True`;
-    - for truth `(2.5, 0.0, 0.0)`, mass 0.05, seeds 11 and 12, and the manifest's controls, the call forwards exactly those arguments and controls;
-    - it returns `position_error == 0.0`, `passed is True` and `scenario_passed is True`.
+    - `monkeypatch` replaces `clocks._population_study.run_echolocation_case` with a recorder. It returns an object with `mean=np.array([3.6, 0.0, 0.0, 0.05])`, a position error of 1.1 that fails, and `passed=True`, so the two flags disagree.
+    - For truth `(2.5, 0.0, 0.0)`, mass 0.05, seeds `2**100 + 11` and `2**100 + 12` (full width), and the manifest's controls, the call forwards exactly those arguments, with the seeds unchanged and all six control keys.
+    - All five `CaseOutcome` fields are asserted: `mean`, `position_error == score(...)[0]`, `mass_error`, `passed is False` (the scorer's), and `scenario_passed is True` (the scenario's). So copying the scenario's flag into `passed` fails.
   - **`@pytest.mark.slow test_run_case_runs_a_real_non_release_case`:** a hand-written truth (position `(0.0, 0.0, 3.0 * ECHO_R_HEAD)`, mass 0.05, seeds 7 and 8, not in the manifest) at the manifest's controls returns finite values, and `passed` equals `score(...)`'s.
 - [ ] **Step 2: Run them to see them fail.** `uv run pytest -q tests/test_population_study.py` fails with `ModuleNotFoundError`.
 - [ ] **Step 3: Implement** the interfaces above. The module header has `from __future__ import annotations`, and nothing else from Matplotlib.
@@ -132,7 +140,10 @@
   - an extra environment key; an empty environment value;
   - 383 cases; swapped case order; a wrong `case_id`; a `range_r` off by one ulp; a mass off by one ulp;
   - a non-finite mean; a negative mean mass;
-  - a stored `position_error` off by one ulp from `score`; a `passed` that disagrees with `score`; `scenario_passed != passed`;
+  - a stored `position_error` off by one ulp from `score`, and separately a stored `mass_error` off by one ulp;
+  - both `passed` and `scenario_passed` flipped together, so only the scorer check can catch it;
+  - `scenario_passed` alone flipped;
+  - `case_index: false` in place of 0, and `stratum_index: true`;
   - a malformed `generating_revision`.
 
   Then:
@@ -141,7 +152,7 @@
     - a six-case fixture loads, including one with `scenario_passed != passed`;
     - it is refused as a release;
     - an empty set, a duplicate, an out-of-order set and an unknown id are each refused.
-  - **`test_compare_reproduction`:** fixed fixtures give the exact differences and both flags from each side, in order.
+  - **`test_compare_reproduction`:** a sparse fixture in which the reproduction differs from the release in one component of `mean` and in `mass_error` by known nonzero amounts gives those differences with the sign `reproduction − release`. Every other difference is 0.0, and both flags come from each side, in `case_index` order.
   - **`test_stratum_summary_and_overall_rate`:**
     - per-stratum pass counts of `(64, 60, 40, 20, 5, 0)` give the edges from `RELIABILITY_RANGE_STRATUM_EDGES`, the rates, Wilson bounds equal to `wilson_interval(k, 64)`, and `overall_rate == mean(rates)`;
     - the same rates in a second fixture, with the passes on different case indices within each stratum, give the same summary.
@@ -180,8 +191,14 @@
   - `clocks._style` is imported at runtime only if the function calls one of its runtime names (the round-8 Minor).
 
 - [ ] **Step 1: Write the failing tests:**
-  - **`test_sentences_are_the_exact_copy`:** two fixtures (passes `(64, 60, 40, 20, 5, 0)`, and an all-pass case) give the sentences above verbatim, with `1.00` and `0.00` where they arise.
-  - **`test_the_figure_draws_each_stratum`:** for each `i`, by gid, the point's x is the geometric mid-range and its y the rate; the bar spans exactly the Wilson bounds; and the label reads `successes/n`. Both themes are checked, along with the colour roles.
+  - **`test_sentences_are_the_exact_copy`:** both fixtures' sentences are written out as literals in the test:
+    - passes of `(64, 60, 40, 20, 5, 0)`, with an overall rate of `0.49`;
+    - an all-pass case, with an overall rate of `1.00`, and its `0.00` and `1.00` bounds.
+  - **`test_the_figure_draws_each_stratum`:**
+    - for each `i`, by gid, the point's x is the geometric mid-range and its y the rate, the bar spans exactly the Wilson bounds, and the label reads `successes/n`;
+    - the axes are `get_xscale() == "log"`, x limits `(2, 8)`, x ticks at the seven edges, y limits `(0, 1)`;
+    - the seven edge lines are present at the edges;
+    - both themes are checked, along with the colour roles.
   - **`test_importing_the_module_does_not_start_matplotlib`:** `subprocess.run([sys.executable, "-c", "import sys, clocks._population_study; print('matplotlib' in sys.modules)"])` prints `False`.
 - [ ] **Step 2: Run them to see them fail.**
 - [ ] **Step 3: Implement,** and register the module in `LIBRARY_DRAWING_MODULES`.
@@ -198,7 +215,8 @@
 - **Consumes:** Tasks 1–2 and `clocks._reliability` (`generate_release_manifest`, `encode_manifest`, `load_manifest`, `require_frozen_release`).
 - **Produces:**
   - `main(argv: Sequence[str] | None = None) -> int`, with the three subcommands and preconditions exactly as the spec's "The runner" gives them;
-  - `publish_no_replace(path: Path, data: bytes) -> None`;
+  - `publish_no_replace(path: Path, data: bytes) -> None`; `freeze` passes it `encode_manifest(manifest).encode("utf-8")`, since `encode_manifest` returns `str`;
+  - `_run_jobs(jobs: list[dict]) -> list[dict]`, the only place a pool is built, with `multiprocessing.get_context("spawn").Pool` mapping `_work` in order. Tests replace it in-process;
   - a module-level `_work(job: dict) -> dict`, the worker, which calls `run_case` and returns the stored record with the manifest's `case_id`, `case_index`, `stratum_index`, `range_r` and `mass`.
 - **More rules:**
   - `release` stops before writing if any record's `passed != scenario_passed`;
@@ -207,18 +225,34 @@
   - the `assets/` exclusion resolves the output path and refuses it if any existing ancestor `samefile`s the repository's `assets/` (the round-8 Minor);
   - every precondition is checked before the pool starts.
 
-- [ ] **Step 1: Write the failing tests.** Every test patches `_work`, or runs the CLI on a temporary git repository: `git init`, plus a copy of the manifest, plus a fixture release where needed. No test runs a release case. The tests:
-  - **`freeze`:** it refuses on a dirty tree and on an existing file. Otherwise it writes bytes equal to `encode_manifest(generate_release_manifest())`.
+- [ ] **Step 1: Write the failing tests.**
+
+  **How every runner test is isolated.** No test may be able to reach real inference:
+  - every CLI test runs on a temporary git repository (`git init`, a copy of the manifest, and a fixture release where needed), never the real one;
+  - an autouse fixture in the test file replaces both `_run_jobs` and `clocks._population_study.run_echolocation_case` in-process:
+    - in refusal tests, `_run_jobs` is replaced with a function that fails the test if it is ever called, so a refusal that built a pool fails;
+    - in positive tests, `_run_jobs` maps the real `_work` synchronously in-process, with `run_echolocation_case` stubbed to return fixture results. The real worker wiring is tested without a pool or inference.
+
+  The tests:
+  - **`freeze`:** it refuses on a dirty tree and on an existing file. Otherwise it writes bytes equal to `encode_manifest(generate_release_manifest()).encode("utf-8")`.
+  - **`_work`, the real worker,** on a job built from a manifest case:
+    - `pickle.dumps(job)` succeeds, so the job holds no mapping proxies;
+    - the stubbed scenario receives the case's two full-width seeds unchanged and all six controls;
+    - the record's `range_r` and `mass` equal the manifest's (not the validator's recomputed range), and so do its `case_id`, `case_index` and `stratum_index`.
   - **`release`:**
     - it refuses on a dirty tree, a `--revision` other than HEAD, a malformed `--revision`, an untracked manifest, or an existing release file. A patched `_work` that records calls shows zero calls for each refusal.
     - With `_work` patched to return valid records built from the fixture means, it writes a file that `load_population_study` accepts.
     - With `_work` raising on case 5, nothing exists at the destination, and no `.tmp` file is left in `assets/`.
     - A record with `scenario_passed != passed` stops it before writing.
+    - A complete set of records in which one `mass_error` is wrong but its flags match is refused before writing, by the loader call before publication, and nothing is written.
   - **`reproduce`:**
     - it refuses with no committed release, a dirty tree, `--output` existing (including a dangling symlink), a missing parent directory, `--output assets/x.json`, `--output ASSETS/x.json` (skipped where the file system is case-sensitive), an empty `--cases`, or an unknown id. Zero `_work` calls in each case.
-    - A valid run writes a `status: "reproduction"` file and prints six comparison rows.
-    - A `--cases` run of two diagnostic ids prints the four missing ids, and that the run is incomplete.
-  - **`publish_no_replace`:** with an existing destination, it raises and the old bytes are intact. A second call to the same destination raises.
+    - A default run writes a `status: "reproduction"` file and prints the six rows for exactly the six `DIAGNOSTIC_CASE_IDS`, not the first six manifest rows. It also prints both HEAD and the release's `generating_revision`.
+    - A case whose stubbed scenario flag disagrees with the scorer is written and reported, and the command exits 0.
+    - A `--cases` run of two diagnostic ids plus one non-diagnostic id prints the four missing ids, the extra id, and that the run is incomplete.
+  - **`publish_no_replace`:**
+    - with an existing destination, it raises and the old bytes are intact;
+    - a race, in which `os.link` is wrapped so that a competing file appears at the destination just before the real link runs, raises; the competing file's bytes survive, and the staging file is removed.
   - **`test_the_committed_manifest_is_the_release`:** `load_manifest(Path("assets/echolocation_population_manifest.json"))` equals `generate_release_manifest()`, and has `semantic_sha256 == RELEASE_SEMANTIC_SHA256`.
 - [ ] **Step 2: Run them to see them fail.**
 - [ ] **Step 3: Implement the runner.**
@@ -236,11 +270,14 @@
 
 ### The release run (the coordinator)
 
-1. On a clean tree at the generating revision, run `caffeinate -i uv run --locked scripts/run_echolocation_population.py release --revision <SHA>` in the background, about 22 minutes, or less with the pool. It writes `assets/echolocation_population_study.json`.
-2. Commit that file alone ("Publish the population study release"), and push. Post the release commit on the pull request.
-3. Run `reproduce --output <path outside the repo>` (the six diagnostic cases), and post the comparison on the pull request.
-
-The rules after inference begins are the spec's: an operational interruption is retried unchanged, and a defect stops the track for the owner.
+1. **Run.** On a clean tree at the generating revision, start `caffeinate -i uv run --locked scripts/run_echolocation_population.py release --revision <SHA>` as a background job, taking about 22 minutes, or less with the pool.
+   - Monitor it to exit, and post the command, its exit status and its duration on the pull request.
+   - It writes `assets/echolocation_population_study.json`.
+2. **If it did not exit 0, inspect before anything else:**
+   - **A complete destination** at `assets/echolocation_population_study.json` (the interruption came after the link): validate it with `read_population_study`, with no inference run. If it loads, it is the release. Remove any leftover staging file and go to step 3.
+   - **No destination:** remove any leftover `.echolocation_population_study.json.*.tmp` staging file, which would block the clean-tree check. If the cause was operational (a crash, a kill, power), rerun the same command at the same SHA and record the retry. If it was a defect, stop and ask the owner (the spec's rule).
+3. **Commit the release.** Commit that file alone ("Publish the population study release"), push, and post the release commit's SHA on the pull request.
+4. **Reproduce.** On a clean tree at the release commit, run `uv run --locked scripts/run_echolocation_population.py reproduce --output "$TMPDIR/population-reproduction.json"`, outside the repository. Post its printed comparison on the pull request.
 
 ### Task 5: The page, the link, the site checks and the release test
 
@@ -266,22 +303,33 @@ The rules after inference begins are the spec's: an operational interruption is 
 
 - [ ] **Step 1: Write the failing tests and guards:**
   - **`test_the_committed_release_loads`:** `read_population_study(Path("assets/echolocation_population_study.json"), load_manifest(...))` succeeds, with 384 cases. This runs on Linux in CI.
+    - It passes at once, since publication precedes this task.
+    - Its red check is a copy of the committed file with one `mass_error` changed, written to `tmp_path`, which must be refused.
   - **Page guards,** modelled on page 7's `test_page_7_*` tests:
     - the imports bind each name to itself;
     - `manifest` and `study` are each assigned once, in the setup cell, with exactly the expressions above;
+    - the setup cell comes before the plot cell and both inline expressions;
+    - the plot cell's `#|` options are pinned exactly: `code-fold: true`, `renderings: [light, dark]`, and `fig-cap` and `fig-alt` as two-entry lists. The page-specific guard pins these because the shared option guard discovers builders only through `BUILDER_NAMES`, and `clocks.viz` stays frozen;
     - the plot-cell body is exactly the four lines;
     - the two inline expressions appear in order and nowhere else;
-    - no number literal appears in the subsection's fixed prose outside the configuration set (`384`, `64`, `six`, `2`, `8`, `0.02`, `0.08`, `27`, `80`, `0.001`, `6,000`, `0.9`, `1.5`, `1.0`, `0.04`, `95%`, `2026-08-17`, and the run time);
+    - **numbers in the fixed prose:**
+      - the passages that state the configuration, the departures, the timing probe and the reproduction command are pinned whole, as exact text;
+      - once those pinned passages are removed, the subsection's remaining fixed prose contains no digit at all;
+      - a table of strings shows the check catching `It recovered 42 cases.` and `0.64`;
     - "head circumradii" is used, never "head radii".
   - **`test_population_alt_manifest_is_the_pages_fig_alt`.**
-  - **`test_population_prose_manifest_matches_the_sentences`:** `EXPECTED_PROSE["reproduce/reproducibility.html"]` has two patterns, each `fullmatch`ing the matching sentence on the Task 3 fixtures. Malformed probabilities (`1.87`, `0.5`) are rejected.
+  - **`test_population_prose_manifest_matches_the_sentences`:** `EXPECTED_PROSE["reproduce/reproducibility.html"]` has two patterns, each `fullmatch`ing the matching sentence on the Task 3 fixtures. Rejected:
+    - malformed probabilities (`1.87`, `0.5`);
+    - a bands sentence with one band dropped, or one added, since the pattern requires exactly six bands.
   - **The updated contracts:**
     - `len(PLOT_PAGES) == 10` and `len(FIGURE_PAGES) == 11`, with the known-pages test listing the new page;
     - `test_deploy_sentence_says_how_each_figure_is_redrawn` includes the population figure;
     - `test_site_check_runs_when_the_figure_data_change` covers both assets.
 - [ ] **Step 2: Run them to see them fail.**
 - [ ] **Step 3: Write the subsection, the page-8 sentence and the site wiring.** Update the CI overview sentence to name the population figure among those drawn from committed data.
-- [ ] **Step 4: Run the suite to see it pass.** Then render: from `site/`, `uv run --frozen <quarto 1.11.9> render`. From the repository root, `uv run --frozen python scripts/check_site_links.py` and `uv run --frozen python scripts/check_site_figures.py`. Expect `Figure contract OK: 11 pages, 20 figures checked.`
+- [ ] **Step 4: Run the suite to see it pass.** Then render with the pinned Quarto.
+  - Point `QUARTO` at a 1.11.9 binary (the one in the session's scratch area, or the GitHub release tarball unpacked outside the repository), and check `"$QUARTO" --version` prints `1.11.9`.
+  - From `site/`, run `uv run --frozen "$QUARTO" render`. From the repository root, `uv run --frozen python scripts/check_site_links.py` and `uv run --frozen python scripts/check_site_figures.py`. Expect `Figure contract OK: 11 pages, 20 figures checked.`
 - [ ] **Step 5: Full gate, then commit:** "Show the population study on the Reproducibility page". Push.
 
 ### After Task 5 (the coordinator)
