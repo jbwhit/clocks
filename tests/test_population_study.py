@@ -577,11 +577,12 @@ def test_sentences_are_the_exact_copy():
 
 
 @pytest.mark.parametrize("theme", THEMES)
-def test_the_figure_draws_each_stratum(theme):
+def test_the_figure_draws_each_stratum(theme, request):
     counts = (64, 60, 40, 20, 5, 0)
     loaded = _loaded(counts)
     with style(theme) as colors:
         fig = population_study_figure(loaded, colors)
+        request.addfinalizer(lambda: plt.close(fig))
         ax = fig.axes[0]
         by_gid = {a.get_gid(): a for a in ax.get_children() if a.get_gid()}
         edges = RELIABILITY_RANGE_STRATUM_EDGES
@@ -597,11 +598,16 @@ def test_the_figure_draws_each_stratum(theme):
             np.testing.assert_allclose(
                 segment[:, 1], [summary.wilson_lower, summary.wilson_upper]
             )
-            assert segment[0, 0] == segment[1, 0]
+            middle = math.sqrt(edges[i] * edges[i + 1])
+            assert segment[0, 0] == segment[1, 0] == pytest.approx(middle)
             assert matplotlib.colors.same_color(bar.get_color()[0], colors.belief)
             label = by_gid[f"count-{i}"]
             assert label.get_text() == f"{counts[i]}/64"
             assert label.get_color() == colors.muted
+            assert label.get_transform() == ax.get_xaxis_transform()
+            assert label.get_position() == (pytest.approx(middle), 1.0)
+            assert label.get_clip_on() is False
+            assert label.get_va() == "bottom"
         assert ax.get_xscale() == "log"
         assert ax.get_xlim() == (2, 8)
         np.testing.assert_allclose(ax.get_xticks(), edges)
@@ -630,7 +636,6 @@ def test_the_figure_draws_each_stratum(theme):
         ) == pytest.approx(sorted(edges))
         for line in edge_lines:
             assert line.get_color() == colors.grid
-    plt.close(fig)
 
 
 def test_importing_the_module_does_not_start_matplotlib():
