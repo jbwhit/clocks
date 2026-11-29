@@ -17,7 +17,7 @@
 
 **Tech Stack:** Python (uv), NumPy, SciPy (`scipy.stats.norm`), `decimal`, Matplotlib through `clocks._style`, Quarto 1.11.9, pytest.
 
-Status: revised after Codex xhigh plan review rounds 1–4 (NOT YET at ad72332, a6d15af, d9cb1ca and e42c5d2) and round 5 with Gemini (both NOT YET at 4b2858d, no Blocking or Critical); trail on pull request #32.
+Status: revised after Codex xhigh plan review rounds 1–4 (NOT YET at ad72332, a6d15af, d9cb1ca and e42c5d2) and rounds 5–6 with Gemini (both NOT YET at 4b2858d and 84e6077, no Blocking or Critical); trail on pull request #32.
 
 **Spec:** `docs/plans/2026-11-29-population-reliability-design.md`, approved by Codex and Gemini at 89a7ff8. Its two round-8 Minors are folded in here:
 - the `assets/` exclusion compares filesystem identity (Task 4);
@@ -78,12 +78,12 @@ Status: revised after Codex xhigh plan review rounds 1–4 (NOT YET at ad72332, 
     - it scores the result's `mean` with `score`;
     - its `scenario_passed` is the scenario result's `passed`.
 
-- [ ] **Step 1: Write the failing tests:**
+- [ ] **Step 1: Write the failing tests** (controls and acceptance in every fixture come from `generate_release_manifest()`, since the committed manifest does not exist until Task 4):
   - **`test_score_classifies_inclusively_at_both_cutoffs`:**
     - truth `(0, 0, 0)` with mean `(1.0, 0, 0, m)` passes, and mean `(math.nextafter(1.0, 2), 0, 0, m)` fails on position;
     - with truth mass `0.0`, so the residual is exactly the mean's mass, a mean mass of `0.04` passes and `math.nextafter(0.04, 1.0)` fails on mass.
     - **Nonzero truths and signs,** with binary-exact values: truth `(0.5, -1.0, 2.0)`, mass `0.0625`, and mean `(0.5, -0.25, 3.0, 0.03125)` give residuals `(0.0, 0.75, 1.0)`. So `position_error == 1.25` exactly, `mass_error == 0.03125` exactly, and `passed` is false. Every truth coordinate is used, and the mass residual is negative, which catches a missing `abs()`.
-    - **IEEE subtraction, not decimal:** mean x `1.0` with truth x `2**-54` (y and z zero) has the float residual exactly `1.0` and passes; a decimal subtraction would give `1 - 2**-54`.
+    - **IEEE subtraction, not decimal** (a two-axis case, since in one axis IEEE subtraction is already correctly rounded): mean `(1.0, 2**-26, 0.0)`, truth `(-2**-54, 0.0, 0.0)`, truth mass `0.0`. IEEE subtraction gives the residuals `(1.0, 2**-26, 0.0)`, and the rule gives `position_error == 1.0` exactly, so `passed is True`. A decimal subtraction gives `0x1.0000000000001p+0` and fails. This was verified under the pinned context in round 6. Assert `position_error == 1.0` exactly.
   - **`test_score_pins_exact_bits`:**
     - **The triples:**
       - `(1.0, 2**-26, math.nextafter(2**-53, math.inf))`, Codex's round-5 triple;
@@ -92,14 +92,14 @@ Status: revised after Codex xhigh plan review rounds 1–4 (NOT YET at ad72332, 
       - **Ruling (deviation from the spec's fixtures):** the spec also asks for a triple whose `np.linalg.norm` differs across BLAS builds. That fixture is not required. It would test `np.linalg.norm`, which the scorer never calls, while the pinned decimal bits test the scorer's own contract directly. They run on the Mac locally and on Linux in CI, so either platform scoring differently fails.
     - **The pinned bits:** each position error's `float.hex()` equals a literal in the test. The test file says how each literal was derived: from this rule on the development Mac, checked by CI on Linux.
     - **The shortcut fails:** for `(1.0, 2**-26, 2**-27)`, the test also asserts that the binary64 shortcut's bits differ, so a scorer rewritten as the shortcut fails.
-  - **`test_score_reads_its_cutoffs_from_acceptance`,** with the synthetic acceptance `{"position_error_max": 0.5, "mass_error_max": 0.01, "threshold_policy": "inclusive"}`:
+  - **`test_score_reads_its_cutoffs_from_acceptance`,** with the synthetic acceptance `{"position_error_max": 0.5, "mass_error_max": 0.01, "threshold_policy": "inclusive"}`, and with an acceptance whose `threshold_policy` is `"exclusive"`, which raises `ValueError`:
     - a position error of 0.7, with mass inside both limits, fails under it and passes under the real acceptance;
     - a mass error of 0.02, with position inside both limits, fails under it and passes under the real acceptance. So neither cutoff can be hardcoded.
   - **`test_score_ignores_the_callers_decimal_context`:**
     - set `decimal.DefaultContext` and the thread context to `prec=5`, `ROUND_CEILING`, with `FloatOperation` trapped (restored in a `finally`);
     - `score` returns the same bits as the clean run;
     - the thread context's flags are unchanged (compare `dict(getcontext().flags)` before and after).
-  - **`test_wilson_interval_values`** (all fixtures from `generate_release_manifest()`, since the committed manifest does not exist until Task 4):
+  - **`test_wilson_interval_values`:**
     - `(32, 64)` at `confidence=0.5` gives bounds narrower than at 0.95, pinned to `abs=1e-6` from the formula, so a hardcoded `z` fails;
     - `(0, 64)` gives `(0.0, ≈0.056624)` and `(64, 64)` gives `(≈0.943376, 1.0)`, both to `abs=1e-6`;
     - `(32, 64)` gives `(≈0.381021, ≈0.618979)` to `abs=1e-6`;
@@ -108,7 +108,7 @@ Status: revised after Codex xhigh plan review rounds 1–4 (NOT YET at ad72332, 
   - **`test_run_case_scores_a_non_release_truth`:**
     - `monkeypatch` replaces `clocks._population_study.run_echolocation_case` with a recorder. It returns an object with `mean=np.array([3.6, 0.0, 0.0, 0.08])`, giving a position error of 1.1 that fails and a nonzero mass error of 0.03, with `passed=True`, so the two flags disagree.
     - For truth `(2.5, 0.0, 0.0)`, mass 0.05, seeds `2**100 + 11` and `2**100 + 12` (full width), and `generate_release_manifest()`'s controls, the call forwards exactly those arguments, with the seeds unchanged and all six control keys. The expected `position_error` (1.1) and `mass_error` (0.03) are written out as literals, not computed with `score`.
-    - All five `CaseOutcome` fields are asserted: `mean`, `position_error == score(...)[0]`, `mass_error`, `passed is False` (the scorer's), and `scenario_passed is True` (the scenario's). So copying the scenario's flag into `passed` fails.
+    - All five `CaseOutcome` fields are asserted, against literals: `mean`, `position_error == 1.1`, `mass_error == 0.03`, `passed is False` (the scorer's) and `scenario_passed is True` (the scenario's). So copying the scenario's flag into `passed` fails.
   - **`@pytest.mark.slow test_run_case_runs_a_real_non_release_case`:** a hand-written truth (position `(0.0, 0.0, 3.0 * ECHO_R_HEAD)`, mass 0.05, seeds 7 and 8, not in the manifest) at the manifest's controls returns finite values, and `passed` equals `score(...)`'s.
 - [ ] **Step 2: Run them to see them fail.** `uv run pytest -q tests/test_population_study.py` fails with `ModuleNotFoundError`.
 - [ ] **Step 3: Implement** the interfaces above. The module header has `from __future__ import annotations`, and nothing else from Matplotlib.
@@ -148,7 +148,7 @@ Status: revised after Codex xhigh plan review rounds 1–4 (NOT YET at ad72332, 
   - a non-finite mean, as `1e309`, which `json.loads` turns into infinity past `parse_constant`, with `match="mean"`;
   - a mean mass of `0.0`, `-0.0` or negative; a `mean` of five numbers;
   - `passed: 1` and `scenario_passed: 0`, integers in place of booleans;
-  - header fields: `acceptance.position_error_max: 2.0`, `schema_version: 2`, `schema_version: true`, a wrong `study`, `study_version: 2`;
+  - header fields: `acceptance.position_error_max: 2.0`, `schema_version: 2`, `schema_version: 1.0`, a wrong `study`, `study_version: 2`. And, to isolate the type checks: `case_index: 0` replaced by `false`, `schema_version: 1` by `true` and `study_version: 1` by `true`, each with no other change;
   - a stored `position_error` off by one ulp from `score`, and separately a stored `mass_error` off by one ulp;
   - both `passed` and `scenario_passed` flipped together, so only the scorer check can catch it;
   - `scenario_passed` alone flipped;
@@ -207,7 +207,7 @@ Status: revised after Codex xhigh plan review rounds 1–4 (NOT YET at ad72332, 
     - an all-pass case, with an overall rate of `1.00` and each band's interval printed as `0.94 to 1.00` (the `0.00` lower bound arises only in the mixed fixture's zero-pass band).
   - **`test_the_figure_draws_each_stratum`:**
     - for each `i`, by gid, the point's x is the geometric mid-range and its y the rate, the bar spans exactly the Wilson bounds, and the label reads `successes/n`;
-    - the axes are `get_xscale() == "log"`, x limits `(2, 8)`, the seven x tick labels `2.00 2.52 3.17 4.00 5.04 6.35 8.00`, no minor x ticks, y limits `(-0.05, 1.05)`, `tuple(fig.get_size_inches()) == (7.5, 4.2)`, and the axis labels `"range (head circumradii)"` and `"success rate"`;
+    - the axes are `get_xscale() == "log"`, x limits `(2, 8)`, the major x tick locations equal to `RELIABILITY_RANGE_STRATUM_EDGES` and their labels `2.00 2.52 3.17 4.00 5.04 6.35 8.00`, no minor x ticks, y limits `(-0.05, 1.05)` with y ticks `0, 0.25, 0.5, 0.75, 1`, `tuple(fig.get_size_inches()) == (7.5, 4.2)`, and the axis labels `"range (head circumradii)"` and `"success rate"`;
     - the seven edge lines are present at the edges;
     - both themes are checked, along with the colour roles.
   - **`test_importing_the_module_does_not_start_matplotlib`:** `subprocess.run([sys.executable, "-c", "import sys, clocks._population_study; print('matplotlib' in sys.modules)"])` prints `False`.
@@ -227,8 +227,8 @@ Status: revised after Codex xhigh plan review rounds 1–4 (NOT YET at ad72332, 
 - **Produces:**
   - `main(argv: Sequence[str] | None = None) -> int`, with the three subcommands and preconditions exactly as the spec's "The runner" gives them.
     - **The repository root** is `git rev-parse --show-toplevel` run in the current directory, never `Path(__file__)`, so tests that `monkeypatch.chdir` into a temporary repository act on that repository.
-    - **`--workers N`** sets the pool size, defaulting to `max(1, (os.cpu_count() or 2) // 2)`.
-    - **Progress** goes to stderr, one line per 32 completed cases, so `reproduce`'s stdout holds only the comparison.
+    - **`--workers N`**, for `release` and `reproduce`, sets the pool size. It defaults to `max(1, (os.cpu_count() or 2) // 2)`, and values below 1 are refused before dispatch.
+    - **Progress** goes to stderr: one line when the pool starts, giving the case count and workers, and one when it finishes, giving the elapsed time. Results come back from `pool.map` only when the whole run is done, so there are no per-case lines. `reproduce`'s stdout holds only the comparison.
     - **Arguments are checked before dispatch.** `--revision` is checked with `re.fullmatch(r"[0-9a-f]{40}", value)`. `freeze` and `release` check their destination with `os.path.lexists`. `release` and `reproduce` refuse a committed manifest or release file that fails to load.
   - `publish_no_replace(path: Path, data: bytes) -> None`, which stages in `NamedTemporaryFile(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", delete=False)`, as `_reliability.write_manifest` does. `freeze` passes it `encode_manifest(manifest).encode("utf-8")`, since `encode_manifest` returns `str`;
   - `_run_jobs(jobs: list[dict], workers: int) -> list[dict]`, the only place a pool is built: `with multiprocessing.get_context("spawn").Pool(workers) as pool: return pool.map(_work, jobs)`, in order. Tests replace it in-process, and one test checks it directly (below);
@@ -248,7 +248,7 @@ Status: revised after Codex xhigh plan review rounds 1–4 (NOT YET at ad72332, 
   - an autouse fixture in the test file replaces both `_run_jobs` and `clocks._population_study.run_echolocation_case` in-process:
     - in refusal tests, `_run_jobs` is replaced with a function that fails the test if it is ever called, so a refusal that built a pool fails;
     - in positive tests, `_run_jobs` is replaced with a synchronous dispatcher that receives the jobs the CLI actually built. For each job it asserts that `pickle.dumps(job)` succeeds, then maps the real `_work`, with `run_echolocation_case` stubbed to return fixture results, and asserts that `pickle.dumps(record)` succeeds for each returned record. The real job building and worker wiring are tested without a pool or inference.
-    - **`_run_jobs` itself** is tested once, with `multiprocessing.get_context` monkeypatched to a spy whose `Pool` is a fake context manager. The test checks that it asks for `"spawn"`, builds the pool with the given worker count, calls `map(_work, jobs)` (not `imap_unordered` or `starmap`), returns the results in order, and exits the context manager. No process starts.
+    - **`_run_jobs` itself** is tested once, by calling the real `_run_jobs` (not the dispatcher stub) with `multiprocessing.get_context` monkeypatched to a spy whose `Pool` is a fake context manager. The autouse process-start guard stays active. The test checks that it asks for `"spawn"`, builds the pool with the given worker count, calls `map(_work, jobs)` (not `imap_unordered` or `starmap`), returns the results in order, exits the context manager, and writes the start and finish lines to stderr. No process starts.
     - **Temporary repositories** set `user.name` and `user.email` locally (`git config`), so commits work on CI.
 
   The tests:
@@ -260,6 +260,7 @@ Status: revised after Codex xhigh plan review rounds 1–4 (NOT YET at ad72332, 
   - **`release`:**
     - it refuses on a dirty tree, on a `--revision` other than HEAD or a malformed one, and on an existing release file.
     - It also refuses on a manifest that is valid on disk but not tracked by git. The temporary repository's `.gitignore` lists it, so the clean-tree check passes and the load succeeds, isolating the tracking check.
+    - It refuses on a committed manifest that fails to load (one byte changed), on a dangling-symlink release destination, and on `--workers 0`.
     - Each refusal happens before any job is dispatched.
     - Through the synchronous dispatcher and the real `_work`, with the scenario stubbed to return fixture means, it writes a file that `load_population_study` accepts.
     - With `_work` raising on case 5, nothing exists at the destination, and no `.tmp` file is left in `assets/`.
@@ -294,7 +295,10 @@ Status: revised after Codex xhigh plan review rounds 1–4 (NOT YET at ad72332, 
 
 1. **Run.** On a clean tree at the generating revision, set `GENERATING_SHA=<the reviewed 40-hex SHA>`.
    - **Pin and record the numerical runtime first.** Export `OMP_NUM_THREADS=1`, `OPENBLAS_NUM_THREADS=1`, `MKL_NUM_THREADS=1` and `VECLIB_MAXIMUM_THREADS=1`. One thread per worker process makes BLAS results independent of thread scheduling: Codex found Accelerate and OpenBLAS disagree, and thread settings can matter too. Then post on the pull request, before launch, these selected fields only, with no hostname or paths:
-     - the output of `uv run --locked python -c "import json, platform, sys, numpy, scipy; c = numpy.show_config(mode='dicts'); print(json.dumps({'python': sys.version, 'numpy': numpy.__version__, 'scipy': scipy.__version__, 'machine': platform.machine(), 'system': platform.system(), 'release': platform.release(), 'build_dependencies': c['Build Dependencies']}, sort_keys=True))"`. Its `build_dependencies` name the BLAS and LAPACK builds, from NumPy's own build record, without `threadpoolctl`, which is not locked. If `blas` or `lapack` is missing from it, stop and ask the owner before launch;
+     - the output of `uv run --locked python -c "import json, platform, sys, numpy, scipy; c = numpy.show_config(mode='dicts')['Build Dependencies']; keep = ('name', 'found', 'version', 'detection method'); print(json.dumps({'python': sys.version, 'numpy': numpy.__version__, 'scipy': scipy.__version__, 'machine': platform.machine(), 'system': platform.system(), 'release': platform.release(), 'macos': platform.mac_ver()[0], 'blas': {k: c['blas'].get(k) for k in keep}, 'lapack': {k: c['lapack'].get(k) for k in keep}}, sort_keys=True))"`, together with `sw_vers -buildVersion` on macOS.
+       - Only those allowlisted fields are published, and no directory keys.
+       - System Accelerate ships with macOS, so its build identity is the macOS version and build number. NumPy reports Accelerate's `version` as `unknown`. On another platform, the BLAS `version` must be a real version.
+       - If the backend or its build identity (the macOS build, or a BLAS version) cannot be established, stop and ask the owner before launch;
      - those four variables;
      - the `uv.lock` hash, with `git rev-parse HEAD:uv.lock`.
    - **Launch.** With the same exports, start `caffeinate -i uv run --locked scripts/run_echolocation_population.py release --revision "$GENERATING_SHA"` as a background job, taking about 22 minutes, or less with the pool.
@@ -350,8 +354,6 @@ Status: revised after Codex xhigh plan review rounds 1–4 (NOT YET at ad72332, 
     - "head circumradii" is used, never "head radii".
   - **`test_population_alt_manifest_is_the_pages_fig_alt`.**
   - **`test_population_prose_manifest_matches_the_sentences`:** `EXPECTED_PROSE["reproduce/reproducibility.html"]` has two patterns, each `fullmatch`ing the matching sentence on the Task 3 fixtures. Each pattern rejects malformed probabilities (`1.87`, `0.5`, `0.123`), as page 7's tests do for each of its patterns. The bands pattern also rejects a sentence with one band dropped or one added, since it requires exactly six bands.
-    - malformed probabilities (`1.87`, `0.5`);
-    - a bands sentence with one band dropped, or one added, since the pattern requires exactly six bands.
   - **The updated contracts:**
     - `len(PLOT_PAGES) == 10` and `len(FIGURE_PAGES) == 11`, with the known-pages test listing the new page;
     - `test_deploy_sentence_says_how_each_figure_is_redrawn` includes the population figure;
