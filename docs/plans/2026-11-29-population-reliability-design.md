@@ -1,6 +1,6 @@
 # Echolocation population reliability, in its simplest form (design)
 
-Status: revised after Codex xhigh spec review rounds 1 (NOT YET at 398481e), 2 (NOT YET at 4a187eb) and 3 (NOT YET at 5841e4e); trail on pull request #32. Track: the audit's P1 (`docs/audits/2026-11-17/README.md`, "Proportionality").
+Status: revised after Codex xhigh spec review rounds 1 (NOT YET at 398481e), 2 (NOT YET at 4a187eb), 3 (NOT YET at 5841e4e) and 4 (NOT YET at e5786fa); trail on pull request #32. Track: the audit's P1 (`docs/audits/2026-11-17/README.md`, "Proportionality").
 
 ## Intent
 
@@ -76,6 +76,8 @@ No threshold, control, population or reported subset is chosen after seeing the 
   - **The write (no-replace publication).** The validated bytes are written to a temporary file in the destination directory and fsynced. Then they are linked into place with `os.link` (which fails if the destination exists), the temporary name is removed, and the directory is fsynced. An existing destination is never replaced.
 - **`reproduce --release-commit <40-hex SHA> --output <path> [--cases <case_id,...>]`, a post-publication operation:**
   - **The baseline comes from git, not from a file path.** It is read as `git show <release-commit>:assets/echolocation_population_study.json`: the canonical committed artifact, never an arbitrary file, so a hand-made file with every mean set to its truth cannot stand in. The commit must exist locally; the CI workflow fetches it first.
+  - **The release commit must be published:** reachable from a remote-tracking branch (`git branch -r --contains <release-commit>` is non-empty, after a fetch). An unpushed local commit, such as a child of the generating revision holding a fabricated file, is refused.
+  - **The PR records the pushed release SHA,** and both the Mac and the Linux reproduction use exactly that SHA.
   - **The baseline must load** with `load_population_study`, and its `generating_revision` must be an ancestor of the release commit (`git merge-base --is-ancestor`). Without both, it refuses to run any case.
   - **It runs the reviewed code:** it requires a clean tree with HEAD equal to the baseline's `generating_revision`.
   - **Both checks happen before any worker starts,** and tests cover each refusal.
@@ -91,10 +93,14 @@ No threshold, control, population or reported subset is chosen after seeing the 
   - Results are collected in `case_index` order. Any worker exception stops the run and publishes nothing.
 - **Inside a worker.** It converts the position to a float64 array, passes the seeds unchanged, and calls `_run_validated_echolocation_case` with the manifest's controls.
 - **The study's scorer** (`score(mean, truth_position, truth_mass, acceptance)` in the analysis module) is used by the worker and by both readers, so all of them classify identically on every platform.
-  - **Position error** is `math.hypot` of the three float64 residuals, Python's own deterministic implementation rather than BLAS's `np.linalg.norm`. In Codex's round-3 synthetic probe, Accelerate and OpenBLAS returned `1.0000000000000002` and `1.0` for the same residuals, which classify oppositely.
+  - **Position error** is `clocks._reliability._exact_norm` of the three float64 residuals. Each residual is an IEEE subtraction, deterministic, and the norm is computed in decimal at 40 digits and rounded once to float. The module already uses it so that generation does not depend on host float arithmetic, so the same bits come out on every platform and every Python version.
+  - **Not BLAS:** `np.linalg.norm` is not used. In Codex's round-3 synthetic probe, Accelerate and OpenBLAS returned `1.0000000000000002` and `1.0` for the same residuals, which classify oppositely.
+  - **Not `math.hypot` either:** it is documented only to within one ulp.
   - **Mass error** is the absolute residual.
   - **`passed`** is the inclusive cutoffs applied to those two values.
-  - **The stored record uses the scorer's errors and flag.** The worker also compares the scorer's `passed` with the scenario's flag, which comes from `np.linalg.norm` and the module constants. A disagreement, possible only within an ulp of a cutoff, stops the run as a defect, never a silent choice (the August rule applies).
+  - **The stored record uses the scorer's errors and flag.** The worker also records the scenario's own flag (`np.linalg.norm` and the module constants) as `scenario_passed`.
+    - **In `release`,** a disagreement between the two flags, possible only within an ulp of a cutoff, stops the run as a defect before anything is written (the August rule applies).
+    - **In `reproduce`,** the disagreement is kept in the record and reported in the comparison, never aborted on, since reporting such differences is the diagnostic's job.
 
 ### Result file: `assets/echolocation_population_study.json` (schema 1)
 
@@ -105,7 +111,7 @@ No threshold, control, population or reported subset is chosen after seeing the 
   - `controls` and `acceptance`, copied from the manifest and checked equal to it on load;
   - `environment`, an allowlist of exactly `python`, `numpy`, `scipy`, `os` (`platform.system()`), `os_release` (`platform.release()`) and `machine` (`platform.machine()`), so there are no paths, hostnames or user names;
   - `cases`.
-- **Per case, in `case_index` order:** `case_id`, `case_index`, `stratum_index`, `range_r`, `mass`, `mean` (four floats: x, y, z, M), `position_error`, `mass_error` and `passed`. No other diagnostics (non-goal).
+- **Per case, in `case_index` order:** `case_id`, `case_index`, `stratum_index`, `range_r`, `mass`, `mean` (four floats: x, y, z, M), `position_error`, `mass_error`, `passed` (the study's scorer) and `scenario_passed` (the scenario's own flag). No other diagnostics (non-goal).
 - **Nothing derived.** No summary is stored. Every rate and interval is computed from `cases` when read.
 
 ### Analysis module: `src/clocks/_population_study.py` (new, private)
@@ -116,9 +122,10 @@ No threshold, control, population or reported subset is chosen after seeing the 
   - 384 cases with `case_index` 0–383 in order;
   - for each case, that `case_id`, `stratum_index`, `range_r` and `mass` equal the manifest's case exactly;
   - that `mean` holds four finite floats, with finite positive mass;
-  - **The errors.** It recomputes both errors from `mean` and the manifest's truth with the study's scorer (`math.hypot`, then the absolute mass residual), which gives the same bits on every platform. The stored `position_error` and `mass_error` must be finite, nonnegative and exactly equal to them; a float survives the JSON round trip exactly.
+  - **The errors.** It recomputes both errors from `mean` and the manifest's truth with the study's scorer (`_exact_norm`, then the absolute mass residual), which gives the same bits on every platform. The stored `position_error` and `mass_error` must be finite, nonnegative and exactly equal to them; a float survives the JSON round trip exactly.
   - **`passed`.** It must equal `recomputed_position_error <= 1.0 and recomputed_mass_error <= 0.04`, inclusive, from the manifest's thresholds. So the classification at either cutoff comes from one computation, never from a tolerance. Boundary fixtures pin this: an error exactly at each cutoff passes, and the next float above it (`math.nextafter`) fails.
   - **`generating_revision`** is exactly 40 lowercase hexadecimal characters.
+  - **`scenario_passed`** is a JSON boolean and, in a release file, equals `passed` in every case.
 
   Types are strict: JSON booleans for `passed`, integers for indices, and floats or integers for numbers, never strings. It raises `ValueError` naming the first problem.
 - **`run_case(...)`** (see the runner) returns the per-case record.
@@ -150,7 +157,7 @@ No threshold, control, population or reported subset is chosen after seeing the 
     - each case matches the manifest by `case_id` and `case_index`, with no duplicates, in `case_index` order;
     - each record passes the same per-case checks as the release loader.
   - **The comparison.** `compare_reproduction(reproduction, baseline)` returns, per case, the differences in `mean`, `position_error`, `mass_error` and `passed`; a script prints them.
-  - **On CI's Linux runner.** A reporting-only workflow, `population-reproduction.yml`, runs on `pull_request` when `assets/echolocation_population_study.json` changes (a `paths:` filter), with draft gating, a timeout and `continue-on-error`. Its steps:
+  - **On CI's Linux runner.** A reporting-only workflow, `population-reproduction.yml`, runs on `pull_request` with types `[opened, synchronize, reopened, ready_for_review]`, matching `replay-report.yml`, when `assets/echolocation_population_study.json` changes (a `paths:` filter). It has the same draft gating and concurrency key as the other workflows, a timeout, and `continue-on-error`. Its steps:
     1. Fetch the pull request's head with full history (`fetch-depth: 0`), and take the release commit as the head SHA.
     2. Extract the baseline with `git show <head>:assets/echolocation_population_study.json` to `$RUNNER_TEMP`, and read its `generating_revision`.
     3. Check out that generating revision exactly (not a merge checkout), and run `uv sync --locked`.
@@ -211,9 +218,12 @@ One fixed sentence, beside the range-study result, linking to `../reproduce/repr
   - the figure's plotted points and bars, read back from the artists;
   - the runner's preconditions, each refused before any worker starts:
     - `release`: a dirty tree, a wrong revision, an existing release file;
-    - `reproduce`: a release commit whose file does not load as a release, a baseline whose `generating_revision` is not an ancestor of the release commit, HEAD other than that revision, and an output inside `assets/` after resolution;
+    - `reproduce`: a release commit whose file does not load as a release, an unpublished release commit (on no remote-tracking branch), a baseline whose `generating_revision` is not an ancestor of the release commit, HEAD other than that revision, and an output inside `assets/` after resolution;
   - the no-replace publication for `freeze`, `release` and `reproduce`;
-  - the scorer at both cutoffs: exactly at each cutoff passes, `math.nextafter` above fails, and residuals whose `math.hypot` is exactly 1.0 pass;
+  - **The scorer at both cutoffs:**
+    - exactly at each cutoff passes, and `math.nextafter` above fails;
+    - fixed residual triples have pinned expected bits from `_exact_norm`, including one whose `np.linalg.norm` differs by an ulp across BLAS builds;
+    - CI runs these same fixtures on Linux, so both platforms are checked against identical expected values before the release;
   - `load_reproduction` and `compare_reproduction` on hand-made files, and the threshold-boundary fixtures for `passed`;
   - `run_case` on non-release truths.
 
