@@ -77,9 +77,9 @@ def test_score_classifies_inclusively_at_both_cutoffs():
 
 def test_score_uses_every_truth_coordinate_and_the_mass_sign():
     pos, mass, passed = score(
-        (0.5, -0.25, 3.0, 0.03125), (0.5, -1.0, 2.0), 0.0625, ACCEPTANCE
+        (1.0, -2.25, 3.0, 0.03125), (0.5, -1.25, 2.0), 0.0625, ACCEPTANCE
     )
-    assert pos == 1.25
+    assert pos == 1.5
     assert mass == 0.03125
     assert passed is False
 
@@ -96,10 +96,14 @@ _PINNED = [
     ((1.0, 2**-26, math.nextafter(2**-53, math.inf)), "0x1.0000000000000p+0"),
     ((0.6, 0.8, 0.0), "0x1.0000000000000p+0"),
     ((1.0, 2**-26, 2**-27), "0x1.0000000000001p+0"),
-    # Guards against using math.hypot or lower decimal precision.
+    # The 2**-30 case guards against math.hypot and reduced decimal precision.
     ((2**-30, 2**-56, 2**-83), "0x1.0000000000001p-30"),
-    # Guards against rounding up at lower decimal precisions the first case misses.
+    # The 2**-25 case guards against rounding up at reduced decimal precision.
     ((2**-25, 2**-51, 2**-78), "0x1.0000000000000p-25"),
+    # This round-up case catches math.hypot and decimal precisions 17–36 and 39.
+    ((1.0, 2**-26, float.fromhex("0x1.000000a273ea3p-53")), "0x1.0000000000001p+0"),
+    # This round-down case catches decimal precisions 37 and 38.
+    ((1.0, 2**-26, float.fromhex("0x1.fffffffff5d9cp-54")), "0x1.0000000000000p+0"),
 ]
 
 
@@ -131,27 +135,39 @@ def test_score_reads_its_cutoffs_from_acceptance():
         score((0, 0, 0, 0.0), ZERO, 0.0, exclusive)
 
 
-def test_score_ignores_the_callers_decimal_context():
+@pytest.mark.parametrize(
+    "preexisting_trap", [False, True], ids=["untrapped", "trapped"]
+)
+def test_score_ignores_the_callers_decimal_context(monkeypatch, preexisting_trap):
     args = ((1.0, 2**-26, 2**-27, 0.0), ZERO, 0.0, ACCEPTANCE)
-    clean = score(*args)
     hostile = decimal.Context(
         prec=5, rounding=decimal.ROUND_CEILING, traps=[decimal.FloatOperation]
     )
+    monkeypatch.setitem(
+        decimal.DefaultContext.traps, decimal.FloatOperation, preexisting_trap
+    )
+    monkeypatch.setitem(decimal.DefaultContext.flags, decimal.Rounded, True)
     saved_default = decimal.DefaultContext.copy()
-    saved_thread = decimal.getcontext().copy()
-    decimal.DefaultContext.prec = 5
-    decimal.DefaultContext.rounding = decimal.ROUND_CEILING
-    decimal.DefaultContext.traps[decimal.FloatOperation] = True
-    decimal.setcontext(hostile)
+    saved_thread = decimal.getcontext()
     try:
+        with decimal.localcontext():
+            clean = score(*args)
+        decimal.DefaultContext.prec = 5
+        decimal.DefaultContext.rounding = decimal.ROUND_CEILING
+        decimal.DefaultContext.traps[decimal.FloatOperation] = True
+        decimal.DefaultContext.clear_flags()
+        decimal.setcontext(hostile)
         flags_before = dict(decimal.getcontext().flags)
         result = score(*args)
         flags_after = dict(decimal.getcontext().flags)
     finally:
         decimal.DefaultContext.prec = saved_default.prec
         decimal.DefaultContext.rounding = saved_default.rounding
-        decimal.DefaultContext.traps[decimal.FloatOperation] = False
+        decimal.DefaultContext.traps = saved_default.traps
+        decimal.DefaultContext.flags = saved_default.flags
         decimal.setcontext(saved_thread)
+    assert decimal.DefaultContext.traps[decimal.FloatOperation] is preexisting_trap
+    assert decimal.DefaultContext.flags == saved_default.flags
     assert result == clean
     assert result[0].hex() == clean[0].hex()
     assert flags_before == flags_after

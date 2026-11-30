@@ -2730,9 +2730,13 @@ def test_population_alt_manifest_is_the_pages_fig_alt() -> None:
     assert REAL_ALT[POPULATION_HTML] == (entries[0],)
 
 
-@pytest.fixture(scope="module")
-def population_sentences() -> tuple[str, str]:
-    document = release_document(stratum_passes((64, 50, 40, 20, 10, 0)))
+@pytest.fixture(
+    scope="module",
+    params=[(64, 60, 40, 20, 5, 0), (64,) * 6],
+    ids=["mixed", "all-pass"],
+)
+def population_sentences(request: pytest.FixtureRequest) -> tuple[str, str]:
+    document = release_document(stratum_passes(request.param))
     study = load_population_study(encode(document), MANIFEST)
     return bands_sentence(study), overall_sentence(study)
 
