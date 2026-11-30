@@ -2565,7 +2565,8 @@ omits the stratified-bootstrap interval, and the report omits secondary
 metrics, Fisher diagnostics, and further figures. The runner has no
 checkpoint, resume, or figure-rendering subcommand. For each case, the
 result stores the posterior mean, the two errors, and the pass flags
-alongside the case identifiers and inputs. The files are
+alongside the case identifiers, band index, range, and mass. The manifest
+holds the truth position and seeds. The files are
 `assets/echolocation_population_{manifest,study}.json` in place of
 `docs/reliability/echolocation_population_v1_{manifest,results}.json`.
 The pass rule and both errors follow the preregistration. The position
@@ -2593,6 +2594,14 @@ OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREAD
 The full release took about 268 seconds with 5 workers. On the release
 machine, the six-case reproduction took about six seconds and matched the
 release bit for bit for the first case in each band."""
+
+POPULATION_PROVENANCE = """\
+The study file's `environment` field records the Python, NumPy, and SciPy
+versions, the operating system and its release, and the machine architecture.
+[Pull request #32](https://github.com/jbwhit/clocks/pull/32) records the BLAS
+backend, review gate, run, and release commit. The
+[November design](https://github.com/jbwhit/clocks/blob/main/docs/plans/2026-11-29-population-reliability-design.md)
+defines the study as run."""
 
 
 def _population_subsection(text: str) -> str:
@@ -2677,6 +2686,7 @@ def _population_prose_digits(subsection: str) -> list[str]:
             POPULATION_DEPARTURES,
             POPULATION_TIMING,
             POPULATION_REPRODUCTION,
+            POPULATION_PROVENANCE,
         ),
     )
     for cell in _CELL.findall(subsection):

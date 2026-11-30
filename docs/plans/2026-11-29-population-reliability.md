@@ -17,7 +17,7 @@
 
 **Tech Stack:** Python (uv), NumPy, SciPy (`scipy.stats.norm`), `decimal`, Matplotlib through `clocks._style`, Quarto 1.11.9, pytest.
 
-Status: revised after Codex xhigh plan review rounds 1–4 (NOT YET at ad72332, a6d15af, d9cb1ca and e42c5d2) and rounds 5–6 with Gemini (both NOT YET at 4b2858d and 84e6077, no Blocking or Critical); trail on pull request #32.
+Status: revised after Codex xhigh plan review rounds 1–4 (NOT YET at ad72332, a6d15af, d9cb1ca and e42c5d2) and rounds 5–6 with Gemini (both NOT YET at 4b2858d and 84e6077, no Blocking or Critical); trail on pull request #32. Approved by Codex and Gemini in round 7 at f2d2b01; the release gate passed at 6511d6e and the release was committed at 9c5ed0c (PR #32).
 
 **Spec:** `docs/plans/2026-11-29-population-reliability-design.md`, approved by Codex and Gemini at 89a7ff8. Its two round-8 Minors are folded in here:
 - the `assets/` exclusion compares filesystem identity (Task 4);

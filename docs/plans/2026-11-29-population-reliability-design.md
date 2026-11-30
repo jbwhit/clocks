@@ -1,6 +1,6 @@
 # Echolocation population reliability, in its simplest form (design)
 
-Status: revised after Codex xhigh spec review rounds 1–4 (NOT YET at 398481e, 4a187eb, 5841e4e and e5786fa) round 5 with Gemini (both NOT YET at 439094b; its ruling simplified reproduction, see "Reproduction"), round 6 (both NOT YET at 320d8a8, no Blocking or Critical), and round 7 (both NOT YET at 1133192, one shared Important). Trail on pull request #32. Track: the audit's P1 (`docs/audits/2026-11-17/README.md`, "Proportionality").
+Status: revised after Codex xhigh spec review rounds 1–4 (NOT YET at 398481e, 4a187eb, 5841e4e and e5786fa) round 5 with Gemini (both NOT YET at 439094b; its ruling simplified reproduction, see "Reproduction"), round 6 (both NOT YET at 320d8a8, no Blocking or Critical), and round 7 (both NOT YET at 1133192, one shared Important). Trail on pull request #32. Track: the audit's P1 (`docs/audits/2026-11-17/README.md`, "Proportionality"). Approved by Codex and Gemini at 89a7ff8; implemented in PR #32, where the release was run at the reviewed generating revision 6511d6e (both reviewers: SOUND ENOUGH TO RUN THE RELEASE).
 
 ## Intent
 

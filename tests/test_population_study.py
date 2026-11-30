@@ -96,6 +96,10 @@ _PINNED = [
     ((1.0, 2**-26, math.nextafter(2**-53, math.inf)), "0x1.0000000000000p+0"),
     ((0.6, 0.8, 0.0), "0x1.0000000000000p+0"),
     ((1.0, 2**-26, 2**-27), "0x1.0000000000001p+0"),
+    # Guards against using math.hypot or lower decimal precision.
+    ((2**-30, 2**-56, 2**-83), "0x1.0000000000001p-30"),
+    # Guards against rounding up at lower decimal precisions the first case misses.
+    ((2**-25, 2**-51, 2**-78), "0x1.0000000000000p-25"),
 ]
 
 
