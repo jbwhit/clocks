@@ -86,7 +86,13 @@ def test_the_path_parser_reads_only_the_pull_request_list() -> None:
 
 
 @pytest.mark.parametrize(
-    "path", ["assets/replays/**", "assets/echolocation_range_study.json"]
+    "path",
+    [
+        "assets/replays/**",
+        "assets/echolocation_range_study.json",
+        "assets/echolocation_population_manifest.json",
+        "assets/echolocation_population_study.json",
+    ],
 )
 def test_site_check_runs_when_the_figure_data_change(path: str) -> None:
     text = (ROOT / ".github/workflows/site-check.yml").read_text()

@@ -63,6 +63,7 @@ from _page_7_sentences import (
     unanimous_one,
     unanimous_two,
 )
+from _population_fixtures import MANIFEST, encode, release_document, stratum_passes
 
 import clocks.viz
 from clocks import (
@@ -79,6 +80,11 @@ from clocks._clip_parts import standard_deviations
 from clocks._clips import CLIP_HEIGHTS
 from clocks._demos import demo_2d
 from clocks._figures import trace_decimals
+from clocks._population_study import (
+    bands_sentence,
+    load_population_study,
+    overall_sentence,
+)
 from clocks._replay import Replay, load_replay
 
 _SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "check_site_figures.py"
@@ -97,6 +103,7 @@ BUILDER_NAMES = frozenset(
 SITE = REPO / "site"
 PLOT_PAGES = (
     "method/the-particle-filter.qmd",
+    "reproduce/reproducibility.qmd",
     "story/beyond-point-masses.qmd",
     "story/clocks-as-gravimeters.qmd",
     "story/gravitational-echolocation.qmd",
@@ -245,6 +252,7 @@ LIBRARY_DRAWING_MODULES: tuple[str, ...] = (
     "src/clocks/_demos/demo_density.py",
     "src/clocks/_echo_study.py",
     "src/clocks/_model_study.py",
+    "src/clocks/_population_study.py",
     "src/clocks/_clip_parts.py",
     "src/clocks/_clip_maps.py",
     "src/clocks/_clip_models.py",
@@ -496,7 +504,7 @@ PLOT_CELLS = [
 ]
 
 
-def test_plot_pages_are_exactly_the_known_nine() -> None:
+def test_plot_pages_are_exactly_the_known_ten() -> None:
     found = sorted(
         path.relative_to(SITE).as_posix()
         for path in SITE.rglob("*.qmd")
@@ -1130,8 +1138,8 @@ def test_the_manifest_lists_exactly_the_figure_pages() -> None:
     assert set(check_site_figures.EXPECTED_FIGURES) == {
         _manifest_page(page) for page in FIGURE_PAGES
     }
-    assert len(PLOT_PAGES) == 9
-    assert len(FIGURE_PAGES) == 10
+    assert len(PLOT_PAGES) == 10
+    assert len(FIGURE_PAGES) == 11
 
 
 _PAGE = "story/into-the-plane.qmd"
@@ -2511,3 +2519,255 @@ def test_verdict_patterns_refuse_a_malformed_verdict(
     index: int, malformed: str
 ) -> None:
     assert not REAL_PROSE[PAGE_7_HTML][index].fullmatch(malformed)
+
+
+# --- Reproducibility: the committed echolocation population study -----------
+
+POPULATION_PAGE = "reproduce/reproducibility.qmd"
+POPULATION_HTML = _manifest_page(POPULATION_PAGE)
+POPULATION_HEADING = "### Echolocation population study {#sec-population-study}"
+POPULATION_ASSIGNMENTS = {
+    "manifest": (
+        'load_manifest(Path("../../assets/echolocation_population_manifest.json"))'
+    ),
+    "study": (
+        "read_population_study("
+        'Path("../../assets/echolocation_population_study.json"), manifest)'
+    ),
+}
+POPULATION_EXPRESSIONS = ["bands_sentence(study)", "overall_sentence(study)"]
+POPULATION_PLOT_BODY = (
+    "for theme in THEMES:\n"
+    "    with style(theme) as colors:\n"
+    "        fig = population_study_figure(study, colors)\n"
+    "        show(fig)\n"
+)
+
+POPULATION_CONFIGURATION = """\
+The study used a 27-clock cubic head and a uniform inference prior over
+positions in the box $[-16, 16]^3$ and masses in $[0.005, 0.15]$,
+conditioned on weak-field validity. The committed manifest defines 384 cases
+in six equal-width log-range bands from 2 to 8 head circumradii, with 64
+cases per band. Within each band, log-range was uniform, directions were
+uniform on the sphere, and masses were log-uniform from 0.02 to 0.08.
+
+The study used the same filter controls and inclusive pass rule as the
+range study. The filter used 80 observations, noise standard deviation
+0.001, 6,000 particles, an ESS target of 0.9, one rejuvenation step, and
+proposal scale 1.5. A case passed when the position error was at most 1.0
+and the mass error was at most 0.04."""
+
+POPULATION_DEPARTURES = """\
+The implementation departs from the
+[August design](https://github.com/jbwhit/clocks/blob/main/docs/plans/2026-08-17-echolocation-population-reliability-design.md).
+One figure and computed prose replace the six-row table. The overall estimate
+omits the stratified-bootstrap interval, and the report omits secondary
+metrics, Fisher diagnostics, and further figures. The runner has no
+checkpoint, resume, or figure-rendering subcommand. For each case, the
+result stores the posterior mean, the two errors, and the pass flags
+alongside the case identifiers, band index, range, and mass. The manifest
+holds the truth position and seeds. The files are
+`assets/echolocation_population_{manifest,study}.json` in place of
+`docs/reliability/echolocation_population_v1_{manifest,results}.json`.
+The pass rule and both errors follow the preregistration. The position
+error uses floating-point subtraction for the residuals, then a fixed
+40-digit decimal calculation for the norm before conversion back to float.
+The explanation in the story is deferred to the story rewrite."""
+
+POPULATION_TIMING = """\
+Before the manifest was frozen or reviewed, a timing probe on macOS arm64
+ran `echolocation-population-v1-release-s00-c000` on 2026-11-29 and took
+3.5 seconds. Only the elapsed time and result type were printed. The
+posterior mean, errors, and pass flag were left uninspected."""
+
+POPULATION_REPRODUCTION = """\
+From a clean checkout with the committed manifest and release, run the
+command below. Replace `<path>` with a new output path in an existing
+directory outside `assets/`. The four variables are set to 1 for one
+BLAS/OpenMP thread per worker, as in the release run.
+
+```sh
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 \\
+  uv run --locked scripts/run_echolocation_population.py reproduce --output "<path>"
+```
+
+The full release took about 268 seconds with 5 workers. On the release
+machine, the six-case reproduction took about six seconds and matched the
+release bit for bit for the first case in each band."""
+
+POPULATION_PROVENANCE = """\
+The study file's `environment` field records the Python, NumPy, and SciPy
+versions, the operating system and its release, and the machine architecture.
+[Pull request #32](https://github.com/jbwhit/clocks/pull/32) records the BLAS
+backend, review gate, run, and release commit. The
+[November design](https://github.com/jbwhit/clocks/blob/main/docs/plans/2026-11-29-population-reliability-design.md)
+defines the study as run."""
+
+
+def _population_subsection(text: str) -> str:
+    assert text.splitlines().count(POPULATION_HEADING) == 1
+    before, after = text.split(POPULATION_HEADING, 1)
+    assert before.rstrip().endswith(
+        "consistent Monte Carlo estimator with finite-particle sampling error, not a\n"
+        "deterministic exact integral."
+    )
+    return after.split("\n## Locked Python dependencies", 1)[0]
+
+
+def test_population_imports_bind_each_name_to_itself() -> None:
+    cells = _python_cells(SITE / POPULATION_PAGE)
+    assert any("clocks._population_study" in cell for cell in cells)
+    assert [name for cell in cells for name in _aliased_imports(cell)] == []
+
+
+def test_population_loads_the_study_before_using_it() -> None:
+    text = (SITE / POPULATION_PAGE).read_text(encoding="utf-8")
+    cells = [(match.start(), match.group(1)) for match in _CELL.finditer(text)]
+    inline = [
+        (match.start(), match.group(1))
+        for match in _INLINE.finditer(_masked_cells(text))
+    ]
+    assert [expression for _, expression in inline] == POPULATION_EXPRESSIONS
+    for expression in POPULATION_EXPRESSIONS:
+        assert text.count(f"`{{python}} {expression}`") == 1
+
+    homes: dict[str, list[int]] = {name: [] for name in POPULATION_ASSIGNMENTS}
+    for index, (_, cell) in enumerate(cells):
+        for name in _bound_names(ast.parse(cell)):
+            if name in homes:
+                homes[name].append(index)
+    assert len(homes["manifest"]) == 1 and homes["study"] == homes["manifest"], homes
+    setup_at, setup = cells[homes["manifest"][0]]
+    assert not _is_plot_cell(setup)
+    assert setup.startswith("#| code-fold: true\n")
+    for name, expression in POPULATION_ASSIGNMENTS.items():
+        assignment = _top_level_assignment(setup, name)
+        assert assignment is not None, name
+        assert ast.dump(assignment.value) == ast.dump(
+            ast.parse(expression, mode="eval").body
+        ), name
+    assert setup.index("manifest =") < setup.index("study =")
+
+    plots = [(start, cell) for start, cell in cells if _is_plot_cell(cell)]
+    assert len(plots) == 1
+    (plot_at, _) = plots[0]
+    start = text.index(POPULATION_HEADING)
+    end = text.index("\n## Locked Python dependencies", start)
+    assert start < setup_at < plot_at < inline[0][0] < inline[1][0] < end
+
+
+def test_population_plot_cell_has_the_pinned_options_and_body() -> None:
+    cells = _plot_cells(SITE / POPULATION_PAGE)
+    assert len(cells) == 1
+    (cell,) = cells
+    captions = _option_entries(cell, "fig-cap")
+    alts = _option_entries(cell, "fig-alt")
+    for entries in (captions, alts):
+        assert len(entries) == 2 and entries[0] and entries[0] == entries[1]
+    options = [
+        "#| code-fold: true",
+        "#| renderings: [light, dark]",
+        "#| fig-cap:",
+        f'#|   - "{captions[0]}"',
+        f'#|   - "{captions[1]}"',
+        "#| fig-alt:",
+        f'#|   - "{alts[0]}"',
+        f'#|   - "{alts[1]}"',
+    ]
+    assert cell == "\n".join(options) + "\n" + POPULATION_PLOT_BODY
+
+
+def _population_prose_digits(subsection: str) -> list[str]:
+    prose = _INLINE.sub("", _masked_cells(subsection))
+    remainder = _without(
+        prose,
+        (
+            POPULATION_CONFIGURATION,
+            POPULATION_DEPARTURES,
+            POPULATION_TIMING,
+            POPULATION_REPRODUCTION,
+            POPULATION_PROVENANCE,
+        ),
+    )
+    for cell in _CELL.findall(subsection):
+        if _is_plot_cell(cell):
+            remainder += " ".join(
+                _option_entries(cell, "fig-cap") + _option_entries(cell, "fig-alt")
+            )
+    return [character for character in remainder if character.isdigit()]
+
+
+def test_population_fixed_prose_keeps_numbers_in_the_pinned_passages() -> None:
+    text = (SITE / POPULATION_PAGE).read_text(encoding="utf-8")
+    subsection = _population_subsection(text)
+    assert _population_prose_digits(subsection) == []
+    assert "head circumradii" in subsection
+    assert "head radii" not in subsection.casefold()
+    assert "It does not estimate population reliability" in text
+
+
+@pytest.mark.parametrize(
+    ("prose", "digits"),
+    [
+        ("It recovered 42 cases.", ["4", "2"]),
+        ("0.64", ["0", "6", "4"]),
+        ("The dots show the rates in each band.", []),
+    ],
+)
+def test_population_prose_digit_guard(prose: str, digits: list[str]) -> None:
+    text = (SITE / POPULATION_PAGE).read_text(encoding="utf-8")
+    end = text.index("\n## Locked Python dependencies")
+    text = text[:end] + prose + "\n\n" + text[end:]
+    assert _population_prose_digits(_population_subsection(text)) == digits
+
+
+def test_population_alt_manifest_is_the_pages_fig_alt() -> None:
+    assert POPULATION_HTML in REAL_ALT
+    cells = _plot_cells(SITE / POPULATION_PAGE)
+    assert len(cells) == 1
+    entries = _option_entries(cells[0], "fig-alt")
+    assert len(entries) == 2 and entries[0] and entries[0] == entries[1]
+    assert REAL_ALT[POPULATION_HTML] == (entries[0],)
+
+
+@pytest.fixture(
+    scope="module",
+    params=[(64, 60, 40, 20, 5, 0), (64,) * 6],
+    ids=["mixed", "all-pass"],
+)
+def population_sentences(request: pytest.FixtureRequest) -> tuple[str, str]:
+    document = release_document(stratum_passes(request.param))
+    study = load_population_study(encode(document), MANIFEST)
+    return bands_sentence(study), overall_sentence(study)
+
+
+def test_population_prose_manifest_matches_the_sentences(
+    population_sentences: tuple[str, str],
+) -> None:
+    assert POPULATION_HTML in REAL_PROSE
+    patterns = REAL_PROSE[POPULATION_HTML]
+    assert len(patterns) == 2
+    for pattern, sentence in zip(patterns, population_sentences, strict=True):
+        assert pattern.fullmatch(sentence), sentence
+
+
+@pytest.mark.parametrize("value", ["1.87", "0.5", "0.123"])
+@pytest.mark.parametrize("index", [0, 1], ids=["bands", "overall"])
+def test_population_prose_patterns_refuse_a_malformed_probability(
+    population_sentences: tuple[str, str], index: int, value: str
+) -> None:
+    sentence = population_sentences[index]
+    malformed = _A_PROBABILITY.sub(value, sentence, count=1)
+    assert malformed != sentence
+    assert not REAL_PROSE[POPULATION_HTML][index].fullmatch(malformed)
+
+
+def test_population_bands_pattern_requires_exactly_six_bands(
+    population_sentences: tuple[str, str],
+) -> None:
+    bands = population_sentences[0]
+    first_five, _, last = bands.rpartition("; ")
+    last_band, _, ending = last.partition(", ")
+    pattern = REAL_PROSE[POPULATION_HTML][0]
+    assert not pattern.fullmatch(f"{first_five}, {ending}")
+    assert not pattern.fullmatch(f"{first_five}; {last_band}; {last}")

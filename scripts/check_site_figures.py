@@ -155,6 +155,7 @@ EXPECTED_FIGURES: dict[str, tuple[Fig, ...]] = {
         Fig("plot", 540),
     ),
     "method/the-particle-filter.html": (Fig("plot", 540),),
+    "reproduce/reproducibility.html": (Fig("plot", 420),),
 }
 
 # Page -> the alt text of each of its plots, in plot order; clips are skipped.
@@ -172,6 +173,12 @@ EXPECTED_ALT: dict[str, tuple[str, ...]] = {
         "particles, ranked by value within each count, so that runs with equal "
         "values form a strip, with a line at their median. Diamonds are the "
         "four runs at ten times the particles. The true count is two.",
+    ),
+    "reproduce/reproducibility.html": (
+        "Dot plot of success rate across six bands on a logarithmic range axis in "
+        "head circumradii. Each band has a dot for the success rate, a vertical "
+        "line for its Wilson interval, and a label above it giving the number of "
+        "passes out of all cases in the band.",
     ),
 }
 
@@ -201,6 +208,18 @@ _CLIP = re.compile(
     rf"{_P} to {_P} for two masses\."
 )
 
+# The population study's band counts and nominal intervals, then its overall rate.
+_BAND = rf"\d+\.\d{{2}} to \d+\.\d{{2}}: \d+/\d+ \({_P} to {_P}\)"
+_BANDS = re.compile(
+    rf"By range band, in head circumradii, the runs that passed were {_BAND}"
+    rf"(?:; {_BAND}){{5}}, each with a nominal 95% pointwise Wilson interval\."
+)
+_OVERALL_RATE = re.compile(
+    rf"Weighting the six bands equally, the stratified estimate of the success "
+    rf"rate over the whole declared population is {_P}; the preregistered "
+    rf"stratified-bootstrap interval for it is not computed\."
+)
+
 # Page -> patterns for its computed sentences, in rendered order.
 EXPECTED_PROSE: dict[str, tuple[re.Pattern[str], ...]] = {
     "story/how-many-masses.html": (
@@ -212,6 +231,7 @@ EXPECTED_PROSE: dict[str, tuple[re.Pattern[str], ...]] = {
         _RANKING,
         _VERDICT,
     ),
+    "reproduce/reproducibility.html": (_BANDS, _OVERALL_RATE),
 }
 
 

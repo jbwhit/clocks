@@ -10,9 +10,11 @@ on:
     paths:
       - "site/**"
       - "src/clocks/**"
-      # The site draws its density and range-study figures from these files.
+      # The site draws figures and animations from these files.
       - "assets/replays/**"
       - "assets/echolocation_range_study.json"
+      - "assets/echolocation_population_manifest.json"
+      - "assets/echolocation_population_study.json"
       - "scripts/check_site_*.py"
       - "pyproject.toml"
       - "uv.lock"

@@ -1,0 +1,6559 @@
+{
+  "schema_version": 1,
+  "study": "echolocation_population",
+  "study_version": 1,
+  "status": "release",
+  "manifest_semantic_sha256": "ecce2eaa81668317ff29cd0e24743f09510ca469290ebd5682b3ceabdcb04c68",
+  "generating_revision": "6511d6e666f688082898c0324e2ec3e8c5005228",
+  "controls": {
+    "ess_target": 0.9,
+    "n_observations": 80,
+    "n_particles": 6000,
+    "noise_std": 0.001,
+    "proposal_scale": 1.5,
+    "rejuvenation_steps": 1
+  },
+  "acceptance": {
+    "mass_error_max": 0.04,
+    "position_error_max": 1.0,
+    "threshold_policy": "inclusive"
+  },
+  "environment": {
+    "python": "3.14.0",
+    "numpy": "2.4.2",
+    "scipy": "1.17.1",
+    "os": "Darwin",
+    "os_release": "27.2.0",
+    "machine": "arm64"
+  },
+  "cases": [
+    {
+      "case_id": "echolocation-population-v1-release-s00-c000",
+      "case_index": 0,
+      "stratum_index": 0,
+      "range_r": 2.3152733832078027,
+      "mass": 0.07068969161597953,
+      "mean": [
+        -1.185751559194068,
+        2.3293398394311895,
+        -2.943053343860165,
+        0.0680445072299651
+      ],
+      "position_error": 0.07735601054978257,
+      "mass_error": 0.0026451843860144236,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c001",
+      "case_index": 1,
+      "stratum_index": 0,
+      "range_r": 2.013720167545705,
+      "mass": 0.0627717892999696,
+      "mean": [
+        0.8123038634230138,
+        1.6920284580957476,
+        -3.005429233533772,
+        0.06514813664779077
+      ],
+      "position_error": 0.05577042595355986,
+      "mass_error": 0.0023763473478211755,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c002",
+      "case_index": 2,
+      "stratum_index": 0,
+      "range_r": 2.1528752780798124,
+      "mass": 0.02224023913037432,
+      "mean": [
+        3.287397455579345,
+        0.3182607815023973,
+        -1.6650747873108824,
+        0.021621044748235153
+      ],
+      "position_error": 0.07292756850990739,
+      "mass_error": 0.0006191943821391675,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c003",
+      "case_index": 3,
+      "stratum_index": 0,
+      "range_r": 2.02872642758521,
+      "mass": 0.04094337349421979,
+      "mean": [
+        2.5028343296891067,
+        2.3765666604518807,
+        -0.9300914983299599,
+        0.04267170002735216
+      ],
+      "position_error": 0.07351464899827038,
+      "mass_error": 0.0017283265331323738,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c004",
+      "case_index": 4,
+      "stratum_index": 0,
+      "range_r": 2.0494701553140646,
+      "mass": 0.03650275798051875,
+      "mean": [
+        -1.9522881546033728,
+        -0.38438403136268234,
+        -2.7262147966984136,
+        0.03301215205256039
+      ],
+      "position_error": 0.17889289700292238,
+      "mass_error": 0.0034906059279583637,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c005",
+      "case_index": 5,
+      "stratum_index": 0,
+      "range_r": 2.4665550116154327,
+      "mass": 0.02279277249170849,
+      "mean": [
+        0.36489688578470764,
+        1.8459218785775338,
+        4.193227520710976,
+        0.025071703350331515
+      ],
+      "position_error": 0.3257966815419627,
+      "mass_error": 0.0022789308586230253,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c006",
+      "case_index": 6,
+      "stratum_index": 0,
+      "range_r": 2.1348540756723913,
+      "mass": 0.026715832609399415,
+      "mean": [
+        1.21305905268587,
+        0.2782164806416059,
+        -3.3479824252413346,
+        0.024119056589072565
+      ],
+      "position_error": 0.14428823356264914,
+      "mass_error": 0.00259677602032685,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c007",
+      "case_index": 7,
+      "stratum_index": 0,
+      "range_r": 2.040679892716446,
+      "mass": 0.027857410247986044,
+      "mean": [
+        -2.2975125333035393,
+        2.2673375797475117,
+        1.4467586230179295,
+        0.027299147470213867
+      ],
+      "position_error": 0.034335686390587906,
+      "mass_error": 0.0005582627777721769,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c008",
+      "case_index": 8,
+      "stratum_index": 0,
+      "range_r": 2.2834647348456247,
+      "mass": 0.06990144531327601,
+      "mean": [
+        -2.783638520556887,
+        -1.131737305092483,
+        -2.5549507669771327,
+        0.06947103854831099
+      ],
+      "position_error": 0.029392327405305313,
+      "mass_error": 0.0004304067649650162,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c009",
+      "case_index": 9,
+      "stratum_index": 0,
+      "range_r": 2.196612278868023,
+      "mass": 0.021074839690985205,
+      "mean": [
+        -1.0891708680811178,
+        2.5594061207819245,
+        2.882830457304544,
+        0.02339745135772909
+      ],
+      "position_error": 0.20960531212913247,
+      "mass_error": 0.0023226116667438845,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c010",
+      "case_index": 10,
+      "stratum_index": 0,
+      "range_r": 2.3836765834880964,
+      "mass": 0.0573349787894766,
+      "mean": [
+        -3.0408647982865364,
+        1.1398138339609796,
+        2.518330317556046,
+        0.056117175901175355
+      ],
+      "position_error": 0.027652631438090526,
+      "mass_error": 0.001217802888301242,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c011",
+      "case_index": 11,
+      "stratum_index": 0,
+      "range_r": 2.2718946444441945,
+      "mass": 0.04838899252694516,
+      "mean": [
+        -1.8621828418863664,
+        -3.22245740138713,
+        -0.900214025919681,
+        0.04597735432339534
+      ],
+      "position_error": 0.11029449535477874,
+      "mass_error": 0.0024116382035498166,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c012",
+      "case_index": 12,
+      "stratum_index": 0,
+      "range_r": 2.0871516405016717,
+      "mass": 0.06417151287740483,
+      "mean": [
+        1.3575894847973957,
+        3.288884477951827,
+        0.9570629512391585,
+        0.06704632343582011
+      ],
+      "position_error": 0.07758797676954196,
+      "mass_error": 0.0028748105584152778,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c013",
+      "case_index": 13,
+      "stratum_index": 0,
+      "range_r": 2.3257360884608547,
+      "mass": 0.02750897725480839,
+      "mean": [
+        1.2582262938633084,
+        3.4319434454319064,
+        1.8097061381594353,
+        0.028469787155130988
+      ],
+      "position_error": 0.07365227247784466,
+      "mass_error": 0.0009608099003225977,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c014",
+      "case_index": 14,
+      "stratum_index": 0,
+      "range_r": 2.2361664700887194,
+      "mass": 0.02178035520716371,
+      "mean": [
+        -1.560234926090669,
+        -2.825422191056574,
+        -1.829534539063431,
+        0.019859881646250323
+      ],
+      "position_error": 0.1894519985642601,
+      "mass_error": 0.0019204735609133876,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c015",
+      "case_index": 15,
+      "stratum_index": 0,
+      "range_r": 2.147930043054472,
+      "mass": 0.07156109425963268,
+      "mean": [
+        -2.861084447413808,
+        -2.490981501286927,
+        0.3942815003262927,
+        0.0749992471055375
+      ],
+      "position_error": 0.09635598926896038,
+      "mass_error": 0.0034381528459048183,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c016",
+      "case_index": 16,
+      "stratum_index": 0,
+      "range_r": 2.414633006951599,
+      "mass": 0.03717601688566489,
+      "mean": [
+        0.11231479167936113,
+        -1.8845413006474574,
+        3.8996582890374585,
+        0.04041468558125616
+      ],
+      "position_error": 0.15626529681779683,
+      "mass_error": 0.003238668695591272,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c017",
+      "case_index": 17,
+      "stratum_index": 0,
+      "range_r": 2.191349865009044,
+      "mass": 0.023655411411465883,
+      "mean": [
+        3.3110872844936763,
+        -1.6684363884248665,
+        -1.1676870178959025,
+        0.024853246472992
+      ],
+      "position_error": 0.11132473218623691,
+      "mass_error": 0.0011978350615261153,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c018",
+      "case_index": 18,
+      "stratum_index": 0,
+      "range_r": 2.1114279171352908,
+      "mass": 0.02770214719229087,
+      "mean": [
+        -2.4116611484066546,
+        -2.1610535249334584,
+        -1.6479255776315083,
+        0.02731644581099317
+      ],
+      "position_error": 0.027514205893989747,
+      "mass_error": 0.00038570138129770046,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c019",
+      "case_index": 19,
+      "stratum_index": 0,
+      "range_r": 2.3588988242046254,
+      "mass": 0.047115782555675625,
+      "mean": [
+        1.7450083553052684,
+        0.15163201266599244,
+        -3.736229570147187,
+        0.0481420556777239
+      ],
+      "position_error": 0.06478895624305979,
+      "mass_error": 0.0010262731220482754,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c020",
+      "case_index": 20,
+      "stratum_index": 0,
+      "range_r": 2.0898040752560516,
+      "mass": 0.02214334589397097,
+      "mean": [
+        1.1191493513817157,
+        -2.3593560904669784,
+        2.5357598587435053,
+        0.022732409753601034
+      ],
+      "position_error": 0.07033427285975903,
+      "mass_error": 0.0005890638596300658,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c021",
+      "case_index": 21,
+      "stratum_index": 0,
+      "range_r": 2.082886297562271,
+      "mass": 0.048372883332002514,
+      "mean": [
+        3.160981162034146,
+        -1.2372606299122118,
+        -1.1854212824040493,
+        0.048288846794107415
+      ],
+      "position_error": 0.02441916727122098,
+      "mass_error": 8.403653789509913e-05,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c022",
+      "case_index": 22,
+      "stratum_index": 0,
+      "range_r": 2.4417534331879818,
+      "mass": 0.02012416285016271,
+      "mean": [
+        2.7159061270535405,
+        1.0275219478243396,
+        -3.6110149661135047,
+        0.02393705168209312
+      ],
+      "position_error": 0.42874766845232853,
+      "mass_error": 0.0038128888319304104,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c023",
+      "case_index": 23,
+      "stratum_index": 0,
+      "range_r": 2.5149072499814067,
+      "mass": 0.05607429868581338,
+      "mean": [
+        -3.7349865798572277,
+        -0.021434678317869302,
+        2.1369684462611844,
+        0.05461135003788319
+      ],
+      "position_error": 0.062104012014141445,
+      "mass_error": 0.0014629486479301873,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c024",
+      "case_index": 24,
+      "stratum_index": 0,
+      "range_r": 2.1995534307341864,
+      "mass": 0.06834323589012077,
+      "mean": [
+        -3.838003414796828,
+        -0.9295105406339508,
+        0.2127063051963382,
+        0.07297828024559201
+      ],
+      "position_error": 0.1473589334909808,
+      "mass_error": 0.004635044355471241,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c025",
+      "case_index": 25,
+      "stratum_index": 0,
+      "range_r": 2.4994009326995554,
+      "mass": 0.07742228032638429,
+      "mean": [
+        0.9535474839927821,
+        3.553463857256236,
+        -2.2367168259854995,
+        0.07589513871266439
+      ],
+      "position_error": 0.04710458064096316,
+      "mass_error": 0.001527141613719904,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c026",
+      "case_index": 26,
+      "stratum_index": 0,
+      "range_r": 2.4233802682604266,
+      "mass": 0.029817568232264963,
+      "mean": [
+        1.1458793468272568,
+        2.523407258771831,
+        3.2177220701921425,
+        0.030035561349077124
+      ],
+      "position_error": 0.07633877056986044,
+      "mass_error": 0.0002179931168121603,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c027",
+      "case_index": 27,
+      "stratum_index": 0,
+      "range_r": 2.162549664728955,
+      "mass": 0.06529759512503426,
+      "mean": [
+        -2.2341080268261733,
+        -1.2120020519293182,
+        -2.538146980520735,
+        0.059584527727812975
+      ],
+      "position_error": 0.15838448480526496,
+      "mass_error": 0.005713067397221286,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c028",
+      "case_index": 28,
+      "stratum_index": 0,
+      "range_r": 2.2510031140106075,
+      "mass": 0.027762248309856692,
+      "mean": [
+        -1.031794299627946,
+        3.746879322286787,
+        1.9156538052900005,
+        0.03455932338315869
+      ],
+      "position_error": 0.44600575256150937,
+      "mass_error": 0.006797075073301996,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c029",
+      "case_index": 29,
+      "stratum_index": 0,
+      "range_r": 2.089385906083979,
+      "mass": 0.022377737243468757,
+      "mean": [
+        3.0063684913383013,
+        -1.1938265717879704,
+        -1.3285511793056688,
+        0.021122134576470487
+      ],
+      "position_error": 0.15368878104702646,
+      "mass_error": 0.0012556026669982706,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c030",
+      "case_index": 30,
+      "stratum_index": 0,
+      "range_r": 2.383803867166752,
+      "mass": 0.0756839490330995,
+      "mean": [
+        -1.0339633127759402,
+        -3.147387399290849,
+        2.6655554939901824,
+        0.07984552380082197
+      ],
+      "position_error": 0.12583980626035562,
+      "mass_error": 0.00416157476772247,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c031",
+      "case_index": 31,
+      "stratum_index": 0,
+      "range_r": 2.1020544150418328,
+      "mass": 0.029765376256015365,
+      "mean": [
+        0.7436867815981958,
+        1.6637069520478562,
+        3.128071857527445,
+        0.029319765701093136
+      ],
+      "position_error": 0.03508000954197284,
+      "mass_error": 0.00044561055492222876,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c032",
+      "case_index": 32,
+      "stratum_index": 0,
+      "range_r": 2.1587460204199465,
+      "mass": 0.02866690353336486,
+      "mean": [
+        1.8271894446878798,
+        2.1366285103034297,
+        -2.512427936491599,
+        0.029143189307237256
+      ],
+      "position_error": 0.04236934641156333,
+      "mass_error": 0.0004762857738723966,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c033",
+      "case_index": 33,
+      "stratum_index": 0,
+      "range_r": 2.0071086620143332,
+      "mass": 0.020183153944097417,
+      "mean": [
+        -0.07922430854383464,
+        1.4732815252744855,
+        -3.4142897525110194,
+        0.02352649463847518
+      ],
+      "position_error": 0.26316774345287763,
+      "mass_error": 0.003343340694377764,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c034",
+      "case_index": 34,
+      "stratum_index": 0,
+      "range_r": 2.2928860497449532,
+      "mass": 0.02718557320381481,
+      "mean": [
+        -1.9889789020151916,
+        -0.6717746825130023,
+        -3.3700095393444216,
+        0.026874172817109764
+      ],
+      "position_error": 0.03349782154621158,
+      "mass_error": 0.00031140038670504633,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c035",
+      "case_index": 35,
+      "stratum_index": 0,
+      "range_r": 2.0619236876069116,
+      "mass": 0.021831601393143867,
+      "mean": [
+        -1.5809436466499387,
+        0.8072164487406097,
+        2.99626278296918,
+        0.02035736886271329
+      ],
+      "position_error": 0.09208264478980491,
+      "mass_error": 0.0014742325304305769,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c036",
+      "case_index": 36,
+      "stratum_index": 0,
+      "range_r": 2.0979882548468423,
+      "mass": 0.047579420381995426,
+      "mean": [
+        1.4687061986564052,
+        0.26843377326859064,
+        -3.138170870458559,
+        0.0436111534203848
+      ],
+      "position_error": 0.16486010955062455,
+      "mass_error": 0.0039682669616106225,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c037",
+      "case_index": 37,
+      "stratum_index": 0,
+      "range_r": 2.4123180301795024,
+      "mass": 0.051794351819101074,
+      "mean": [
+        2.7624663333917616,
+        3.079112430671484,
+        1.158085419843078,
+        0.054940561750983996
+      ],
+      "position_error": 0.12245528194648288,
+      "mass_error": 0.003146209931882922,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c038",
+      "case_index": 38,
+      "stratum_index": 0,
+      "range_r": 2.3062369864704557,
+      "mass": 0.042254405091251716,
+      "mean": [
+        3.709311383502005,
+        1.5886158009779994,
+        -0.5047570203669371,
+        0.04404769723563427
+      ],
+      "position_error": 0.08091076981751379,
+      "mass_error": 0.0017932921443825564,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c039",
+      "case_index": 39,
+      "stratum_index": 0,
+      "range_r": 2.198175279994556,
+      "mass": 0.022623297809902146,
+      "mean": [
+        -0.5942776145767196,
+        3.637810731013561,
+        0.5508386922821995,
+        0.021883611910069743
+      ],
+      "position_error": 0.09870030523102179,
+      "mass_error": 0.0007396858998324034,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c040",
+      "case_index": 40,
+      "stratum_index": 0,
+      "range_r": 2.1327235589246154,
+      "mass": 0.02258382989222015,
+      "mean": [
+        -0.5364273762738243,
+        2.822226206998281,
+        2.2497356054009763,
+        0.021794079331669835
+      ],
+      "position_error": 0.06949521096536829,
+      "mass_error": 0.0007897505605503168,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c041",
+      "case_index": 41,
+      "stratum_index": 0,
+      "range_r": 2.0489650182943304,
+      "mass": 0.029858073164133473,
+      "mean": [
+        -3.0382772388548793,
+        0.8592160887964833,
+        1.5542259533950122,
+        0.030040271195738308
+      ],
+      "position_error": 0.034737592617858054,
+      "mass_error": 0.0001821980316048348,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c042",
+      "case_index": 42,
+      "stratum_index": 0,
+      "range_r": 2.3960895703639284,
+      "mass": 0.06356146582115842,
+      "mean": [
+        -3.6237171597419433,
+        1.360834336769941,
+        -1.6753755792239309,
+        0.06604324419752
+      ],
+      "position_error": 0.07276961297082292,
+      "mass_error": 0.0024817783763615847,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c043",
+      "case_index": 43,
+      "stratum_index": 0,
+      "range_r": 2.1440371636478877,
+      "mass": 0.04721599675772037,
+      "mean": [
+        3.7319849236439055,
+        0.8665844532815555,
+        -0.15321929769260173,
+        0.05082738626592468
+      ],
+      "position_error": 0.1251034008454049,
+      "mass_error": 0.0036113895082043115,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c044",
+      "case_index": 44,
+      "stratum_index": 0,
+      "range_r": 2.224053148764155,
+      "mass": 0.043200421862312294,
+      "mean": [
+        0.8701818136302344,
+        1.4000732007059942,
+        3.3898016612050945,
+        0.04125722234144041
+      ],
+      "position_error": 0.08514550270944708,
+      "mass_error": 0.001943199520871887,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c045",
+      "case_index": 45,
+      "stratum_index": 0,
+      "range_r": 2.2274069435956387,
+      "mass": 0.042679064980547216,
+      "mean": [
+        -1.6202470241828966,
+        -0.6840770637919233,
+        3.497342707487672,
+        0.04369120840524787
+      ],
+      "position_error": 0.07356973384379582,
+      "mass_error": 0.0010121434247006567,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c046",
+      "case_index": 46,
+      "stratum_index": 0,
+      "range_r": 2.433358818836937,
+      "mass": 0.039359322965209505,
+      "mean": [
+        0.7325424503480801,
+        -0.009519560909912272,
+        -4.258564650204684,
+        0.04109660942726711
+      ],
+      "position_error": 0.11281445017576117,
+      "mass_error": 0.001737286462057605,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c047",
+      "case_index": 47,
+      "stratum_index": 0,
+      "range_r": 2.366873110592256,
+      "mass": 0.02817381784321088,
+      "mean": [
+        2.034469133320774,
+        1.917058701184964,
+        3.303153645313195,
+        0.031700066520379766
+      ],
+      "position_error": 0.2513241954973309,
+      "mass_error": 0.003526248677168886,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c048",
+      "case_index": 48,
+      "stratum_index": 0,
+      "range_r": 2.22914714662529,
+      "mass": 0.07341725962449114,
+      "mean": [
+        2.783367426953391,
+        -1.3570576489332575,
+        2.2720897647197744,
+        0.07315804769225122
+      ],
+      "position_error": 0.026119749653994398,
+      "mass_error": 0.00025921193223991945,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c049",
+      "case_index": 49,
+      "stratum_index": 0,
+      "range_r": 2.1480387732628308,
+      "mass": 0.03749009491196755,
+      "mean": [
+        1.4345114754991204,
+        -1.1438362947860006,
+        -3.1570782696149484,
+        0.0357860395725878
+      ],
+      "position_error": 0.07467963472156282,
+      "mass_error": 0.0017040553393797495,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c050",
+      "case_index": 50,
+      "stratum_index": 0,
+      "range_r": 2.105828113812269,
+      "mass": 0.021760143064874973,
+      "mean": [
+        -1.1659827304997685,
+        3.31515542963379,
+        -0.9219545256520045,
+        0.022048514234783132
+      ],
+      "position_error": 0.045712875540568416,
+      "mass_error": 0.00028837116990815953,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c051",
+      "case_index": 51,
+      "stratum_index": 0,
+      "range_r": 2.392156843581348,
+      "mass": 0.032116738127013995,
+      "mean": [
+        -1.8670804941033987,
+        3.7700962529464754,
+        1.4233727077259313,
+        0.037022790876612456
+      ],
+      "position_error": 0.3037727874702265,
+      "mass_error": 0.004906052749598461,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c052",
+      "case_index": 52,
+      "stratum_index": 0,
+      "range_r": 2.110716236378743,
+      "mass": 0.0402969043201865,
+      "mean": [
+        -2.740700976533119,
+        -2.1445869093925243,
+        0.6092138110002464,
+        0.03739677667098728
+      ],
+      "position_error": 0.12405829950554353,
+      "mass_error": 0.0029001276491992176,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c053",
+      "case_index": 53,
+      "stratum_index": 0,
+      "range_r": 2.396496547887561,
+      "mass": 0.03455217974500649,
+      "mean": [
+        0.2640489233871561,
+        3.6855315073795816,
+        -0.9873769314738932,
+        0.028754483545809565
+      ],
+      "position_error": 0.33435598725177434,
+      "mass_error": 0.005797696199196924,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c054",
+      "case_index": 54,
+      "stratum_index": 0,
+      "range_r": 2.168037016762185,
+      "mass": 0.0348855136503209,
+      "mean": [
+        -2.748367326747098,
+        -0.14391410899160315,
+        -2.532189489928576,
+        0.03494432882024536
+      ],
+      "position_error": 0.07328594466497952,
+      "mass_error": 5.8815169924460176e-05,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c055",
+      "case_index": 55,
+      "stratum_index": 0,
+      "range_r": 2.277746352071683,
+      "mass": 0.04363678738728903,
+      "mean": [
+        -1.8044620853429278,
+        3.504673425019847,
+        0.6413529706580929,
+        0.0450325390599077
+      ],
+      "position_error": 0.07895523112131872,
+      "mass_error": 0.0013957516726186697,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c056",
+      "case_index": 56,
+      "stratum_index": 0,
+      "range_r": 2.4588913722881713,
+      "mass": 0.03874222415268374,
+      "mean": [
+        2.444763193311025,
+        3.316789650555287,
+        -1.6971686966490522,
+        0.042885276778170854
+      ],
+      "position_error": 0.23363394687241,
+      "mass_error": 0.004143052625487115,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c057",
+      "case_index": 57,
+      "stratum_index": 0,
+      "range_r": 2.0141086651105837,
+      "mass": 0.04040345129254263,
+      "mean": [
+        -0.17692930153284128,
+        2.579096044464956,
+        -2.2659905096392006,
+        0.03939398662692356
+      ],
+      "position_error": 0.051616950888945884,
+      "mass_error": 0.0010094646656190684,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c058",
+      "case_index": 58,
+      "stratum_index": 0,
+      "range_r": 2.0190932950204576,
+      "mass": 0.054737747881238134,
+      "mean": [
+        -0.35889521322522805,
+        -1.886634617710535,
+        2.9432913188168066,
+        0.055119572187542466
+      ],
+      "position_error": 0.023268936547604348,
+      "mass_error": 0.00038182430630433195,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c059",
+      "case_index": 59,
+      "stratum_index": 0,
+      "range_r": 2.0549719706948415,
+      "mass": 0.020574375915404175,
+      "mean": [
+        1.577006817155794,
+        3.1473988727413693,
+        0.4186969017106258,
+        0.02056142677916767
+      ],
+      "position_error": 0.03593161588518873,
+      "mass_error": 1.2949136236506398e-05,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c060",
+      "case_index": 60,
+      "stratum_index": 0,
+      "range_r": 2.0313295129675932,
+      "mass": 0.05855463092511506,
+      "mean": [
+        -1.2435211513819309,
+        -3.3734960915273557,
+        -0.02694929181338858,
+        0.06075190924718583
+      ],
+      "position_error": 0.07758667553229977,
+      "mass_error": 0.00219727832207077,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c061",
+      "case_index": 61,
+      "stratum_index": 0,
+      "range_r": 2.33642947834489,
+      "mass": 0.05497312602754059,
+      "mean": [
+        -3.2661623843147223,
+        0.006602992588382481,
+        2.6189623160473174,
+        0.05947597466377989
+      ],
+      "position_error": 0.1440457548068729,
+      "mass_error": 0.004502848636239301,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c062",
+      "case_index": 62,
+      "stratum_index": 0,
+      "range_r": 2.4780859699231854,
+      "mass": 0.06332533838811381,
+      "mean": [
+        3.3982532085611017,
+        2.7102568744260402,
+        0.43718668086493667,
+        0.0656891310681361
+      ],
+      "position_error": 0.12043798797953358,
+      "mass_error": 0.002363792680022292,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s00-c063",
+      "case_index": 63,
+      "stratum_index": 0,
+      "range_r": 2.3292510724691864,
+      "mass": 0.021205378450186853,
+      "mean": [
+        2.6179324416108303,
+        0.5404587420902552,
+        -3.3109438392200654,
+        0.02408529770060881
+      ],
+      "position_error": 0.22104157169753355,
+      "mass_error": 0.0028799192504219556,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c000",
+      "case_index": 64,
+      "stratum_index": 1,
+      "range_r": 3.0446791554665547,
+      "mass": 0.0510504573674484,
+      "mean": [
+        -0.9914544216281335,
+        -3.332908489814012,
+        4.115900099638044,
+        0.053512003667311674
+      ],
+      "position_error": 0.20379828413902243,
+      "mass_error": 0.002461546299863275,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c001",
+      "case_index": 65,
+      "stratum_index": 1,
+      "range_r": 3.040673046728165,
+      "mass": 0.02799926737364328,
+      "mean": [
+        0.3328440702004747,
+        -4.992100701030234,
+        -4.526354360057625,
+        0.0481750937121756
+      ],
+      "position_error": 1.520114621030406,
+      "mass_error": 0.020175826338532318,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c002",
+      "case_index": 66,
+      "stratum_index": 1,
+      "range_r": 2.775389898078407,
+      "mass": 0.045720607637471385,
+      "mean": [
+        -1.4992657331486494,
+        3.093230718342247,
+        3.4682851259055343,
+        0.047451372207826324
+      ],
+      "position_error": 0.1455050487052903,
+      "mass_error": 0.0017307645703549396,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c003",
+      "case_index": 67,
+      "stratum_index": 1,
+      "range_r": 3.06600165989892,
+      "mass": 0.03328058957579601,
+      "mean": [
+        4.742699282259175,
+        -1.7788334539746007,
+        4.432331841869487,
+        0.05463637286237074
+      ],
+      "position_error": 1.4241285172872078,
+      "mass_error": 0.021355783286574732,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c004",
+      "case_index": 68,
+      "stratum_index": 1,
+      "range_r": 3.1202553336063534,
+      "mass": 0.07048317119895324,
+      "mean": [
+        4.005277709672077,
+        2.8999834556734188,
+        1.9151805919165237,
+        0.06846946386267591
+      ],
+      "position_error": 0.1176459787693724,
+      "mass_error": 0.002013707336277329,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c005",
+      "case_index": 69,
+      "stratum_index": 1,
+      "range_r": 2.65767241018626,
+      "mass": 0.02277181024806437,
+      "mean": [
+        1.7764632344802822,
+        -3.243488239734397,
+        1.1470968653260485,
+        0.01580489750566129
+      ],
+      "position_error": 0.7452944617101832,
+      "mass_error": 0.006966912742403082,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c006",
+      "case_index": 70,
+      "stratum_index": 1,
+      "range_r": 2.5570874240332793,
+      "mass": 0.02061247974760008,
+      "mean": [
+        -2.9539247982226713,
+        -0.07648338069273083,
+        -3.6374505391341954,
+        0.022521524523683993
+      ],
+      "position_error": 0.2642269488742143,
+      "mass_error": 0.0019090447760839145,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c007",
+      "case_index": 71,
+      "stratum_index": 1,
+      "range_r": 2.8165594834028798,
+      "mass": 0.024857455775414556,
+      "mean": [
+        -0.22082006892756964,
+        3.06413456394172,
+        5.04813239968978,
+        0.036982270087567895
+      ],
+      "position_error": 1.0369016913162123,
+      "mass_error": 0.012124814312153339,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c008",
+      "case_index": 72,
+      "stratum_index": 1,
+      "range_r": 2.6220554184671148,
+      "mass": 0.03508160570059845,
+      "mean": [
+        2.3854435336590156,
+        4.218885804579907,
+        -0.6841350113851009,
+        0.04010424640746195
+      ],
+      "position_error": 0.4374319573099961,
+      "mass_error": 0.0050226407068635,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c009",
+      "case_index": 73,
+      "stratum_index": 1,
+      "range_r": 2.7105564281203014,
+      "mass": 0.033411255003688176,
+      "mean": [
+        -1.5344653628308451,
+        3.3785910876583434,
+        2.5978665894464466,
+        0.0306205408838744
+      ],
+      "position_error": 0.19102668980066906,
+      "mass_error": 0.0027907141198137767,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c010",
+      "case_index": 74,
+      "stratum_index": 1,
+      "range_r": 2.686323939873007,
+      "mass": 0.06119917114573098,
+      "mean": [
+        -1.9777754280192108,
+        -3.5388661186495676,
+        2.4993472593703903,
+        0.06483523194468371
+      ],
+      "position_error": 0.1126814206676461,
+      "mass_error": 0.003636060798952734,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c011",
+      "case_index": 75,
+      "stratum_index": 1,
+      "range_r": 3.11947941935397,
+      "mass": 0.034624421646266584,
+      "mean": [
+        -4.188078150027418,
+        1.1501945790393049,
+        2.288336419435266,
+        0.029046660916066638
+      ],
+      "position_error": 0.5069065025667557,
+      "mass_error": 0.005577760730199947,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c012",
+      "case_index": 76,
+      "stratum_index": 1,
+      "range_r": 2.7156877804517703,
+      "mass": 0.029164222919988957,
+      "mean": [
+        -2.686965715964696,
+        -3.585238455484993,
+        -1.00032182709034,
+        0.026932481712423736
+      ],
+      "position_error": 0.1368922760214074,
+      "mass_error": 0.002231741207565221,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c013",
+      "case_index": 77,
+      "stratum_index": 1,
+      "range_r": 2.772246931810614,
+      "mass": 0.028649926536927186,
+      "mean": [
+        -2.201492682545226,
+        -3.7330731934901857,
+        2.1273770855297602,
+        0.02960227801677404
+      ],
+      "position_error": 0.05336386926189791,
+      "mass_error": 0.0009523514798468538,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c014",
+      "case_index": 78,
+      "stratum_index": 1,
+      "range_r": 3.16317111343195,
+      "mass": 0.02767518479089774,
+      "mean": [
+        -3.8079721964297684,
+        2.8347487832785427,
+        -4.867807473812273,
+        0.04387393193860594
+      ],
+      "position_error": 1.3354963772181987,
+      "mass_error": 0.0161987471477082,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c015",
+      "case_index": 79,
+      "stratum_index": 1,
+      "range_r": 2.6337460280488836,
+      "mass": 0.07679906755831888,
+      "mean": [
+        -3.505516228834742,
+        0.7329480547123477,
+        -2.844856099391351,
+        0.07751847284617522
+      ],
+      "position_error": 0.03282322000762233,
+      "mass_error": 0.0007194052878563423,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c016",
+      "case_index": 80,
+      "stratum_index": 1,
+      "range_r": 2.6475125490107128,
+      "mass": 0.07194958032685524,
+      "mean": [
+        -0.7396121568841788,
+        -3.474610908849297,
+        -3.277876459132271,
+        0.08120135419587139
+      ],
+      "position_error": 0.25104457947961933,
+      "mass_error": 0.009251773869016156,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c017",
+      "case_index": 81,
+      "stratum_index": 1,
+      "range_r": 2.774443222514097,
+      "mass": 0.07121762276560928,
+      "mean": [
+        2.7392832174753305,
+        -2.5514124167722594,
+        2.9418854797797054,
+        0.06958222709338457
+      ],
+      "position_error": 0.08556741545337254,
+      "mass_error": 0.0016353956722247043,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c018",
+      "case_index": 82,
+      "stratum_index": 1,
+      "range_r": 2.765404324174428,
+      "mass": 0.06432341064483342,
+      "mean": [
+        0.7267454937166393,
+        -2.7922028739426334,
+        3.7090695414164117,
+        0.0626499300009991
+      ],
+      "position_error": 0.14837182428800672,
+      "mass_error": 0.0016734806438343242,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c019",
+      "case_index": 83,
+      "stratum_index": 1,
+      "range_r": 3.1215858097121356,
+      "mass": 0.05531464626307124,
+      "mean": [
+        -2.346069691080179,
+        0.8557662678691417,
+        5.005687087115382,
+        0.058110240995870345
+      ],
+      "position_error": 0.1949314010052664,
+      "mass_error": 0.0027955947327991046,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c020",
+      "case_index": 84,
+      "stratum_index": 1,
+      "range_r": 3.0769298735124133,
+      "mass": 0.039209208530245176,
+      "mean": [
+        -2.667364609851901,
+        -0.825553477087684,
+        -4.016741469533022,
+        0.03318351910359729
+      ],
+      "position_error": 0.45434669513327014,
+      "mass_error": 0.006025689426647884,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c021",
+      "case_index": 85,
+      "stratum_index": 1,
+      "range_r": 2.839178452889424,
+      "mass": 0.028314463197307196,
+      "mean": [
+        -4.301878014638643,
+        1.6652865849946699,
+        -2.564790810924381,
+        0.03339205046335981
+      ],
+      "position_error": 0.392361701003879,
+      "mass_error": 0.005077587266052612,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c022",
+      "case_index": 86,
+      "stratum_index": 1,
+      "range_r": 2.9861408804395535,
+      "mass": 0.02702505579308286,
+      "mean": [
+        2.5465711342309576,
+        3.526058144574134,
+        -1.6180475022589695,
+        0.020961981249782186
+      ],
+      "position_error": 0.5657940283787726,
+      "mass_error": 0.0060630745433006734,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c023",
+      "case_index": 87,
+      "stratum_index": 1,
+      "range_r": 2.896536364622493,
+      "mass": 0.02154551041514312,
+      "mean": [
+        0.86378957541195,
+        4.197127194436796,
+        3.1339975081106615,
+        0.024785718045173728
+      ],
+      "position_error": 0.304001518706678,
+      "mass_error": 0.003240207630030606,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c024",
+      "case_index": 88,
+      "stratum_index": 1,
+      "range_r": 2.5948239742988735,
+      "mass": 0.058555337470827105,
+      "mean": [
+        1.0119386169526576,
+        2.6563686264565907,
+        3.4338104484925296,
+        0.05768071348046141
+      ],
+      "position_error": 0.07390949410363781,
+      "mass_error": 0.0008746239903656972,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c025",
+      "case_index": 89,
+      "stratum_index": 1,
+      "range_r": 2.9696073758520454,
+      "mass": 0.02263714689031283,
+      "mean": [
+        3.213258616049384,
+        -3.6293398825274417,
+        3.9164262123734352,
+        0.03409602955761678
+      ],
+      "position_error": 1.0888595559988032,
+      "mass_error": 0.011458882667303948,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c026",
+      "case_index": 90,
+      "stratum_index": 1,
+      "range_r": 2.819949353854517,
+      "mass": 0.05306012365254384,
+      "mean": [
+        3.3555616425780768,
+        3.572536741873106,
+        -1.7350598897430898,
+        0.06007839113249931
+      ],
+      "position_error": 0.3153325527434801,
+      "mass_error": 0.007018267479955473,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c027",
+      "case_index": 91,
+      "stratum_index": 1,
+      "range_r": 2.6451139442462055,
+      "mass": 0.052623420624079306,
+      "mean": [
+        3.133563025025926,
+        0.982829306728233,
+        3.5241871955718254,
+        0.05874424511393381
+      ],
+      "position_error": 0.2381563460336163,
+      "mass_error": 0.006120824489854501,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c028",
+      "case_index": 92,
+      "stratum_index": 1,
+      "range_r": 2.6729588478686326,
+      "mass": 0.057860020153365076,
+      "mean": [
+        0.4614013526449937,
+        -3.400570291173998,
+        -3.1839420650530608,
+        0.05944938380581054
+      ],
+      "position_error": 0.0753996853505308,
+      "mass_error": 0.0015893636524454621,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c029",
+      "case_index": 93,
+      "stratum_index": 1,
+      "range_r": 2.8512191359000076,
+      "mass": 0.025056797774418115,
+      "mean": [
+        -1.9899860218265668,
+        5.330770728794862,
+        -1.4574118865043595,
+        0.03664183996300575
+      ],
+      "position_error": 0.9596943287998504,
+      "mass_error": 0.011585042188587632,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c030",
+      "case_index": 94,
+      "stratum_index": 1,
+      "range_r": 2.579251521111982,
+      "mass": 0.07005753355050891,
+      "mean": [
+        3.384137428937006,
+        -2.694538492512481,
+        -1.5180308495110726,
+        0.07474821688191738
+      ],
+      "position_error": 0.12346620526167003,
+      "mass_error": 0.004690683331408471,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c031",
+      "case_index": 95,
+      "stratum_index": 1,
+      "range_r": 2.6134835761857116,
+      "mass": 0.07992541924114285,
+      "mean": [
+        3.8797359794152095,
+        0.6751163249815434,
+        -2.0752066428350737,
+        0.07697745354547825
+      ],
+      "position_error": 0.07562953079666157,
+      "mass_error": 0.002947965695664606,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c032",
+      "case_index": 96,
+      "stratum_index": 1,
+      "range_r": 2.7076790429744486,
+      "mass": 0.03465781649949632,
+      "mean": [
+        -2.44443494942537,
+        -1.7084992200720923,
+        3.503048787608273,
+        0.0334162912013441
+      ],
+      "position_error": 0.12494599923000198,
+      "mass_error": 0.0012415252981522185,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c033",
+      "case_index": 97,
+      "stratum_index": 1,
+      "range_r": 2.9767129681163795,
+      "mass": 0.028127915200050438,
+      "mean": [
+        3.671802530246548,
+        0.5989587017195709,
+        4.726541825029095,
+        0.03846827777156706
+      ],
+      "position_error": 0.8778576912456183,
+      "mass_error": 0.010340362571516624,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c034",
+      "case_index": 98,
+      "stratum_index": 1,
+      "range_r": 2.6029588201907905,
+      "mass": 0.026415028243270505,
+      "mean": [
+        0.8568747082369526,
+        -2.351450476366514,
+        -3.6262673872782303,
+        0.026498636265791197
+      ],
+      "position_error": 0.24355013593283698,
+      "mass_error": 8.360802252069255e-05,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c035",
+      "case_index": 99,
+      "stratum_index": 1,
+      "range_r": 2.753725792608019,
+      "mass": 0.02832860239696072,
+      "mean": [
+        2.023062560643186,
+        2.8328151832671145,
+        -3.5179205529112014,
+        0.032647329454035055
+      ],
+      "position_error": 0.27830430714514603,
+      "mass_error": 0.004318727057074336,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c036",
+      "case_index": 100,
+      "stratum_index": 1,
+      "range_r": 2.5663540244087,
+      "mass": 0.06369281591740567,
+      "mean": [
+        0.48276907460543483,
+        4.718304346820651,
+        -0.004183587760250595,
+        0.07217501888041948
+      ],
+      "position_error": 0.3036233682840028,
+      "mass_error": 0.008482202963013816,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c037",
+      "case_index": 101,
+      "stratum_index": 1,
+      "range_r": 3.155372279808584,
+      "mass": 0.026292771875104405,
+      "mean": [
+        -3.1628018812226975,
+        -5.241398856555984,
+        -3.9998708197386255,
+        0.04875688576583905
+      ],
+      "position_error": 1.8936245729745897,
+      "mass_error": 0.022464113890734647,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c038",
+      "case_index": 102,
+      "stratum_index": 1,
+      "range_r": 2.6789833511688683,
+      "mass": 0.06861100287484596,
+      "mean": [
+        -4.5208392271672,
+        0.060513251173270506,
+        -0.07022447023411961,
+        0.06618056484706222
+      ],
+      "position_error": 0.1233172395321862,
+      "mass_error": 0.0024304380277837406,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c039",
+      "case_index": 103,
+      "stratum_index": 1,
+      "range_r": 2.8554582101799255,
+      "mass": 0.05983913635983093,
+      "mean": [
+        -1.6462056300870052,
+        -4.502661443001753,
+        1.3875747242900198,
+        0.0603419863404751
+      ],
+      "position_error": 0.08233902889273165,
+      "mass_error": 0.0005028499806441697,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c040",
+      "case_index": 104,
+      "stratum_index": 1,
+      "range_r": 2.970609240456818,
+      "mass": 0.06094133389702588,
+      "mean": [
+        -1.2356411889247039,
+        -3.189128034814533,
+        4.085884909272036,
+        0.06473045184069959
+      ],
+      "position_error": 0.18427928096019924,
+      "mass_error": 0.00378911794367371,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c041",
+      "case_index": 105,
+      "stratum_index": 1,
+      "range_r": 2.5752450010511683,
+      "mass": 0.04164014622514541,
+      "mean": [
+        -1.9519679763317883,
+        -3.975570641342487,
+        -0.7610197128928486,
+        0.04211118973003859
+      ],
+      "position_error": 0.05258040832192069,
+      "mass_error": 0.0004710435048931802,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c042",
+      "case_index": 106,
+      "stratum_index": 1,
+      "range_r": 2.866604265806569,
+      "mass": 0.02630684686114651,
+      "mean": [
+        -0.3955817506349047,
+        4.4753554240373825,
+        3.855059978336619,
+        0.03805298143038457
+      ],
+      "position_error": 0.9890776056840244,
+      "mass_error": 0.011746134569238058,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c043",
+      "case_index": 107,
+      "stratum_index": 1,
+      "range_r": 2.603020628270766,
+      "mass": 0.03142117034020772,
+      "mean": [
+        0.6176749178313348,
+        4.994430223742907,
+        0.7930046888002157,
+        0.03985722396676381
+      ],
+      "position_error": 0.5904774093859398,
+      "mass_error": 0.00843605362655609,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c044",
+      "case_index": 108,
+      "stratum_index": 1,
+      "range_r": 2.7432008635710097,
+      "mass": 0.03669922542252668,
+      "mean": [
+        1.7660767597378273,
+        2.6908914886121043,
+        -3.256409728843183,
+        0.034637068634063475
+      ],
+      "position_error": 0.20112757000598597,
+      "mass_error": 0.002062156788463207,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c045",
+      "case_index": 109,
+      "stratum_index": 1,
+      "range_r": 3.112396269256757,
+      "mass": 0.06413776213094738,
+      "mean": [
+        -2.3924875247434545,
+        -4.800115725117174,
+        0.4312691074559252,
+        0.06399514018643647
+      ],
+      "position_error": 0.12630262596974973,
+      "mass_error": 0.00014262194451090948,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c046",
+      "case_index": 110,
+      "stratum_index": 1,
+      "range_r": 3.091278109601742,
+      "mass": 0.04027114642465963,
+      "mean": [
+        -2.22444891765617,
+        -2.55713368965684,
+        4.332585930153418,
+        0.04288478412011099
+      ],
+      "position_error": 0.2552236733855526,
+      "mass_error": 0.002613637695451365,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c047",
+      "case_index": 111,
+      "stratum_index": 1,
+      "range_r": 2.8993270026411233,
+      "mass": 0.06447497250160342,
+      "mean": [
+        0.030151651479726354,
+        1.7135968077299861,
+        5.023041120155882,
+        0.0717462967957926
+      ],
+      "position_error": 0.2958921334709997,
+      "mass_error": 0.007271324294189183,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c048",
+      "case_index": 112,
+      "stratum_index": 1,
+      "range_r": 2.710979615762935,
+      "mass": 0.06643615160704783,
+      "mean": [
+        4.117782450951244,
+        2.2363051482424554,
+        1.1054423173000856,
+        0.06991902498543583
+      ],
+      "position_error": 0.12162076664987571,
+      "mass_error": 0.003482873378387999,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c049",
+      "case_index": 113,
+      "stratum_index": 1,
+      "range_r": 2.5216575289992766,
+      "mass": 0.04038148883852566,
+      "mean": [
+        -1.5174376019662015,
+        2.69666939951677,
+        2.995605094559833,
+        0.04010498889372047
+      ],
+      "position_error": 0.0727115467719075,
+      "mass_error": 0.0002764999448051919,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c050",
+      "case_index": 114,
+      "stratum_index": 1,
+      "range_r": 2.769903870678673,
+      "mass": 0.05631232717780689,
+      "mean": [
+        2.54813252151037,
+        -4.070219504725917,
+        -1.2014893748174849,
+        0.059266405098838806
+      ],
+      "position_error": 0.1596380663435639,
+      "mass_error": 0.002954077921031917,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c051",
+      "case_index": 115,
+      "stratum_index": 1,
+      "range_r": 2.8767279406463455,
+      "mass": 0.058941894758464515,
+      "mean": [
+        0.8464267435943044,
+        3.0072821171184225,
+        3.9547839914628615,
+        0.06029822113481636
+      ],
+      "position_error": 0.06404377703511456,
+      "mass_error": 0.0013563263763518435,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c052",
+      "case_index": 116,
+      "stratum_index": 1,
+      "range_r": 2.634765659845223,
+      "mass": 0.030338644288488755,
+      "mean": [
+        3.8069783936997137,
+        -1.7354040112564648,
+        -1.9573098062606689,
+        0.03147377989277401
+      ],
+      "position_error": 0.07902343503358053,
+      "mass_error": 0.0011351356042852527,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c053",
+      "case_index": 117,
+      "stratum_index": 1,
+      "range_r": 2.679837423511361,
+      "mass": 0.037052849275277015,
+      "mean": [
+        3.9140024530348954,
+        0.07939555239865691,
+        2.962770822959368,
+        0.041310819109898284
+      ],
+      "position_error": 0.3422363750909145,
+      "mass_error": 0.004257969834621268,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c054",
+      "case_index": 118,
+      "stratum_index": 1,
+      "range_r": 2.5470814855020594,
+      "mass": 0.05031414077602233,
+      "mean": [
+        0.767031588542759,
+        4.004334570417351,
+        1.3983070560130593,
+        0.04799268307050434
+      ],
+      "position_error": 0.10268716848324039,
+      "mass_error": 0.0023214577055179902,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c055",
+      "case_index": 119,
+      "stratum_index": 1,
+      "range_r": 3.045680460829394,
+      "mass": 0.028093012236298922,
+      "mean": [
+        1.1454070749910823,
+        4.429098620892927,
+        3.434512474113116,
+        0.03434693788232279
+      ],
+      "position_error": 0.4520054367606168,
+      "mass_error": 0.00625392564602387,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c056",
+      "case_index": 120,
+      "stratum_index": 1,
+      "range_r": 2.940724275463992,
+      "mass": 0.06861283997146266,
+      "mean": [
+        1.0720340524439644,
+        5.146257172493337,
+        1.3026289970512208,
+        0.07606935036916207
+      ],
+      "position_error": 0.3292433027203709,
+      "mass_error": 0.007456510397699415,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c057",
+      "case_index": 121,
+      "stratum_index": 1,
+      "range_r": 2.688190202623377,
+      "mass": 0.03296131596131771,
+      "mean": [
+        -0.9636388731469804,
+        -4.778806355394432,
+        -0.4246542857683658,
+        0.03582062516038386
+      ],
+      "position_error": 0.24150034446578855,
+      "mass_error": 0.00285930919906615,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c058",
+      "case_index": 122,
+      "stratum_index": 1,
+      "range_r": 2.985052289402178,
+      "mass": 0.03280821956611717,
+      "mean": [
+        -1.4987104263561346,
+        -3.4737114297079983,
+        -3.8658391776917718,
+        0.03794077161575599
+      ],
+      "position_error": 0.28942454932760686,
+      "mass_error": 0.005132552049638826,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c059",
+      "case_index": 123,
+      "stratum_index": 1,
+      "range_r": 2.979755041370721,
+      "mass": 0.02747848998808508,
+      "mean": [
+        1.3676040858843528,
+        -3.6591690058876587,
+        3.671525631424609,
+        0.029770980833545853
+      ],
+      "position_error": 0.24523948305638477,
+      "mass_error": 0.002292490845460772,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c060",
+      "case_index": 124,
+      "stratum_index": 1,
+      "range_r": 3.0201682636850182,
+      "mass": 0.07271014856713302,
+      "mean": [
+        -2.24495305490615,
+        -3.2330691302238383,
+        -3.088517372223201,
+        0.06668188352764383
+      ],
+      "position_error": 0.23252927978388727,
+      "mass_error": 0.0060282650394891946,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c061",
+      "case_index": 125,
+      "stratum_index": 1,
+      "range_r": 3.0137901029439953,
+      "mass": 0.04486398555836674,
+      "mean": [
+        -2.9252536489220176,
+        -4.028247031211206,
+        -0.2977912519042053,
+        0.040802670505491356
+      ],
+      "position_error": 0.25724552720221466,
+      "mass_error": 0.0040613150528753805,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c062",
+      "case_index": 126,
+      "stratum_index": 1,
+      "range_r": 3.0691575076207642,
+      "mass": 0.04665122249514984,
+      "mean": [
+        -2.6192576089513975,
+        -4.214817570843166,
+        -0.764877956193526,
+        0.04245989954498568
+      ],
+      "position_error": 0.2954595184283746,
+      "mass_error": 0.00419132295016416,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s01-c063",
+      "case_index": 127,
+      "stratum_index": 1,
+      "range_r": 2.6164450444908867,
+      "mass": 0.0693453166263409,
+      "mean": [
+        1.404035051573155,
+        -3.9451858430175397,
+        -1.8429900004552908,
+        0.07101840692955516
+      ],
+      "position_error": 0.05997196086253138,
+      "mass_error": 0.0016730903032142613,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c000",
+      "case_index": 128,
+      "stratum_index": 2,
+      "range_r": 3.3707178253349515,
+      "mass": 0.05385872548015932,
+      "mean": [
+        -0.8962334509228381,
+        -0.826333481182968,
+        7.674903984916304,
+        0.09551678312992974
+      ],
+      "position_error": 1.9340582932597175,
+      "mass_error": 0.04165805764977042,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c001",
+      "case_index": 129,
+      "stratum_index": 2,
+      "range_r": 3.794918658043842,
+      "mass": 0.03522943375465297,
+      "mean": [
+        -0.7312350764376381,
+        3.9738789789158897,
+        -9.581230950143956,
+        0.0880890295459084
+      ],
+      "position_error": 3.837748549959597,
+      "mass_error": 0.05285959579125543,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c002",
+      "case_index": 130,
+      "stratum_index": 2,
+      "range_r": 3.297244777175398,
+      "mass": 0.0505827325486731,
+      "mean": [
+        -0.874578663033553,
+        4.367365702492855,
+        -2.723940146047925,
+        0.042056294540548995
+      ],
+      "position_error": 0.5376845135815622,
+      "mass_error": 0.008526438008124103,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c003",
+      "case_index": 131,
+      "stratum_index": 2,
+      "range_r": 3.5853826968275864,
+      "mass": 0.05295698001688639,
+      "mean": [
+        -1.8569632286182305,
+        -7.752430305439462,
+        -3.0662453856971226,
+        0.10216129635882991
+      ],
+      "position_error": 2.3516347136789153,
+      "mass_error": 0.04920431634194352,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c004",
+      "case_index": 132,
+      "stratum_index": 2,
+      "range_r": 3.49562311410227,
+      "mass": 0.036137302339094436,
+      "mean": [
+        4.0097914496594305,
+        1.2933460130513597,
+        -7.4191198741881665,
+        0.0763164569794961
+      ],
+      "position_error": 2.4815063496888112,
+      "mass_error": 0.040179154640401664,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c005",
+      "case_index": 133,
+      "stratum_index": 2,
+      "range_r": 3.473778573790701,
+      "mass": 0.024947293041600135,
+      "mean": [
+        10.405951045854419,
+        -0.5807114506903847,
+        -3.367915594019895,
+        0.08809710139157528
+      ],
+      "position_error": 4.9372695745784325,
+      "mass_error": 0.06314980834997515,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c006",
+      "case_index": 134,
+      "stratum_index": 2,
+      "range_r": 3.3611357290169486,
+      "mass": 0.026660771048079283,
+      "mean": [
+        -0.4784964013481,
+        -4.715010153159527,
+        4.252171669603711,
+        0.03292963001899095
+      ],
+      "position_error": 0.5922401776127607,
+      "mass_error": 0.006268858970911666,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c007",
+      "case_index": 135,
+      "stratum_index": 2,
+      "range_r": 3.567058432635548,
+      "mass": 0.02780083746011943,
+      "mean": [
+        0.0658137485445586,
+        2.8865095438310435,
+        9.13662605619515,
+        0.071911542032868
+      ],
+      "position_error": 3.408038360575425,
+      "mass_error": 0.044110704572748564,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c008",
+      "case_index": 136,
+      "stratum_index": 2,
+      "range_r": 3.7967174090217695,
+      "mass": 0.03118089175290975,
+      "mean": [
+        2.861051280696305,
+        0.9864525608755167,
+        -5.30354811844702,
+        0.029138332172168938
+      ],
+      "position_error": 0.6438680079084285,
+      "mass_error": 0.0020425595807408124,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c009",
+      "case_index": 137,
+      "stratum_index": 2,
+      "range_r": 3.9384296216097194,
+      "mass": 0.053980033631688844,
+      "mean": [
+        4.778716861293021,
+        6.292133405723872,
+        -0.6289784364633567,
+        0.07368544191627299
+      ],
+      "position_error": 1.1297929976191374,
+      "mass_error": 0.01970540828458415,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c010",
+      "case_index": 138,
+      "stratum_index": 2,
+      "range_r": 3.5261665864617115,
+      "mass": 0.05374932244887316,
+      "mean": [
+        -4.178000832852448,
+        3.3201988256272497,
+        -1.1071689745034754,
+        0.04277656625752343
+      ],
+      "position_error": 0.6609070952345589,
+      "mass_error": 0.010972756191349735,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c011",
+      "case_index": 139,
+      "stratum_index": 2,
+      "range_r": 3.633044534513879,
+      "mass": 0.05906016470434788,
+      "mean": [
+        6.922605911736809,
+        1.0437150573804843,
+        0.8444836390139463,
+        0.07610190804278177
+      ],
+      "position_error": 0.7655067364775399,
+      "mass_error": 0.017041743338433897,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c012",
+      "case_index": 140,
+      "stratum_index": 2,
+      "range_r": 3.3023239332531413,
+      "mass": 0.06367048923275342,
+      "mean": [
+        -0.8939666577498716,
+        -2.541201204267132,
+        -4.634293824167004,
+        0.055408654162086894
+      ],
+      "position_error": 0.36963672271234366,
+      "mass_error": 0.00826183507066653,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c013",
+      "case_index": 141,
+      "stratum_index": 2,
+      "range_r": 3.4802943121076644,
+      "mass": 0.04537050122478333,
+      "mean": [
+        3.8723368030283627,
+        -3.3493394461681136,
+        3.367590507079417,
+        0.0475591957218844
+      ],
+      "position_error": 0.24848959504026316,
+      "mass_error": 0.0021886944971010666,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c014",
+      "case_index": 142,
+      "stratum_index": 2,
+      "range_r": 3.7314046515173827,
+      "mass": 0.0718075278583192,
+      "mean": [
+        6.796594220325299,
+        -0.38483065580667447,
+        3.141976457951974,
+        0.09710658034286077
+      ],
+      "position_error": 1.0498561131374933,
+      "mass_error": 0.025299052484541562,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c015",
+      "case_index": 143,
+      "stratum_index": 2,
+      "range_r": 3.3512379864003536,
+      "mass": 0.023358855405389095,
+      "mean": [
+        2.894890891731715,
+        3.593193122918016,
+        -5.472047455409276,
+        0.037823838062207495
+      ],
+      "position_error": 1.3835249356633499,
+      "mass_error": 0.0144649826568184,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c016",
+      "case_index": 144,
+      "stratum_index": 2,
+      "range_r": 3.481793093462115,
+      "mass": 0.07443138300876388,
+      "mean": [
+        5.368208630279082,
+        -0.34069946836738896,
+        2.2429772174613545,
+        0.07002175678346399
+      ],
+      "position_error": 0.21211634816837185,
+      "mass_error": 0.00440962622529989,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c017",
+      "case_index": 145,
+      "stratum_index": 2,
+      "range_r": 3.769443967280503,
+      "mass": 0.04382500480923881,
+      "mean": [
+        -5.427659934863619,
+        4.206604336015711,
+        -2.3722903187701934,
+        0.055836795231905274
+      ],
+      "position_error": 0.756952220926076,
+      "mass_error": 0.012011790422666466,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c018",
+      "case_index": 146,
+      "stratum_index": 2,
+      "range_r": 3.645279816237603,
+      "mass": 0.031036847824937736,
+      "mean": [
+        -3.04027183781868,
+        2.5318942726490876,
+        -5.678701843291527,
+        0.03881192459296432
+      ],
+      "position_error": 0.7240509857588273,
+      "mass_error": 0.007775076768026586,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c019",
+      "case_index": 147,
+      "stratum_index": 2,
+      "range_r": 3.4099820120055035,
+      "mass": 0.026865792656184034,
+      "mean": [
+        6.92265289188911,
+        -5.349533858052486,
+        0.8871986243950333,
+        0.06947083941850993
+      ],
+      "position_error": 2.913907082624942,
+      "mass_error": 0.04260504676232589,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c020",
+      "case_index": 148,
+      "stratum_index": 2,
+      "range_r": 3.4967713742088806,
+      "mass": 0.022865468888592498,
+      "mean": [
+        -3.955504165160553,
+        -1.9493137265231657,
+        -10.004242251047751,
+        0.08373342555552725
+      ],
+      "position_error": 4.882751049524193,
+      "mass_error": 0.06086795666693475,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c021",
+      "case_index": 149,
+      "stratum_index": 2,
+      "range_r": 3.448916419828202,
+      "mass": 0.05630000853866899,
+      "mean": [
+        -5.61263566813056,
+        2.0301349889005516,
+        -1.1536984838198772,
+        0.059488414068444746
+      ],
+      "position_error": 0.12982760341078625,
+      "mass_error": 0.0031884055297757563,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c022",
+      "case_index": 150,
+      "stratum_index": 2,
+      "range_r": 3.2124880579523003,
+      "mass": 0.0349682092440284,
+      "mean": [
+        0.42163691944258874,
+        -4.03763638910186,
+        4.001419174662639,
+        0.037534374031804915
+      ],
+      "position_error": 0.34616671858058307,
+      "mass_error": 0.0025661647877765134,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c023",
+      "case_index": 151,
+      "stratum_index": 2,
+      "range_r": 3.5050502420505674,
+      "mass": 0.025519826570768147,
+      "mean": [
+        4.3588586415956865,
+        -7.677329142626834,
+        5.62949883022492,
+        0.08627902730965564
+      ],
+      "position_error": 4.41137064657466,
+      "mass_error": 0.06075920073888749,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c024",
+      "case_index": 152,
+      "stratum_index": 2,
+      "range_r": 3.2170770760380507,
+      "mass": 0.040857774654429156,
+      "mean": [
+        4.839566400578127,
+        3.0185999802138297,
+        1.2085221172814309,
+        0.04364583148503044
+      ],
+      "position_error": 0.2640750184486846,
+      "mass_error": 0.0027880568306012862,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c025",
+      "case_index": 153,
+      "stratum_index": 2,
+      "range_r": 3.5228164117505627,
+      "mass": 0.03405959025282307,
+      "mean": [
+        0.7412539403467961,
+        -0.4790186228878837,
+        8.526800239200643,
+        0.07298976224694766
+      ],
+      "position_error": 2.513928459700928,
+      "mass_error": 0.03893017199412459,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c026",
+      "case_index": 154,
+      "stratum_index": 2,
+      "range_r": 3.7019498420757024,
+      "mass": 0.041320225231093584,
+      "mean": [
+        -0.4645093335409517,
+        -2.369726548572966,
+        -7.856563790692267,
+        0.06949884902520893
+      ],
+      "position_error": 1.8213130041064622,
+      "mass_error": 0.02817862379411535,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c027",
+      "case_index": 155,
+      "stratum_index": 2,
+      "range_r": 3.902255715724158,
+      "mass": 0.029254148881594607,
+      "mean": [
+        -8.250347483455846,
+        -0.06121449569578888,
+        -10.517582107303433,
+        0.11767962415089693
+      ],
+      "position_error": 6.615796787600413,
+      "mass_error": 0.08842547526930232,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c028",
+      "case_index": 156,
+      "stratum_index": 2,
+      "range_r": 3.3158606433976154,
+      "mass": 0.05677259697102609,
+      "mean": [
+        1.1093257825460252,
+        3.6272249208424108,
+        -4.55563405940476,
+        0.06053332732793156
+      ],
+      "position_error": 0.19805343647895554,
+      "mass_error": 0.0037607303569054742,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c029",
+      "case_index": 157,
+      "stratum_index": 2,
+      "range_r": 3.385045902489606,
+      "mass": 0.04413026097106303,
+      "mean": [
+        7.345414132794381,
+        2.09451341691142,
+        0.3996511240895011,
+        0.07797806683088176
+      ],
+      "position_error": 1.7924467473276466,
+      "mass_error": 0.03384780585981873,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c030",
+      "case_index": 158,
+      "stratum_index": 2,
+      "range_r": 3.893388773947596,
+      "mass": 0.03136373667589007,
+      "mean": [
+        0.47636549736727996,
+        -12.839949822812304,
+        1.1027146909626937,
+        0.11207524979977444
+      ],
+      "position_error": 6.208268351856714,
+      "mass_error": 0.08071151312388437,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c031",
+      "case_index": 159,
+      "stratum_index": 2,
+      "range_r": 3.9282692265145744,
+      "mass": 0.06900074387631107,
+      "mean": [
+        2.665614129381236,
+        6.488759421703232,
+        2.889685324073272,
+        0.08791766019130151
+      ],
+      "position_error": 0.7995047479688505,
+      "mass_error": 0.018916916314990442,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c032",
+      "case_index": 160,
+      "stratum_index": 2,
+      "range_r": 3.7758372602095625,
+      "mass": 0.04252205419461704,
+      "mean": [
+        5.954487560294324,
+        3.5352178075542566,
+        2.175732714916016,
+        0.055816841768140266
+      ],
+      "position_error": 0.7454846255959816,
+      "mass_error": 0.013294787573523224,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c033",
+      "case_index": 161,
+      "stratum_index": 2,
+      "range_r": 3.482124509244568,
+      "mass": 0.07487878781272,
+      "mean": [
+        -3.958380494873537,
+        -0.6192854915732795,
+        4.950589041917545,
+        0.08574223365440486
+      ],
+      "position_error": 0.35063637559057587,
+      "mass_error": 0.01086344584168486,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c034",
+      "case_index": 162,
+      "stratum_index": 2,
+      "range_r": 3.7469958526186384,
+      "mass": 0.04121639771869592,
+      "mean": [
+        -5.699752647888657,
+        -4.732626697455186,
+        -1.6279157455646445,
+        0.05694097282142303
+      ],
+      "position_error": 1.1074977365505003,
+      "mass_error": 0.015724575102727116,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c035",
+      "case_index": 163,
+      "stratum_index": 2,
+      "range_r": 3.6306938678284215,
+      "mass": 0.038096775347561736,
+      "mean": [
+        4.767602777766428,
+        -0.2884766508604337,
+        5.494401449608947,
+        0.05074813768901875
+      ],
+      "position_error": 1.072283828213334,
+      "mass_error": 0.012651362341457015,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c036",
+      "case_index": 164,
+      "stratum_index": 2,
+      "range_r": 3.633679346966326,
+      "mass": 0.06505403519329243,
+      "mean": [
+        -6.249617528259156,
+        0.45358158807533,
+        -1.5963406987763378,
+        0.0695758436364885
+      ],
+      "position_error": 0.23655268536114482,
+      "mass_error": 0.004521808443196065,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c037",
+      "case_index": 165,
+      "stratum_index": 2,
+      "range_r": 3.4789466373992886,
+      "mass": 0.04774111475983485,
+      "mean": [
+        -5.774944213117468,
+        -0.8795199489608525,
+        -2.6652536138664833,
+        0.05488613351833394
+      ],
+      "position_error": 0.4206920524246249,
+      "mass_error": 0.007145018758499093,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c038",
+      "case_index": 166,
+      "stratum_index": 2,
+      "range_r": 3.736027271230694,
+      "mass": 0.05696943160312752,
+      "mean": [
+        3.577732238854955,
+        4.680180236043908,
+        4.252032495467301,
+        0.07171135066652976
+      ],
+      "position_error": 0.8026501553910406,
+      "mass_error": 0.014741919063402234,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c039",
+      "case_index": 167,
+      "stratum_index": 2,
+      "range_r": 3.191946052556982,
+      "mass": 0.027407293013577496,
+      "mean": [
+        2.4401751206157622,
+        -1.937971510363279,
+        -7.752760837137718,
+        0.06492383953064676
+      ],
+      "position_error": 2.8366515287955525,
+      "mass_error": 0.03751654651706926,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c040",
+      "case_index": 168,
+      "stratum_index": 2,
+      "range_r": 3.747897667644413,
+      "mass": 0.07496373482675087,
+      "mean": [
+        4.344681328584792,
+        5.073902028103726,
+        -0.3258186380422357,
+        0.0808943126312338
+      ],
+      "position_error": 0.2079560930003017,
+      "mass_error": 0.005930577804482931,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c041",
+      "case_index": 169,
+      "stratum_index": 2,
+      "range_r": 3.984269768239846,
+      "mass": 0.023980113361511398,
+      "mean": [
+        -2.768424498781819,
+        10.000724898662694,
+        -6.580685037303668,
+        0.09034968914454027
+      ],
+      "position_error": 5.3880772665956735,
+      "mass_error": 0.06636957578302886,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c042",
+      "case_index": 170,
+      "stratum_index": 2,
+      "range_r": 3.9234601939079905,
+      "mass": 0.029979310092069823,
+      "mean": [
+        -2.600932757993414,
+        8.813822415824804,
+        5.887536789298853,
+        0.08193318651666245
+      ],
+      "position_error": 4.1310095138362035,
+      "mass_error": 0.051953876424592635,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c043",
+      "case_index": 171,
+      "stratum_index": 2,
+      "range_r": 3.3528431609641838,
+      "mass": 0.05705086272635502,
+      "mean": [
+        5.352933603949211,
+        -1.6106220781453868,
+        1.8534038851058248,
+        0.06037676673113606
+      ],
+      "position_error": 0.13065667468792347,
+      "mass_error": 0.003325904004781041,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c044",
+      "case_index": 172,
+      "stratum_index": 2,
+      "range_r": 3.466432611553024,
+      "mass": 0.040845579286731,
+      "mean": [
+        -3.996751431267096,
+        -3.0742084651602815,
+        3.2013631762624803,
+        0.04080617466730605
+      ],
+      "position_error": 0.13133964215875996,
+      "mass_error": 3.940461942494866e-05,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c045",
+      "case_index": 173,
+      "stratum_index": 2,
+      "range_r": 3.2136280898745517,
+      "mass": 0.0496826058915639,
+      "mean": [
+        0.036386708999844024,
+        -6.474519463348157,
+        0.05603390809561179,
+        0.06817702354387047
+      ],
+      "position_error": 0.915592646885652,
+      "mass_error": 0.01849441765230657,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c046",
+      "case_index": 174,
+      "stratum_index": 2,
+      "range_r": 3.744457434929817,
+      "mass": 0.0337585224570854,
+      "mean": [
+        4.140176564230772,
+        3.717797786619033,
+        7.98750030767554,
+        0.08192361888523224
+      ],
+      "position_error": 3.277569959998125,
+      "mass_error": 0.048165096428146835,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c047",
+      "case_index": 175,
+      "stratum_index": 2,
+      "range_r": 3.919773673482294,
+      "mass": 0.05179077072139938,
+      "mean": [
+        -6.06984545801596,
+        -1.7111857387183391,
+        -5.186954297642239,
+        0.0729344597860251
+      ],
+      "position_error": 1.3794775809730762,
+      "mass_error": 0.02114368906462572,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c048",
+      "case_index": 176,
+      "stratum_index": 2,
+      "range_r": 3.4891914141840985,
+      "mass": 0.021141172547401166,
+      "mean": [
+        1.0707402380013373,
+        -1.729290582382349,
+        -11.90693655125874,
+        0.09397229893090189
+      ],
+      "position_error": 6.060410366362313,
+      "mass_error": 0.07283112638350073,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c049",
+      "case_index": 177,
+      "stratum_index": 2,
+      "range_r": 3.470394289060284,
+      "mass": 0.027393262819320238,
+      "mean": [
+        1.7835301935863874,
+        1.1370642839416476,
+        -10.145255183157966,
+        0.08175784467648448
+      ],
+      "position_error": 4.395698778585844,
+      "mass_error": 0.05436458185716424,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c050",
+      "case_index": 178,
+      "stratum_index": 2,
+      "range_r": 3.237827420624437,
+      "mass": 0.07423331159617287,
+      "mean": [
+        0.9248810360452662,
+        -2.550785399803001,
+        4.563260593085457,
+        0.06618233319957478
+      ],
+      "position_error": 0.3049936619460364,
+      "mass_error": 0.008050978396598088,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c051",
+      "case_index": 179,
+      "stratum_index": 2,
+      "range_r": 3.6657292795824596,
+      "mass": 0.06878908150729056,
+      "mean": [
+        -3.6738544159516358,
+        -5.204321896275582,
+        3.271931617773388,
+        0.09034666667705102
+      ],
+      "position_error": 0.8187157649586956,
+      "mass_error": 0.02155758516976046,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c052",
+      "case_index": 180,
+      "stratum_index": 2,
+      "range_r": 3.189365028180541,
+      "mass": 0.07598843971608076,
+      "mean": [
+        -3.3370295720009246,
+        3.286559303129571,
+        -2.7337347235406426,
+        0.07471162750364983
+      ],
+      "position_error": 0.12156951373008802,
+      "mass_error": 0.0012768122124309222,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c053",
+      "case_index": 181,
+      "stratum_index": 2,
+      "range_r": 3.861404334077001,
+      "mass": 0.02293326263457513,
+      "mean": [
+        -11.728047999529332,
+        -6.701291585320151,
+        -2.042358582492363,
+        0.1081674671333067
+      ],
+      "position_error": 7.013122469506126,
+      "mass_error": 0.08523420449873156,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c054",
+      "case_index": 182,
+      "stratum_index": 2,
+      "range_r": 3.227984751121893,
+      "mass": 0.02486513772443951,
+      "mean": [
+        -0.5940177307294171,
+        11.347801532121421,
+        0.9033248596201257,
+        0.10225417191543867
+      ],
+      "position_error": 5.820745813347053,
+      "mass_error": 0.07738903419099916,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c055",
+      "case_index": 183,
+      "stratum_index": 2,
+      "range_r": 3.85903586272006,
+      "mass": 0.06037793186359511,
+      "mean": [
+        -5.332366926300752,
+        -2.931814196057039,
+        -3.7282546925650744,
+        0.07080599505079839
+      ],
+      "position_error": 0.4903796593679489,
+      "mass_error": 0.010428063187203282,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c056",
+      "case_index": 184,
+      "stratum_index": 2,
+      "range_r": 3.6089399814185272,
+      "mass": 0.027094021929390522,
+      "mean": [
+        -1.800830302764633,
+        4.735843014687707,
+        3.405706642062999,
+        0.026113330922717715
+      ],
+      "position_error": 0.34120101932133545,
+      "mass_error": 0.000980691006672807,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c057",
+      "case_index": 185,
+      "stratum_index": 2,
+      "range_r": 3.9013205256415064,
+      "mass": 0.03124663557699426,
+      "mean": [
+        -5.712646108404091,
+        -9.990494675387204,
+        -2.7110985085127464,
+        0.10172012093240818
+      ],
+      "position_error": 5.072644603358198,
+      "mass_error": 0.07047348535541392,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c058",
+      "case_index": 186,
+      "stratum_index": 2,
+      "range_r": 3.795132653665126,
+      "mass": 0.03529007314163029,
+      "mean": [
+        5.823804636558819,
+        -5.148655907368766,
+        0.9058286215886514,
+        0.0510423509548988
+      ],
+      "position_error": 1.2641580013452522,
+      "mass_error": 0.01575227781326851,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c059",
+      "case_index": 187,
+      "stratum_index": 2,
+      "range_r": 3.9303053056270563,
+      "mass": 0.024204006020798773,
+      "mean": [
+        -11.210236600259371,
+        -6.82729993381999,
+        -3.3553386596922192,
+        0.09169329066972562
+      ],
+      "position_error": 6.77815080881396,
+      "mass_error": 0.06748928464892684,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c060",
+      "case_index": 188,
+      "stratum_index": 2,
+      "range_r": 3.1900520393402316,
+      "mass": 0.04813104069380182,
+      "mean": [
+        -5.777881566156036,
+        2.8838715951925478,
+        -0.18304202686452953,
+        0.06741854607430323
+      ],
+      "position_error": 0.9375303613684072,
+      "mass_error": 0.019287505380501405,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c061",
+      "case_index": 189,
+      "stratum_index": 2,
+      "range_r": 3.716777651517686,
+      "mass": 0.06634203413440205,
+      "mean": [
+        6.855922504641352,
+        1.9099985639412627,
+        -0.5873139678888598,
+        0.0825764241418722
+      ],
+      "position_error": 0.7232309251995935,
+      "mass_error": 0.01623439000747015,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c062",
+      "case_index": 190,
+      "stratum_index": 2,
+      "range_r": 3.404092441191662,
+      "mass": 0.04449954990806042,
+      "mean": [
+        -3.9838132583300796,
+        -2.9722532304241187,
+        3.1184798991847114,
+        0.044244252905437674
+      ],
+      "position_error": 0.12822317591432467,
+      "mass_error": 0.00025529700262274385,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s02-c063",
+      "case_index": 191,
+      "stratum_index": 2,
+      "range_r": 3.1865337204462914,
+      "mass": 0.03182724811338903,
+      "mean": [
+        2.934272065346845,
+        -4.681158400021962,
+        2.518464306325645,
+        0.039254234689703564
+      ],
+      "position_error": 0.612965930998463,
+      "mass_error": 0.007426986576314534,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c000",
+      "case_index": 192,
+      "stratum_index": 3,
+      "range_r": 4.683768133679758,
+      "mass": 0.04146411159187516,
+      "mean": [
+        -10.764874774131057,
+        -2.633648079984441,
+        1.5432354546093419,
+        0.082171563145017
+      ],
+      "position_error": 3.0781357006219703,
+      "mass_error": 0.040707451553141843,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c001",
+      "case_index": 193,
+      "stratum_index": 3,
+      "range_r": 4.048502553963544,
+      "mass": 0.02240604508424029,
+      "mean": [
+        -12.534014387798697,
+        -0.6064027266722528,
+        2.81897948112235,
+        0.08461099490656171
+      ],
+      "position_error": 5.941521661853668,
+      "mass_error": 0.062204949822321415,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c002",
+      "case_index": 194,
+      "stratum_index": 3,
+      "range_r": 4.821738804289943,
+      "mass": 0.0372198264896206,
+      "mean": [
+        1.2457466235142445,
+        12.938821582187398,
+        -1.838729315519717,
+        0.0887502050381856
+      ],
+      "position_error": 4.843741242946192,
+      "mass_error": 0.05153037854856501,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c003",
+      "case_index": 195,
+      "stratum_index": 3,
+      "range_r": 4.104185304645886,
+      "mass": 0.0681409567925485,
+      "mean": [
+        6.005578337594571,
+        -2.3447056275407787,
+        3.823562111808409,
+        0.07976582786549856
+      ],
+      "position_error": 0.4011304171200468,
+      "mass_error": 0.011624871072950058,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c004",
+      "case_index": 196,
+      "stratum_index": 3,
+      "range_r": 4.9543141682126,
+      "mass": 0.05869308687129917,
+      "mean": [
+        -9.075210218161546,
+        4.63025738490341,
+        -3.1442976165523593,
+        0.09768678454320073
+      ],
+      "position_error": 2.1449922596487614,
+      "mass_error": 0.03899369767190156,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c005",
+      "case_index": 197,
+      "stratum_index": 3,
+      "range_r": 4.350122196613514,
+      "mass": 0.02004855202179305,
+      "mean": [
+        -11.051402626470592,
+        9.313525583014549,
+        -8.251775768147356,
+        0.10581588528165278
+      ],
+      "position_error": 9.140386752302707,
+      "mass_error": 0.08576733325985973,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c006",
+      "case_index": 198,
+      "stratum_index": 3,
+      "range_r": 4.148021421894268,
+      "mass": 0.04075219966590169,
+      "mean": [
+        3.9829547688549742,
+        3.028462077083019,
+        10.440364970856992,
+        0.10678395534539949
+      ],
+      "position_error": 4.435815545627952,
+      "mass_error": 0.06603175567949779,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c007",
+      "case_index": 199,
+      "stratum_index": 3,
+      "range_r": 4.166438586883373,
+      "mass": 0.0327073485918139,
+      "mean": [
+        -3.635017343643243,
+        5.613179607940863,
+        5.29961368166281,
+        0.04849216089022163
+      ],
+      "position_error": 1.367721484063626,
+      "mass_error": 0.01578481229840773,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c008",
+      "case_index": 200,
+      "stratum_index": 3,
+      "range_r": 4.345166099350054,
+      "mass": 0.06504833943049436,
+      "mean": [
+        2.4551608227542863,
+        1.9798737308801573,
+        -6.550381342743937,
+        0.06192318131945712
+      ],
+      "position_error": 0.3780072538002316,
+      "mass_error": 0.003125158111037238,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c009",
+      "case_index": 201,
+      "stratum_index": 3,
+      "range_r": 4.130322029891431,
+      "mass": 0.06686879390784047,
+      "mean": [
+        7.790376985032988,
+        -2.55405001686497,
+        -2.173743231232835,
+        0.09461682227667838
+      ],
+      "position_error": 1.369220899269553,
+      "mass_error": 0.027748028368837913,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c010",
+      "case_index": 202,
+      "stratum_index": 3,
+      "range_r": 4.123817028804846,
+      "mass": 0.04056313000401354,
+      "mean": [
+        -6.6973624210954785,
+        -2.389156242246908,
+        6.0370346654707365,
+        0.07289940385690975
+      ],
+      "position_error": 2.1921620433433486,
+      "mass_error": 0.03233627385289621,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c011",
+      "case_index": 203,
+      "stratum_index": 3,
+      "range_r": 4.522703264107994,
+      "mass": 0.07206928636829979,
+      "mean": [
+        -1.0156496362921539,
+        -0.9521568145891638,
+        -7.886683599824345,
+        0.0777458803931455
+      ],
+      "position_error": 0.3373559206756948,
+      "mass_error": 0.005676594024845716,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c012",
+      "case_index": 204,
+      "stratum_index": 3,
+      "range_r": 4.364597227626886,
+      "mass": 0.023904170481253647,
+      "mean": [
+        7.102340375125994,
+        12.302188943211238,
+        -6.117142659749249,
+        0.1023696322552141
+      ],
+      "position_error": 7.91066672020424,
+      "mass_error": 0.07846546177396045,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c013",
+      "case_index": 205,
+      "stratum_index": 3,
+      "range_r": 4.866106442485152,
+      "mass": 0.06547904758728026,
+      "mean": [
+        2.4029483478181306,
+        -3.8047306420073004,
+        8.204090373748398,
+        0.08290432519445667
+      ],
+      "position_error": 0.934449757743427,
+      "mass_error": 0.01742527760717641,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c014",
+      "case_index": 206,
+      "stratum_index": 3,
+      "range_r": 4.239645995502385,
+      "mass": 0.027657419423133774,
+      "mean": [
+        5.397903042527342,
+        -3.969924990728434,
+        -11.249555071751391,
+        0.0918087963355092
+      ],
+      "position_error": 5.764276419084897,
+      "mass_error": 0.06415137691237544,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c015",
+      "case_index": 207,
+      "stratum_index": 3,
+      "range_r": 4.265424075685708,
+      "mass": 0.07522499250369208,
+      "mean": [
+        -5.9255100554578455,
+        -3.2229516201253388,
+        -3.6296058655780508,
+        0.08139021439750335
+      ],
+      "position_error": 0.2827016956781485,
+      "mass_error": 0.0061652218938112735,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c016",
+      "case_index": 208,
+      "stratum_index": 3,
+      "range_r": 4.969303205849006,
+      "mass": 0.05754334330592528,
+      "mean": [
+        8.322016738591184,
+        -1.9408933166861415,
+        2.8498364743818723,
+        0.06823379008318622
+      ],
+      "position_error": 0.7803174736111032,
+      "mass_error": 0.010690446777260942,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c017",
+      "case_index": 209,
+      "stratum_index": 3,
+      "range_r": 4.153549348042355,
+      "mass": 0.06338189780893691,
+      "mean": [
+        -5.697502864255889,
+        1.2643437667494686,
+        -4.574543061286465,
+        0.06851368548540131
+      ],
+      "position_error": 0.23031274301287083,
+      "mass_error": 0.005131787676464397,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c018",
+      "case_index": 210,
+      "stratum_index": 3,
+      "range_r": 4.2210611701446386,
+      "mass": 0.02700136030018206,
+      "mean": [
+        11.785293437195692,
+        -1.2193814734114712,
+        -4.8939617265349105,
+        0.08782476238264636
+      ],
+      "position_error": 5.520079524937554,
+      "mass_error": 0.0608234020824643,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c019",
+      "case_index": 211,
+      "stratum_index": 3,
+      "range_r": 4.878504256995157,
+      "mass": 0.04814940968158656,
+      "mean": [
+        -8.720725492425627,
+        -4.748254326548309,
+        7.924793271962493,
+        0.1101999691182591
+      ],
+      "position_error": 4.267486381761741,
+      "mass_error": 0.062050559436672544,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c020",
+      "case_index": 212,
+      "stratum_index": 3,
+      "range_r": 5.015217639104486,
+      "mass": 0.07619331968590154,
+      "mean": [
+        -2.9330644432139477,
+        -0.6272331110371444,
+        -8.653931754864367,
+        0.08664865741185555
+      ],
+      "position_error": 0.5647464500826438,
+      "mass_error": 0.010455337725954014,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c021",
+      "case_index": 213,
+      "stratum_index": 3,
+      "range_r": 4.266775748816058,
+      "mass": 0.05073969347490142,
+      "mean": [
+        2.7966685204488035,
+        -6.424650562356339,
+        -1.6448607550715941,
+        0.049835583141580306
+      ],
+      "position_error": 0.3371446234833036,
+      "mass_error": 0.0009041103333211134,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c022",
+      "case_index": 214,
+      "stratum_index": 3,
+      "range_r": 4.593704123127046,
+      "mass": 0.042580505019724275,
+      "mean": [
+        -0.7613057267914101,
+        9.764067901756892,
+        -6.039753961511046,
+        0.09498948814103522
+      ],
+      "position_error": 3.5754115913538524,
+      "mass_error": 0.05240898312131095,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c023",
+      "case_index": 215,
+      "stratum_index": 3,
+      "range_r": 4.467723881909619,
+      "mass": 0.055929130584078925,
+      "mean": [
+        2.614745466412561,
+        -6.684715797781495,
+        5.762673242554147,
+        0.0842883229563022
+      ],
+      "position_error": 1.4929856706893592,
+      "mass_error": 0.02835919237222328,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c024",
+      "case_index": 216,
+      "stratum_index": 3,
+      "range_r": 4.535139674139472,
+      "mass": 0.06042027429857213,
+      "mean": [
+        -3.667869899251011,
+        5.608517864274066,
+        -3.073629270170754,
+        0.05462967167779705
+      ],
+      "position_error": 0.4833635674695012,
+      "mass_error": 0.005790602620775076,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c025",
+      "case_index": 217,
+      "stratum_index": 3,
+      "range_r": 4.193072977194739,
+      "mass": 0.020567963179396204,
+      "mean": [
+        0.906069676446514,
+        -5.893879390973821,
+        5.2263733799635865,
+        0.0310822004456285
+      ],
+      "position_error": 0.7799089014696302,
+      "mass_error": 0.010514237266232296,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c026",
+      "case_index": 218,
+      "stratum_index": 3,
+      "range_r": 4.302729417258674,
+      "mass": 0.033436934267596696,
+      "mean": [
+        -1.4412335924287412,
+        -6.075080864762999,
+        -2.6306374371155794,
+        0.030326732484196622
+      ],
+      "position_error": 0.7079794836140754,
+      "mass_error": 0.003110201783400074,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c027",
+      "case_index": 219,
+      "stratum_index": 3,
+      "range_r": 4.304111962589879,
+      "mass": 0.026140606102463347,
+      "mean": [
+        -2.471667745164097,
+        -12.018201451272002,
+        -4.937133754956243,
+        0.08690905446393968
+      ],
+      "position_error": 5.787063660422588,
+      "mass_error": 0.06076844836147633,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c028",
+      "case_index": 220,
+      "stratum_index": 3,
+      "range_r": 4.363406571868525,
+      "mass": 0.030513048623088797,
+      "mean": [
+        9.544752293848687,
+        -6.6576048959658145,
+        0.011105047103463354,
+        0.07989825609779382
+      ],
+      "position_error": 4.096674658843883,
+      "mass_error": 0.04938520747470502,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c029",
+      "case_index": 221,
+      "stratum_index": 3,
+      "range_r": 4.527023476330975,
+      "mass": 0.022896578690693153,
+      "mean": [
+        7.9022395455728045,
+        9.000823538297356,
+        10.911453257050796,
+        0.10333539111723944
+      ],
+      "position_error": 8.680835891435638,
+      "mass_error": 0.08043881242654628,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c030",
+      "case_index": 222,
+      "stratum_index": 3,
+      "range_r": 4.419793717494973,
+      "mass": 0.06275248010191897,
+      "mean": [
+        6.730267736754109,
+        -1.5729075964846062,
+        -4.421227846579959,
+        0.07530511358666313
+      ],
+      "position_error": 0.5826923963918649,
+      "mass_error": 0.012552633484744155,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c031",
+      "case_index": 223,
+      "stratum_index": 3,
+      "range_r": 5.032499342315181,
+      "mass": 0.06748955283438789,
+      "mean": [
+        -1.0616138659078282,
+        8.52447390235487,
+        0.16046090005668656,
+        0.06892017118259706
+      ],
+      "position_error": 0.27444016933111154,
+      "mass_error": 0.0014306183482091783,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c032",
+      "case_index": 224,
+      "stratum_index": 3,
+      "range_r": 4.0165087788194285,
+      "mass": 0.053252713987682464,
+      "mean": [
+        -1.6645366500295875,
+        1.2346411397026786,
+        8.304173135610922,
+        0.08204210733747158
+      ],
+      "position_error": 1.615459881823624,
+      "mass_error": 0.028789393349789118,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c033",
+      "case_index": 225,
+      "stratum_index": 3,
+      "range_r": 4.1861604130540675,
+      "mass": 0.061644624596371954,
+      "mean": [
+        -0.019007624591481278,
+        -4.198055526982317,
+        -7.253551445304817,
+        0.08420666969812254
+      ],
+      "position_error": 1.2297097184157535,
+      "mass_error": 0.02256204510175059,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c034",
+      "case_index": 226,
+      "stratum_index": 3,
+      "range_r": 4.595464076660448,
+      "mass": 0.05545812535155732,
+      "mean": [
+        -6.476422646969741,
+        7.89706127802697,
+        2.060477877098928,
+        0.09661813088063768
+      ],
+      "position_error": 2.4987292597412094,
+      "mass_error": 0.04116000552908036,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c035",
+      "case_index": 227,
+      "stratum_index": 3,
+      "range_r": 4.1419950596284725,
+      "mass": 0.03261830524704113,
+      "mean": [
+        12.776627941557882,
+        2.619219366154746,
+        -1.248298109881415,
+        0.1035199012807715
+      ],
+      "position_error": 5.95174940379553,
+      "mass_error": 0.07090159603373036,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c036",
+      "case_index": 228,
+      "stratum_index": 3,
+      "range_r": 4.659343506413873,
+      "mass": 0.06061292503125822,
+      "mean": [
+        -0.8348388320630693,
+        5.4688071632230955,
+        -8.07059201037091,
+        0.0905369110892079
+      ],
+      "position_error": 1.7318284590861608,
+      "mass_error": 0.02992398605794968,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c037",
+      "case_index": 229,
+      "stratum_index": 3,
+      "range_r": 4.830514653730267,
+      "mass": 0.0671640317756192,
+      "mean": [
+        4.967416703941523,
+        -8.920650261167602,
+        3.4748075595819907,
+        0.10729819204087246
+      ],
+      "position_error": 2.5243679024555536,
+      "mass_error": 0.04013416026525325,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c038",
+      "case_index": 230,
+      "stratum_index": 3,
+      "range_r": 4.542980217427239,
+      "mass": 0.037046305509929385,
+      "mean": [
+        5.32333860166664,
+        1.7749843094894413,
+        -8.74620304721485,
+        0.0668761001854433
+      ],
+      "position_error": 2.568393858155071,
+      "mass_error": 0.02982979467551391,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c039",
+      "case_index": 231,
+      "stratum_index": 3,
+      "range_r": 4.567986711577862,
+      "mass": 0.02887500748427462,
+      "mean": [
+        -10.893262148217937,
+        -6.021783379265943,
+        -0.18694675299164937,
+        0.0763649519863668
+      ],
+      "position_error": 4.590454705220313,
+      "mass_error": 0.04748994450209217,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c040",
+      "case_index": 232,
+      "stratum_index": 3,
+      "range_r": 4.594188671460219,
+      "mass": 0.044857206927653076,
+      "mean": [
+        -3.7983529663815174,
+        5.413368597647332,
+        7.1111226566401715,
+        0.06763207000150548
+      ],
+      "position_error": 1.8376141631534588,
+      "mass_error": 0.022774863073852403,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c041",
+      "case_index": 233,
+      "stratum_index": 3,
+      "range_r": 4.000363548724862,
+      "mass": 0.03429036214360673,
+      "mean": [
+        -4.049666530903738,
+        11.580592229132952,
+        -0.42274073911131366,
+        0.10582412322539454
+      ],
+      "position_error": 5.423320249992667,
+      "mass_error": 0.07153376108178781,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c042",
+      "case_index": 234,
+      "stratum_index": 3,
+      "range_r": 4.4465184837637315,
+      "mass": 0.022563152816287103,
+      "mean": [
+        2.9641336051151512,
+        8.032325779683651,
+        11.818982867271224,
+        0.09000232184479845
+      ],
+      "position_error": 6.93187724473112,
+      "mass_error": 0.06743916902851135,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c043",
+      "case_index": 235,
+      "stratum_index": 3,
+      "range_r": 4.769579716322087,
+      "mass": 0.02480657701293032,
+      "mean": [
+        -0.935734923848303,
+        7.589852557971034,
+        -12.469774375814248,
+        0.08382900580865238
+      ],
+      "position_error": 6.4122965841051105,
+      "mass_error": 0.05902242879572206,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c044",
+      "case_index": 236,
+      "stratum_index": 3,
+      "range_r": 4.827117653420277,
+      "mass": 0.06107495171946279,
+      "mean": [
+        5.480175995370265,
+        -8.244522856902025,
+        -2.8223077034086033,
+        0.09526114223195921
+      ],
+      "position_error": 1.9350080195864339,
+      "mass_error": 0.03418619051249642,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c045",
+      "case_index": 237,
+      "stratum_index": 3,
+      "range_r": 4.74663924030615,
+      "mass": 0.06278208667586473,
+      "mean": [
+        4.970279739380392,
+        6.754527757014667,
+        4.477891316372394,
+        0.08951640553429965
+      ],
+      "position_error": 1.3575596136121715,
+      "mass_error": 0.026734318858434927,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c046",
+      "case_index": 238,
+      "stratum_index": 3,
+      "range_r": 4.96367628837372,
+      "mass": 0.06837478050875324,
+      "mean": [
+        7.151992761137607,
+        -5.378882646701655,
+        -4.761354096556707,
+        0.09729701537212213
+      ],
+      "position_error": 1.5466629805482812,
+      "mass_error": 0.02892223486336888,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c047",
+      "case_index": 239,
+      "stratum_index": 3,
+      "range_r": 4.377896569088265,
+      "mass": 0.07503736408355392,
+      "mean": [
+        -1.3191222109742209,
+        0.05108986175340953,
+        -7.825763605461947,
+        0.08482012617640554
+      ],
+      "position_error": 0.3728676050120635,
+      "mass_error": 0.009782762092851616,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c048",
+      "case_index": 240,
+      "stratum_index": 3,
+      "range_r": 4.321874238312983,
+      "mass": 0.0629135483826787,
+      "mean": [
+        5.066275488916757,
+        4.933887765116851,
+        5.860540288384229,
+        0.09424896993275543
+      ],
+      "position_error": 1.728447034138649,
+      "mass_error": 0.031335421550076736,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c049",
+      "case_index": 241,
+      "stratum_index": 3,
+      "range_r": 4.1963151668981995,
+      "mass": 0.07344799045087164,
+      "mean": [
+        7.913579616828858,
+        0.006289531398665849,
+        -2.497802255980457,
+        0.09928146980497464
+      ],
+      "position_error": 1.0350420410325647,
+      "mass_error": 0.025833479354103003,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c050",
+      "case_index": 242,
+      "stratum_index": 3,
+      "range_r": 4.246947834785182,
+      "mass": 0.021922953181189506,
+      "mean": [
+        9.650174381282861,
+        7.971441755495187,
+        -10.217691814927784,
+        0.10279716702946054
+      ],
+      "position_error": 8.841488124111999,
+      "mass_error": 0.08087421384827104,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c051",
+      "case_index": 243,
+      "stratum_index": 3,
+      "range_r": 4.73246902753286,
+      "mass": 0.05493441611370296,
+      "mean": [
+        -1.1293946709368823,
+        4.938859459082297,
+        8.301693014495516,
+        0.08018645739698853
+      ],
+      "position_error": 1.5494125138905692,
+      "mass_error": 0.02525204128328557,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c052",
+      "case_index": 244,
+      "stratum_index": 3,
+      "range_r": 4.430866659450941,
+      "mass": 0.026357011680646136,
+      "mean": [
+        -5.147599709069608,
+        -11.322100053588054,
+        3.0665918381731148,
+        0.08359789018952916
+      ],
+      "position_error": 5.181879685319968,
+      "mass_error": 0.05724087850888303,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c053",
+      "case_index": 245,
+      "stratum_index": 3,
+      "range_r": 4.879734893552885,
+      "mass": 0.07477018328773777,
+      "mean": [
+        5.335543904024582,
+        2.3322658920650445,
+        8.434827765157804,
+        0.11262298717398124
+      ],
+      "position_error": 1.8106871417108537,
+      "mass_error": 0.03785280388624347,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c054",
+      "case_index": 246,
+      "stratum_index": 3,
+      "range_r": 4.84812212043962,
+      "mass": 0.05274214482190442,
+      "mean": [
+        -2.2938479304781265,
+        -12.298056384803246,
+        -1.2399748211797492,
+        0.11394699668436187
+      ],
+      "position_error": 4.175663445484573,
+      "mass_error": 0.06120485186245745,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c055",
+      "case_index": 247,
+      "stratum_index": 3,
+      "range_r": 4.397282123749432,
+      "mass": 0.07270511388548614,
+      "mean": [
+        1.2613486282538289,
+        -7.1923290441577565,
+        -1.315978276335906,
+        0.07197842183183853
+      ],
+      "position_error": 0.29625050308728745,
+      "mass_error": 0.0007266920536476151,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c056",
+      "case_index": 248,
+      "stratum_index": 3,
+      "range_r": 4.228854539090639,
+      "mass": 0.020725001425764968,
+      "mean": [
+        8.345061295503324,
+        -7.266424524274202,
+        9.451975717571042,
+        0.0864450754872179
+      ],
+      "position_error": 7.258963067193686,
+      "mass_error": 0.06572007406145293,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c057",
+      "case_index": 249,
+      "stratum_index": 3,
+      "range_r": 4.861040738044784,
+      "mass": 0.032520592060487054,
+      "mean": [
+        12.735855393152592,
+        4.423369543602718,
+        -2.7708740970850125,
+        0.08712787897294579
+      ],
+      "position_error": 5.416290160291494,
+      "mass_error": 0.05460728691245873,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c058",
+      "case_index": 250,
+      "stratum_index": 3,
+      "range_r": 4.507446809260319,
+      "mass": 0.03853022862055299,
+      "mean": [
+        9.402422598264925,
+        -2.069971455216545,
+        -9.173303802917747,
+        0.12020260187114257
+      ],
+      "position_error": 5.517996309246108,
+      "mass_error": 0.08167237325058957,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c059",
+      "case_index": 251,
+      "stratum_index": 3,
+      "range_r": 4.957305872763566,
+      "mass": 0.022833930195420828,
+      "mean": [
+        -12.72154877935697,
+        -9.267554385979553,
+        -2.1435858534116923,
+        0.08609092948605868
+      ],
+      "position_error": 7.411187044754311,
+      "mass_error": 0.06325699929063786,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c060",
+      "case_index": 252,
+      "stratum_index": 3,
+      "range_r": 4.073089907773025,
+      "mass": 0.030136912999381187,
+      "mean": [
+        -7.116560842715203,
+        -4.90634142130766,
+        7.457052746319124,
+        0.0819122851155863
+      ],
+      "position_error": 4.375509716274088,
+      "mass_error": 0.051775372116205115,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c061",
+      "case_index": 253,
+      "stratum_index": 3,
+      "range_r": 4.777026812166375,
+      "mass": 0.04200864804082135,
+      "mean": [
+        6.939270688242061,
+        4.681743147507304,
+        -4.49886551664771,
+        0.06064242996050416
+      ],
+      "position_error": 1.399396890225322,
+      "mass_error": 0.01863378191968281,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c062",
+      "case_index": 254,
+      "stratum_index": 3,
+      "range_r": 4.700592466873753,
+      "mass": 0.06561948358847322,
+      "mean": [
+        -3.3159307818484995,
+        8.488955113416303,
+        -1.9122692089085684,
+        0.09042291206470715
+      ],
+      "position_error": 1.177259096035295,
+      "mass_error": 0.02480342847623393,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s03-c063",
+      "case_index": 255,
+      "stratum_index": 3,
+      "range_r": 4.069021400522608,
+      "mass": 0.06667568719150295,
+      "mean": [
+        0.8285243684633843,
+        5.047739304707607,
+        -5.519374111903122,
+        0.07753063235869494
+      ],
+      "position_error": 0.531449224096536,
+      "mass_error": 0.010854945167191987,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c000",
+      "case_index": 256,
+      "stratum_index": 4,
+      "range_r": 5.367942764386126,
+      "mass": 0.043568450960616054,
+      "mean": [
+        1.2710899968388811,
+        13.281546566239339,
+        2.2073279120587794,
+        0.08895784191185589
+      ],
+      "position_error": 4.365192890461029,
+      "mass_error": 0.04538939095123984,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c001",
+      "case_index": 257,
+      "stratum_index": 4,
+      "range_r": 6.214649542946318,
+      "mass": 0.02315062843571804,
+      "mean": [
+        -4.080567377682729,
+        11.338873034916167,
+        13.177470726628089,
+        0.06524038145834461
+      ],
+      "position_error": 7.922283394685438,
+      "mass_error": 0.042089753022626575,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c002",
+      "case_index": 258,
+      "stratum_index": 4,
+      "range_r": 5.721397631306895,
+      "mass": 0.041669143810037286,
+      "mean": [
+        -2.100582564749087,
+        1.6104991099503734,
+        -13.447682052085808,
+        0.07420774886726492
+      ],
+      "position_error": 4.0121805677531865,
+      "mass_error": 0.03253860505722763,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c003",
+      "case_index": 259,
+      "stratum_index": 4,
+      "range_r": 5.138796548292852,
+      "mass": 0.06070869010218388,
+      "mean": [
+        6.44782322630548,
+        -6.821191139465237,
+        -1.4978152770009732,
+        0.07396510670594338
+      ],
+      "position_error": 0.6149272439137428,
+      "mass_error": 0.013256416603759494,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c004",
+      "case_index": 260,
+      "stratum_index": 4,
+      "range_r": 5.053816968361935,
+      "mass": 0.07923334680131855,
+      "mean": [
+        -8.817294241945238,
+        1.7492420900471957,
+        -6.2517064774707345,
+        0.12528402633243702
+      ],
+      "position_error": 2.2652115652635034,
+      "mass_error": 0.046050679531118466,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c005",
+      "case_index": 261,
+      "stratum_index": 4,
+      "range_r": 5.72957650068819,
+      "mass": 0.025309616994921225,
+      "mean": [
+        -12.986567931924577,
+        -8.652003119300453,
+        8.991967329376571,
+        0.0963168397334485
+      ],
+      "position_error": 8.141328974581139,
+      "mass_error": 0.07100722273852728,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c006",
+      "case_index": 262,
+      "stratum_index": 4,
+      "range_r": 5.390726071522166,
+      "mass": 0.021456132206331576,
+      "mean": [
+        -2.3037930861740805,
+        3.343602144132431,
+        13.482087433823418,
+        0.048367656439129846
+      ],
+      "position_error": 5.13912285664046,
+      "mass_error": 0.02691152423279827,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c007",
+      "case_index": 263,
+      "stratum_index": 4,
+      "range_r": 5.982988611553343,
+      "mass": 0.06536571419172313,
+      "mean": [
+        7.922764543261587,
+        -2.984201036827439,
+        -7.8926641528226105,
+        0.08933228951664265
+      ],
+      "position_error": 1.3953030945582023,
+      "mass_error": 0.023966575324919526,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c008",
+      "case_index": 264,
+      "stratum_index": 4,
+      "range_r": 5.682308564951389,
+      "mass": 0.07252905935508257,
+      "mean": [
+        0.4782812569993466,
+        -9.61113098992233,
+        6.457460072761557,
+        0.10356600186459863
+      ],
+      "position_error": 1.7956935190850076,
+      "mass_error": 0.031036942509516066,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c009",
+      "case_index": 265,
+      "stratum_index": 4,
+      "range_r": 5.588851765320131,
+      "mass": 0.06692556356749903,
+      "mean": [
+        4.456175143651085,
+        -5.7053506770428175,
+        -9.388601373838405,
+        0.10143529312814578
+      ],
+      "position_error": 2.239375507054723,
+      "mass_error": 0.034509729560646754,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c010",
+      "case_index": 266,
+      "stratum_index": 4,
+      "range_r": 5.439259700472866,
+      "mass": 0.07585874187593811,
+      "mean": [
+        2.9915499129920136,
+        -8.146462877382472,
+        -6.447827989114177,
+        0.10036672505346629
+      ],
+      "position_error": 1.5845359639706438,
+      "mass_error": 0.024507983177528184,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c011",
+      "case_index": 267,
+      "stratum_index": 4,
+      "range_r": 5.769415473138884,
+      "mass": 0.03298201744360809,
+      "mean": [
+        1.9797755355629223,
+        13.723139534637756,
+        -2.207316289893992,
+        0.06499806583824734
+      ],
+      "position_error": 4.0581782198983305,
+      "mass_error": 0.03201604839463925,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c012",
+      "case_index": 268,
+      "stratum_index": 4,
+      "range_r": 5.442426400245507,
+      "mass": 0.05587442375301817,
+      "mean": [
+        4.016021734120113,
+        -11.145483916087889,
+        5.264817268143619,
+        0.10603135432095083
+      ],
+      "position_error": 3.6360247640352297,
+      "mass_error": 0.05015693056793266,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c013",
+      "case_index": 269,
+      "stratum_index": 4,
+      "range_r": 5.825214775557931,
+      "mass": 0.020480921190960937,
+      "mean": [
+        -7.322842209798345,
+        -11.767742732247406,
+        11.301654964178562,
+        0.07246726075179091
+      ],
+      "position_error": 7.9551326664377635,
+      "mass_error": 0.05198633956082997,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c014",
+      "case_index": 270,
+      "stratum_index": 4,
+      "range_r": 5.638936354941747,
+      "mass": 0.0538384856069687,
+      "mean": [
+        12.005082649728829,
+        6.460436799331383,
+        4.075598593378599,
+        0.11505755018518507
+      ],
+      "position_error": 4.572225133982161,
+      "mass_error": 0.06121906457821637,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c015",
+      "case_index": 271,
+      "stratum_index": 4,
+      "range_r": 5.810339461353247,
+      "mass": 0.033872338360728886,
+      "mean": [
+        -7.412141249943902,
+        9.827114612184634,
+        -9.476451190165545,
+        0.09088237442498102
+      ],
+      "position_error": 6.145309857052326,
+      "mass_error": 0.05701003606425214,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c016",
+      "case_index": 272,
+      "stratum_index": 4,
+      "range_r": 5.332099099763293,
+      "mass": 0.05281511795933092,
+      "mean": [
+        11.484845137209756,
+        5.732926570421598,
+        2.82408951394421,
+        0.10755543981743658
+      ],
+      "position_error": 3.928598326971811,
+      "mass_error": 0.05474032185810566,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c017",
+      "case_index": 273,
+      "stratum_index": 4,
+      "range_r": 6.189230163129731,
+      "mass": 0.028380238405000945,
+      "mean": [
+        10.223419217616774,
+        11.995879125262112,
+        11.889696564087682,
+        0.102291357967458
+      ],
+      "position_error": 9.178405660949702,
+      "mass_error": 0.07391111956245705,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c018",
+      "case_index": 274,
+      "stratum_index": 4,
+      "range_r": 6.195489859731739,
+      "mass": 0.02103843055303156,
+      "mean": [
+        -11.124825213052576,
+        12.875908183931536,
+        -5.237814281199845,
+        0.0528062477788492
+      ],
+      "position_error": 7.6912083149002735,
+      "mass_error": 0.031767817225817646,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c019",
+      "case_index": 275,
+      "stratum_index": 4,
+      "range_r": 5.763696358202399,
+      "mass": 0.06940318013462898,
+      "mean": [
+        -0.5140626526691973,
+        7.63529487478737,
+        7.9653042111139385,
+        0.08701158533950597
+      ],
+      "position_error": 1.1014626365285969,
+      "mass_error": 0.017608405204876984,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c020",
+      "case_index": 276,
+      "stratum_index": 4,
+      "range_r": 5.223330847120442,
+      "mass": 0.03196475707190673,
+      "mean": [
+        9.872733003730284,
+        -4.058809602237653,
+        10.344144706013358,
+        0.09657660182144184
+      ],
+      "position_error": 6.023170655494265,
+      "mass_error": 0.06461184474953512,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c021",
+      "case_index": 277,
+      "stratum_index": 4,
+      "range_r": 5.9651746499498275,
+      "mass": 0.07376596786108815,
+      "mean": [
+        -11.277106531484025,
+        -1.9664153612785211,
+        -5.153010251120918,
+        0.11307332581684762
+      ],
+      "position_error": 2.286266709317212,
+      "mass_error": 0.03930735795575947,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c022",
+      "case_index": 278,
+      "stratum_index": 4,
+      "range_r": 5.107331960726331,
+      "mass": 0.023402229282128578,
+      "mean": [
+        -10.054222855299045,
+        10.966076802299458,
+        -9.308903561004364,
+        0.10569841599024998
+      ],
+      "position_error": 8.889732512128438,
+      "mass_error": 0.0822961867081214,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c023",
+      "case_index": 279,
+      "stratum_index": 4,
+      "range_r": 6.026367784317219,
+      "mass": 0.06585237244630776,
+      "mean": [
+        -9.47614916409544,
+        -0.987061087323976,
+        8.976949749356988,
+        0.11195343804125923
+      ],
+      "position_error": 2.7303110118467884,
+      "mass_error": 0.046101065594951474,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c024",
+      "case_index": 280,
+      "stratum_index": 4,
+      "range_r": 6.019888283712218,
+      "mass": 0.03284112854918213,
+      "mean": [
+        -8.988873811345414,
+        2.6198592590931615,
+        12.809768783912581,
+        0.08182470724299168
+      ],
+      "position_error": 5.523629943004965,
+      "mass_error": 0.04898357869380955,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c025",
+      "case_index": 281,
+      "stratum_index": 4,
+      "range_r": 5.3649077674821894,
+      "mass": 0.031655083445866296,
+      "mean": [
+        4.934711689782275,
+        5.364714103082603,
+        -12.56986544619586,
+        0.07252679598560643
+      ],
+      "position_error": 5.311657808247229,
+      "mass_error": 0.04087171253974014,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c026",
+      "case_index": 282,
+      "stratum_index": 4,
+      "range_r": 6.2551513139977875,
+      "mass": 0.032795894096450944,
+      "mean": [
+        -12.69755297364755,
+        -2.940633656301745,
+        12.176815564390292,
+        0.09735388205159164
+      ],
+      "position_error": 7.013962059340009,
+      "mass_error": 0.0645579879551407,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c027",
+      "case_index": 283,
+      "stratum_index": 4,
+      "range_r": 6.239065556030187,
+      "mass": 0.06270627587994525,
+      "mean": [
+        6.699493565519304,
+        4.204608708405903,
+        9.083331064624566,
+        0.07627530959127718
+      ],
+      "position_error": 1.6340403988435408,
+      "mass_error": 0.013569033711331932,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c028",
+      "case_index": 284,
+      "stratum_index": 4,
+      "range_r": 6.278290077636538,
+      "mass": 0.048056918678841466,
+      "mean": [
+        -3.152684811431673,
+        -12.894002383138448,
+        4.603108204446458,
+        0.081922321063733
+      ],
+      "position_error": 3.304441143822738,
+      "mass_error": 0.03386540238489153,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c029",
+      "case_index": 285,
+      "stratum_index": 4,
+      "range_r": 5.481419040427812,
+      "mass": 0.05506082906390452,
+      "mean": [
+        3.8632239314173624,
+        3.586671842580287,
+        -12.412078534373267,
+        0.11175980220837654
+      ],
+      "position_error": 4.038483190521254,
+      "mass_error": 0.056698973144472024,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c030",
+      "case_index": 286,
+      "stratum_index": 4,
+      "range_r": 5.5433390886144736,
+      "mass": 0.027504337693687708,
+      "mean": [
+        -1.7538413596733335,
+        -5.1201197740334585,
+        -12.887812545899434,
+        0.06633453866063638
+      ],
+      "position_error": 4.987824377439812,
+      "mass_error": 0.03883020096694867,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c031",
+      "case_index": 287,
+      "stratum_index": 4,
+      "range_r": 5.651089259152432,
+      "mass": 0.02154054862999556,
+      "mean": [
+        2.5653055027148732,
+        -13.369829430402834,
+        1.7629461449672572,
+        0.048371592830421126
+      ],
+      "position_error": 4.481114023035146,
+      "mass_error": 0.026831044200425567,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c032",
+      "case_index": 288,
+      "stratum_index": 4,
+      "range_r": 5.14517021645393,
+      "mass": 0.0748980917085279,
+      "mean": [
+        2.434232446337072,
+        -10.953896868654324,
+        1.9375961750544548,
+        0.11871488473511072
+      ],
+      "position_error": 2.505479761459189,
+      "mass_error": 0.04381679302658281,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c033",
+      "case_index": 289,
+      "stratum_index": 4,
+      "range_r": 6.051487645399859,
+      "mass": 0.026502244598885786,
+      "mean": [
+        11.509659121290106,
+        5.011076161913685,
+        12.902170978635654,
+        0.06545249748177406
+      ],
+      "position_error": 7.530166511618832,
+      "mass_error": 0.03895025288288828,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c034",
+      "case_index": 290,
+      "stratum_index": 4,
+      "range_r": 5.907635666972,
+      "mass": 0.06616605830867918,
+      "mean": [
+        -11.479555208467707,
+        -3.134443971445087,
+        -1.7501943071942134,
+        0.1030676495135883
+      ],
+      "position_error": 1.7998189263598126,
+      "mass_error": 0.036901591204909115,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c035",
+      "case_index": 291,
+      "stratum_index": 4,
+      "range_r": 6.18927916052159,
+      "mass": 0.045605541098035524,
+      "mean": [
+        1.4975668184636015,
+        13.212549572579952,
+        4.296594161038814,
+        0.08448346711782802
+      ],
+      "position_error": 3.350417856347475,
+      "mass_error": 0.038877926019792494,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c036",
+      "case_index": 292,
+      "stratum_index": 4,
+      "range_r": 6.077116723466913,
+      "mass": 0.06288494968661143,
+      "mean": [
+        6.3110767550601725,
+        7.870826702964933,
+        -3.9888703162639167,
+        0.06522537216496418
+      ],
+      "position_error": 0.5402251202756457,
+      "mass_error": 0.002340422478352755,
+      "passed": true,
+      "scenario_passed": true
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c037",
+      "case_index": 293,
+      "stratum_index": 4,
+      "range_r": 5.920667567308445,
+      "mass": 0.05279450229182418,
+      "mean": [
+        -13.103735402225796,
+        2.484252083428732,
+        0.0016460594462640477,
+        0.09695475984117437
+      ],
+      "position_error": 3.394633781916079,
+      "mass_error": 0.044160257549350185,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c038",
+      "case_index": 294,
+      "stratum_index": 4,
+      "range_r": 5.338752942495949,
+      "mass": 0.038043717849575207,
+      "mean": [
+        -12.325717835558791,
+        -1.1191880828760632,
+        8.063035266622556,
+        0.09497156143854374
+      ],
+      "position_error": 5.6434260708031445,
+      "mass_error": 0.05692784358896853,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c039",
+      "case_index": 295,
+      "stratum_index": 4,
+      "range_r": 5.067960434565823,
+      "mass": 0.024138188996152474,
+      "mean": [
+        8.133859848520952,
+        -8.319214814865653,
+        -11.609387623416389,
+        0.09261236778093428
+      ],
+      "position_error": 7.857423055930376,
+      "mass_error": 0.0684741787847818,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c040",
+      "case_index": 296,
+      "stratum_index": 4,
+      "range_r": 5.697275873539924,
+      "mass": 0.0343635831541173,
+      "mean": [
+        11.254401511221245,
+        12.901472909150826,
+        -2.3598275947935483,
+        0.09936622771837367
+      ],
+      "position_error": 7.590152701336937,
+      "mass_error": 0.06500264456425636,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c041",
+      "case_index": 297,
+      "stratum_index": 4,
+      "range_r": 5.296399475056426,
+      "mass": 0.07568226151320141,
+      "mean": [
+        -11.25646757326463,
+        2.5736112530920727,
+        1.003459800308149,
+        0.12201016988105284
+      ],
+      "position_error": 2.447533539881468,
+      "mass_error": 0.04632790836785143,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c042",
+      "case_index": 298,
+      "stratum_index": 4,
+      "range_r": 6.028659198150339,
+      "mass": 0.03303061577850256,
+      "mean": [
+        7.876854181140904,
+        -13.122274717761332,
+        0.47810776872351246,
+        0.0804531120838152
+      ],
+      "position_error": 4.900555092980305,
+      "mass_error": 0.04742249630531264,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c043",
+      "case_index": 299,
+      "stratum_index": 4,
+      "range_r": 5.805737807834252,
+      "mass": 0.036314447990332906,
+      "mean": [
+        -13.625256649379523,
+        -6.515873595109098,
+        -3.3219934136060276,
+        0.09486201490162043
+      ],
+      "position_error": 5.512196164149187,
+      "mass_error": 0.05854756691128752,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c044",
+      "case_index": 300,
+      "stratum_index": 4,
+      "range_r": 5.490347865660471,
+      "mass": 0.05918384669922196,
+      "mean": [
+        -5.940974004012351,
+        6.9192021923214675,
+        6.483909605132167,
+        0.08513589309817764
+      ],
+      "position_error": 1.7267940466216631,
+      "mass_error": 0.025952046398955674,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c045",
+      "case_index": 301,
+      "stratum_index": 4,
+      "range_r": 5.848708521291172,
+      "mass": 0.058882652212934504,
+      "mean": [
+        -5.7092307976724355,
+        12.792207863432141,
+        1.795375696611024,
+        0.11106537096185286
+      ],
+      "position_error": 4.230469507814045,
+      "mass_error": 0.052182718748918354,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c046",
+      "case_index": 302,
+      "stratum_index": 4,
+      "range_r": 5.360316460019944,
+      "mass": 0.05770644224924479,
+      "mean": [
+        7.651828194490929,
+        3.6374622604952522,
+        -9.160416943735074,
+        0.10619845401285649
+      ],
+      "position_error": 3.2999664696450703,
+      "mass_error": 0.0484920117636117,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c047",
+      "case_index": 303,
+      "stratum_index": 4,
+      "range_r": 5.8515659275200145,
+      "mass": 0.06741649140634187,
+      "mean": [
+        -9.648856994377663,
+        8.754974204719945,
+        -0.6963163745295565,
+        0.11324877782935194
+      ],
+      "position_error": 2.931972260420415,
+      "mass_error": 0.04583228642301007,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c048",
+      "case_index": 304,
+      "stratum_index": 4,
+      "range_r": 5.142259997505181,
+      "mass": 0.020103155708654643,
+      "mean": [
+        -13.292088138177542,
+        4.793255045487371,
+        -8.041047522406782,
+        0.07717713234698174
+      ],
+      "position_error": 7.502420361915288,
+      "mass_error": 0.0570739766383271,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c049",
+      "case_index": 305,
+      "stratum_index": 4,
+      "range_r": 5.143942713826765,
+      "mass": 0.03827811847731068,
+      "mean": [
+        7.040015149038926,
+        -13.091487430830048,
+        3.779943589533807,
+        0.11061104998205597
+      ],
+      "position_error": 6.451758206529293,
+      "mass_error": 0.07233293150474529,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c050",
+      "case_index": 306,
+      "stratum_index": 4,
+      "range_r": 5.553537431315973,
+      "mass": 0.0350054510389455,
+      "mean": [
+        13.562256346156031,
+        -10.19545919441851,
+        5.598990235068118,
+        0.10714267762102334
+      ],
+      "position_error": 8.401877930492502,
+      "mass_error": 0.07213722658207783,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c051",
+      "case_index": 307,
+      "stratum_index": 4,
+      "range_r": 5.189258265956476,
+      "mass": 0.031315961988840346,
+      "mean": [
+        -1.4837692791331523,
+        -4.095588736923259,
+        -5.726787397964625,
+        0.025200440376163723
+      ],
+      "position_error": 1.8931288386643104,
+      "mass_error": 0.0061155216126766235,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c052",
+      "case_index": 308,
+      "stratum_index": 4,
+      "range_r": 5.994138984516935,
+      "mass": 0.04939233968281427,
+      "mean": [
+        -7.831288453356058,
+        -6.281197861053219,
+        11.66612837198074,
+        0.10470645719828063
+      ],
+      "position_error": 5.21933026388363,
+      "mass_error": 0.05531411751546636,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c053",
+      "case_index": 309,
+      "stratum_index": 4,
+      "range_r": 5.30721158447698,
+      "mass": 0.05339763419389403,
+      "mean": [
+        3.758291720926248,
+        -4.083547490118287,
+        -11.37908440165373,
+        0.1060301901458879
+      ],
+      "position_error": 3.5322583445412943,
+      "mass_error": 0.05263255595199386,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c054",
+      "case_index": 310,
+      "stratum_index": 4,
+      "range_r": 5.963643667948956,
+      "mass": 0.05622107826551075,
+      "mean": [
+        -4.477050377696903,
+        11.048322251279512,
+        7.749619815907404,
+        0.11437280486743354
+      ],
+      "position_error": 3.9388903441472483,
+      "mass_error": 0.05815172660192278,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c055",
+      "case_index": 311,
+      "stratum_index": 4,
+      "range_r": 6.186869527758075,
+      "mass": 0.02238428090266859,
+      "mean": [
+        8.357927913525021,
+        -12.537613187501053,
+        10.193155053177529,
+        0.061560321323446
+      ],
+      "position_error": 8.130313757399582,
+      "mass_error": 0.03917604042077741,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c056",
+      "case_index": 312,
+      "stratum_index": 4,
+      "range_r": 5.285797799464302,
+      "mass": 0.071639898915932,
+      "mean": [
+        -9.035878084336586,
+        -5.486548133909739,
+        3.1152932771363853,
+        0.10613504397829195
+      ],
+      "position_error": 1.8689667107591073,
+      "mass_error": 0.03449514506235994,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c057",
+      "case_index": 313,
+      "stratum_index": 4,
+      "range_r": 5.594765036693693,
+      "mass": 0.05450634457343474,
+      "mean": [
+        7.7916192374937,
+        7.264514079215394,
+        -9.396172153227706,
+        0.11620262507508677
+      ],
+      "position_error": 4.54379292940483,
+      "mass_error": 0.06169628050165203,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c058",
+      "case_index": 314,
+      "stratum_index": 4,
+      "range_r": 5.995116511231922,
+      "mass": 0.02390626208740018,
+      "mean": [
+        -10.130685504671488,
+        13.335649880426935,
+        1.0359109340449477,
+        0.0644572287419539
+      ],
+      "position_error": 6.681484234434587,
+      "mass_error": 0.040550966654553725,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c059",
+      "case_index": 315,
+      "stratum_index": 4,
+      "range_r": 5.185579438392921,
+      "mass": 0.046244585204333895,
+      "mean": [
+        5.158697635262513,
+        3.87770419697839,
+        11.6642744402699,
+        0.10931453796334772
+      ],
+      "position_error": 4.354548419634319,
+      "mass_error": 0.06306995275901384,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c060",
+      "case_index": 316,
+      "stratum_index": 4,
+      "range_r": 5.363968217023302,
+      "mass": 0.03351578060278969,
+      "mean": [
+        11.22154318605506,
+        4.2433918573298905,
+        11.618651527045555,
+        0.10554444792845626
+      ],
+      "position_error": 7.48963849680012,
+      "mass_error": 0.07202866732566657,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c061",
+      "case_index": 317,
+      "stratum_index": 4,
+      "range_r": 5.689940911994555,
+      "mass": 0.03122816315394699,
+      "mean": [
+        11.331410903056748,
+        9.761042841439739,
+        -3.7785069110556817,
+        0.08589551428457738
+      ],
+      "position_error": 5.637815874686842,
+      "mass_error": 0.05466735113063039,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c062",
+      "case_index": 318,
+      "stratum_index": 4,
+      "range_r": 5.759034475926116,
+      "mass": 0.060941074531810926,
+      "mean": [
+        5.108090106284974,
+        10.55699170525552,
+        7.80455188960294,
+        0.12264996639886114
+      ],
+      "position_error": 4.172250480321222,
+      "mass_error": 0.06170889186705021,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s04-c063",
+      "case_index": 319,
+      "stratum_index": 4,
+      "range_r": 5.602776209860987,
+      "mass": 0.03749173315795169,
+      "mean": [
+        8.476943846063424,
+        -9.939964436372737,
+        -9.361352627898626,
+        0.10215651547383815
+      ],
+      "position_error": 6.439674827238575,
+      "mass_error": 0.06466478231588646,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c000",
+      "case_index": 320,
+      "stratum_index": 5,
+      "range_r": 7.598456120394005,
+      "mass": 0.029615828540527408,
+      "mean": [
+        -11.169469871418759,
+        12.863106691059508,
+        -8.298576814850247,
+        0.06620929254699948
+      ],
+      "position_error": 7.276979335297677,
+      "mass_error": 0.036593464006472065,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c001",
+      "case_index": 321,
+      "stratum_index": 5,
+      "range_r": 7.922119220703565,
+      "mass": 0.04183612230131514,
+      "mean": [
+        12.44103506232559,
+        10.660341928781895,
+        11.089502114196408,
+        0.10784272099879422
+      ],
+      "position_error": 7.563746416164978,
+      "mass_error": 0.06600659869747907,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c002",
+      "case_index": 322,
+      "stratum_index": 5,
+      "range_r": 6.647338232258629,
+      "mass": 0.045798058188807,
+      "mean": [
+        3.9309322309045553,
+        -9.86197911395677,
+        11.779581769807546,
+        0.09871555552458854
+      ],
+      "position_error": 4.4054833221673,
+      "mass_error": 0.052917497335781535,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c003",
+      "case_index": 323,
+      "stratum_index": 5,
+      "range_r": 6.566294235873135,
+      "mass": 0.03785119532091636,
+      "mean": [
+        -8.90417357229748,
+        -13.145994671042574,
+        -5.072768272336084,
+        0.09074968255482244
+      ],
+      "position_error": 5.681907213363006,
+      "mass_error": 0.052898487233906076,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c004",
+      "case_index": 324,
+      "stratum_index": 5,
+      "range_r": 6.6440768082418415,
+      "mass": 0.03331909076565695,
+      "mean": [
+        -3.7407614377674077,
+        13.50250862505423,
+        7.415398887856247,
+        0.07467158365101464
+      ],
+      "position_error": 4.4962463591942035,
+      "mass_error": 0.041352492885357695,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c005",
+      "case_index": 325,
+      "stratum_index": 5,
+      "range_r": 6.546415637324549,
+      "mass": 0.06617707052316163,
+      "mean": [
+        -6.914908045029543,
+        -12.260190163449428,
+        5.3862577477617375,
+        0.11944797667166485
+      ],
+      "position_error": 3.7339661882159523,
+      "mass_error": 0.053270906148503216,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c006",
+      "case_index": 326,
+      "stratum_index": 5,
+      "range_r": 7.387412588179359,
+      "mass": 0.044987262367523144,
+      "mean": [
+        2.658592161169548,
+        12.37764570643448,
+        -12.718462280335267,
+        0.08374529196736927
+      ],
+      "position_error": 5.30280407956923,
+      "mass_error": 0.038758029599846124,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c007",
+      "case_index": 327,
+      "stratum_index": 5,
+      "range_r": 7.40665780253894,
+      "mass": 0.06445813967860906,
+      "mean": [
+        -8.112229223942727,
+        1.0028018200895594,
+        13.060236740873334,
+        0.0890178953980856
+      ],
+      "position_error": 3.3926619541382554,
+      "mass_error": 0.02455975571947655,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c008",
+      "case_index": 328,
+      "stratum_index": 5,
+      "range_r": 6.357589518945596,
+      "mass": 0.026741251174853122,
+      "mean": [
+        5.551151978604976,
+        2.104510666426135,
+        13.531866117248951,
+        0.04625446791388332
+      ],
+      "position_error": 4.064601446973212,
+      "mass_error": 0.019513216739030195,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c009",
+      "case_index": 329,
+      "stratum_index": 5,
+      "range_r": 7.4419375234092175,
+      "mass": 0.023846913089650038,
+      "mean": [
+        11.55147925440402,
+        5.246955658977153,
+        -12.710846892876356,
+        0.060849129400504444
+      ],
+      "position_error": 6.452754634455104,
+      "mass_error": 0.0370022163108544,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c010",
+      "case_index": 330,
+      "stratum_index": 5,
+      "range_r": 6.9288071408504495,
+      "mass": 0.03983931450739095,
+      "mean": [
+        -13.00931599648756,
+        -3.411132392614023,
+        -12.530742586427346,
+        0.08942681816567263
+      ],
+      "position_error": 6.400562466086586,
+      "mass_error": 0.049587503658281684,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c011",
+      "case_index": 331,
+      "stratum_index": 5,
+      "range_r": 7.989064979929033,
+      "mass": 0.054053759353420334,
+      "mean": [
+        7.016509207991261,
+        4.4138552133382385,
+        -13.23623552742266,
+        0.07137594568462327
+      ],
+      "position_error": 1.8977080840062996,
+      "mass_error": 0.017322186331202936,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c012",
+      "case_index": 332,
+      "stratum_index": 5,
+      "range_r": 6.389716448735434,
+      "mass": 0.07702215064720912,
+      "mean": [
+        -10.334304691513607,
+        -4.5818689328217275,
+        3.477787767838054,
+        0.09363786897802502
+      ],
+      "position_error": 1.0599124397998696,
+      "mass_error": 0.016615718330815904,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c013",
+      "case_index": 333,
+      "stratum_index": 5,
+      "range_r": 7.1523667543457785,
+      "mass": 0.02360686239203731,
+      "mean": [
+        -10.21728720908969,
+        -12.500191432018187,
+        -9.364586566952578,
+        0.06103986449554768
+      ],
+      "position_error": 7.038505464001117,
+      "mass_error": 0.03743300210351037,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c014",
+      "case_index": 334,
+      "stratum_index": 5,
+      "range_r": 6.931770525117855,
+      "mass": 0.047156725702134174,
+      "mean": [
+        13.625646792302398,
+        4.920899320373569,
+        2.6433320126959776,
+        0.0699660775813555
+      ],
+      "position_error": 3.2981194506967744,
+      "mass_error": 0.022809351879221333,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c015",
+      "case_index": 335,
+      "stratum_index": 5,
+      "range_r": 7.36647167614266,
+      "mass": 0.025643974256343818,
+      "mean": [
+        -6.44084404213373,
+        10.309987736502867,
+        -12.591233236156153,
+        0.041615378591546626
+      ],
+      "position_error": 6.719669324269086,
+      "mass_error": 0.015971404335202808,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c016",
+      "case_index": 336,
+      "stratum_index": 5,
+      "range_r": 7.204647239106843,
+      "mass": 0.03519568712535487,
+      "mean": [
+        -3.921050911305489,
+        9.540637546235658,
+        13.397261863117881,
+        0.06912969438528545
+      ],
+      "position_error": 5.122098483106704,
+      "mass_error": 0.03393400725993058,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c017",
+      "case_index": 337,
+      "stratum_index": 5,
+      "range_r": 7.66769465216857,
+      "mass": 0.06923197674468298,
+      "mean": [
+        3.876803941611064,
+        -13.560231616150823,
+        -1.2893423877660442,
+        0.08909108546865775
+      ],
+      "position_error": 1.441180926495661,
+      "mass_error": 0.01985910872397477,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c018",
+      "case_index": 338,
+      "stratum_index": 5,
+      "range_r": 6.978994096012178,
+      "mass": 0.03594347075997882,
+      "mean": [
+        13.655772765578682,
+        5.0636272420758335,
+        -2.073120531237934,
+        0.053908190869199804
+      ],
+      "position_error": 3.4209096559246324,
+      "mass_error": 0.017964720109220983,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c019",
+      "case_index": 339,
+      "stratum_index": 5,
+      "range_r": 7.620679984598463,
+      "mass": 0.07564541009060378,
+      "mean": [
+        -12.746968033982816,
+        -8.812735353372195,
+        -1.0158087700567253,
+        0.10968833143372164
+      ],
+      "position_error": 2.9931118289692544,
+      "mass_error": 0.03404292134311786,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c020",
+      "case_index": 340,
+      "stratum_index": 5,
+      "range_r": 7.55887216418177,
+      "mass": 0.04313332989954653,
+      "mean": [
+        -13.635378259300104,
+        2.1119162577786983,
+        9.36242616232499,
+        0.07372028580819845
+      ],
+      "position_error": 3.813882860499617,
+      "mass_error": 0.030586955908651917,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c021",
+      "case_index": 341,
+      "stratum_index": 5,
+      "range_r": 7.586319484722584,
+      "mass": 0.02504135389902342,
+      "mean": [
+        -11.64436208497858,
+        12.430598086069962,
+        -2.735945025934851,
+        0.04752947764687567
+      ],
+      "position_error": 5.11812101747456,
+      "mass_error": 0.02248812374785225,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c022",
+      "case_index": 342,
+      "stratum_index": 5,
+      "range_r": 7.794940798801814,
+      "mass": 0.038358773148308704,
+      "mean": [
+        -13.145995457296276,
+        6.5459008627349355,
+        -4.854142425248386,
+        0.06270062788692646
+      ],
+      "position_error": 2.4539800868435613,
+      "mass_error": 0.024341854738617753,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c023",
+      "case_index": 343,
+      "stratum_index": 5,
+      "range_r": 7.719328142829899,
+      "mass": 0.0742052413562108,
+      "mean": [
+        10.885058117645588,
+        -4.610658869075139,
+        -11.490441255967614,
+        0.11586223525053607
+      ],
+      "position_error": 3.4315374028111973,
+      "mass_error": 0.04165699389432527,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c024",
+      "case_index": 344,
+      "stratum_index": 5,
+      "range_r": 6.646325023766638,
+      "mass": 0.06351927976176179,
+      "mean": [
+        5.649891364612667,
+        -7.210415596954744,
+        7.98171400720431,
+        0.0734038527388226
+      ],
+      "position_error": 1.2222803388520167,
+      "mass_error": 0.009884572977060815,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c025",
+      "case_index": 345,
+      "stratum_index": 5,
+      "range_r": 7.053580159604494,
+      "mass": 0.02303465972886791,
+      "mean": [
+        1.3359273025264329,
+        7.98038968064656,
+        13.349214628966116,
+        0.03529167352414775
+      ],
+      "position_error": 6.502528382696161,
+      "mass_error": 0.01225701379527984,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c026",
+      "case_index": 346,
+      "stratum_index": 5,
+      "range_r": 6.391879518322629,
+      "mass": 0.07140449916571052,
+      "mean": [
+        -7.142121020951303,
+        -8.759468947608855,
+        8.974736176349108,
+        0.11894050139784929
+      ],
+      "position_error": 3.3745916932255664,
+      "mass_error": 0.04753600223213876,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c027",
+      "case_index": 347,
+      "stratum_index": 5,
+      "range_r": 7.7631863256305715,
+      "mass": 0.022823706998319,
+      "mean": [
+        -10.324686936062118,
+        -10.013266239828015,
+        11.382597123019425,
+        0.037255047803618026
+      ],
+      "position_error": 6.429816390989572,
+      "mass_error": 0.014431340805299026,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c028",
+      "case_index": 348,
+      "stratum_index": 5,
+      "range_r": 6.529426011610588,
+      "mass": 0.07325677267921024,
+      "mean": [
+        -13.448287570629535,
+        1.9898205514075349,
+        4.813518817760568,
+        0.11493850122926572
+      ],
+      "position_error": 3.134493731531889,
+      "mass_error": 0.041681728550055475,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c029",
+      "case_index": 349,
+      "stratum_index": 5,
+      "range_r": 7.091163918139849,
+      "mass": 0.07202432686734671,
+      "mean": [
+        11.719392133015909,
+        7.314589003727729,
+        0.1974657190667852,
+        0.09710472144258622
+      ],
+      "position_error": 1.570572607971984,
+      "mass_error": 0.025080394575239515,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c030",
+      "case_index": 350,
+      "stratum_index": 5,
+      "range_r": 6.6907306984108486,
+      "mass": 0.053388050395622874,
+      "mean": [
+        -0.26300030747382996,
+        -9.07858688971013,
+        -10.67098155925163,
+        0.0884978098890309
+      ],
+      "position_error": 2.689992969557274,
+      "mass_error": 0.03510975949340803,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c031",
+      "case_index": 351,
+      "stratum_index": 5,
+      "range_r": 7.831973462086303,
+      "mass": 0.03206615039503176,
+      "mean": [
+        -4.876995243734375,
+        13.660117875050055,
+        -3.3107562825025227,
+        0.04702097098209723
+      ],
+      "position_error": 1.818145955260685,
+      "mass_error": 0.014954820587065473,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c032",
+      "case_index": 352,
+      "stratum_index": 5,
+      "range_r": 7.655517964442083,
+      "mass": 0.021548719447495302,
+      "mean": [
+        -2.665851983035837,
+        0.0924535048071998,
+        -12.648586352894215,
+        0.018755852196913194
+      ],
+      "position_error": 4.457471880175728,
+      "mass_error": 0.002792867250582108,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c033",
+      "case_index": 353,
+      "stratum_index": 5,
+      "range_r": 7.983844357151548,
+      "mass": 0.024272122523094932,
+      "mean": [
+        0.12961786696527922,
+        -7.8232512293277665,
+        -13.168730455217863,
+        0.0379643307142162
+      ],
+      "position_error": 3.09186512672328,
+      "mass_error": 0.013692208191121265,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c034",
+      "case_index": 354,
+      "stratum_index": 5,
+      "range_r": 6.484317999308905,
+      "mass": 0.02139696078106148,
+      "mean": [
+        0.7044312264145189,
+        -5.6708444370642805,
+        -13.6730158031469,
+        0.03914348233289033
+      ],
+      "position_error": 5.312149583802407,
+      "mass_error": 0.017746521551828848,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c035",
+      "case_index": 355,
+      "stratum_index": 5,
+      "range_r": 7.253276412291986,
+      "mass": 0.023950871906586374,
+      "mean": [
+        -3.166238844634993,
+        13.28777804272804,
+        7.756280160079206,
+        0.03813176303777788
+      ],
+      "position_error": 4.633831314954223,
+      "mass_error": 0.014180891131191503,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c036",
+      "case_index": 356,
+      "stratum_index": 5,
+      "range_r": 6.402834800494062,
+      "mass": 0.056358140453378086,
+      "mean": [
+        -7.551466948491893,
+        13.312860103499046,
+        1.255944983123322,
+        0.10858027173693138
+      ],
+      "position_error": 4.279382793578561,
+      "mass_error": 0.0522221312835533,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c037",
+      "case_index": 357,
+      "stratum_index": 5,
+      "range_r": 7.8004163622443725,
+      "mass": 0.05735971071264529,
+      "mean": [
+        12.684655142331584,
+        -1.5662509944407799,
+        -12.417739755223035,
+        0.09441993592283854
+      ],
+      "position_error": 4.559381442537373,
+      "mass_error": 0.03706022521019325,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c038",
+      "case_index": 358,
+      "stratum_index": 5,
+      "range_r": 7.440157394135561,
+      "mass": 0.03215875863244277,
+      "mean": [
+        6.235518484964134,
+        13.337665958398862,
+        -6.766763674190535,
+        0.05218845583118646
+      ],
+      "position_error": 4.174609868891796,
+      "mass_error": 0.020029697198743694,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c039",
+      "case_index": 359,
+      "stratum_index": 5,
+      "range_r": 7.233478465617649,
+      "mass": 0.05641912281184847,
+      "mean": [
+        -2.908116949965448,
+        11.093027845174976,
+        11.44998863234401,
+        0.1035032221177342
+      ],
+      "position_error": 4.040747960996367,
+      "mass_error": 0.04708409930588573,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c040",
+      "case_index": 360,
+      "stratum_index": 5,
+      "range_r": 6.69352040957851,
+      "mass": 0.03711772689880035,
+      "mean": [
+        13.085582823743032,
+        3.093404984521327,
+        2.0796408671270434,
+        0.056377495753804595
+      ],
+      "position_error": 2.2412437162923045,
+      "mass_error": 0.019259768855004245,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c041",
+      "case_index": 361,
+      "stratum_index": 5,
+      "range_r": 6.366428438051441,
+      "mass": 0.024253190562458463,
+      "mean": [
+        -6.40355009545212,
+        -5.130722166674279,
+        -13.097750391079677,
+        0.04583663291421474
+      ],
+      "position_error": 6.510875280085902,
+      "mass_error": 0.021583442351756278,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c042",
+      "case_index": 362,
+      "stratum_index": 5,
+      "range_r": 7.985057780059214,
+      "mass": 0.0649967232756824,
+      "mean": [
+        -5.124910148180017,
+        -10.85128046702964,
+        -12.488313223467767,
+        0.09732539173916747
+      ],
+      "position_error": 4.011738339515328,
+      "mass_error": 0.032328668463485075,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c043",
+      "case_index": 363,
+      "stratum_index": 5,
+      "range_r": 7.333533371840075,
+      "mass": 0.032628347238802397,
+      "mean": [
+        2.2107141027237462,
+        3.690927910944663,
+        -13.539489130565217,
+        0.03750473297560882
+      ],
+      "position_error": 2.4835865390860143,
+      "mass_error": 0.004876385736806425,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c044",
+      "case_index": 364,
+      "stratum_index": 5,
+      "range_r": 7.577993420253518,
+      "mass": 0.03482123568774228,
+      "mean": [
+        12.135413281636557,
+        1.592170812089221,
+        -8.494143572767838,
+        0.05707522536468314
+      ],
+      "position_error": 3.419017616023425,
+      "mass_error": 0.02225398967694086,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c045",
+      "case_index": 365,
+      "stratum_index": 5,
+      "range_r": 7.8205569025400345,
+      "mass": 0.049882876957032404,
+      "mean": [
+        -2.444537706259582,
+        -5.538509353307482,
+        13.847808579633739,
+        0.05952963333860308
+      ],
+      "position_error": 2.203779114450106,
+      "mass_error": 0.009646756381570677,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c046",
+      "case_index": 366,
+      "stratum_index": 5,
+      "range_r": 6.440898295255203,
+      "mass": 0.03678808651109884,
+      "mean": [
+        4.371909109637851,
+        12.211178423925816,
+        0.8330350153437002,
+        0.052416193625894156
+      ],
+      "position_error": 2.1072102966505617,
+      "mass_error": 0.015628107114795314,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c047",
+      "case_index": 367,
+      "stratum_index": 5,
+      "range_r": 6.954919814463596,
+      "mass": 0.04487903207686746,
+      "mean": [
+        3.4815446052428363,
+        -10.97988153183701,
+        12.548862438622676,
+        0.09915558454427685
+      ],
+      "position_error": 5.065534982306071,
+      "mass_error": 0.05427655246740939,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c048",
+      "case_index": 368,
+      "stratum_index": 5,
+      "range_r": 7.022202510175639,
+      "mass": 0.05593367269511796,
+      "mean": [
+        4.68740286291592,
+        0.07259924649930932,
+        13.358216606814853,
+        0.08239424715744113
+      ],
+      "position_error": 2.210265162217339,
+      "mass_error": 0.026460574462323173,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c049",
+      "case_index": 369,
+      "stratum_index": 5,
+      "range_r": 6.9465300569441615,
+      "mass": 0.034434436504806466,
+      "mean": [
+        13.107982271558404,
+        -5.444978117662766,
+        -8.977181459647314,
+        0.07082557001994143
+      ],
+      "position_error": 5.9587465702884135,
+      "mass_error": 0.03639113351513496,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c050",
+      "case_index": 370,
+      "stratum_index": 5,
+      "range_r": 6.934723111912066,
+      "mass": 0.05516893726591402,
+      "mean": [
+        6.76731120077811,
+        -11.165567575530241,
+        -12.095001066820267,
+        0.10870840520188253
+      ],
+      "position_error": 5.907687830050232,
+      "mass_error": 0.05353946793596851,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c051",
+      "case_index": 371,
+      "stratum_index": 5,
+      "range_r": 6.3734376361867495,
+      "mass": 0.04463888833158645,
+      "mean": [
+        6.684821472180399,
+        13.753893441371225,
+        -0.6743036729416512,
+        0.08731571811771881
+      ],
+      "position_error": 4.282517106610236,
+      "mass_error": 0.04267682978613236,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c052",
+      "case_index": 372,
+      "stratum_index": 5,
+      "range_r": 6.6928891008034865,
+      "mass": 0.05822838592401495,
+      "mean": [
+        3.0967918224133193,
+        13.334045828765875,
+        1.548009551013294,
+        0.08259102492518391
+      ],
+      "position_error": 2.43171127988095,
+      "mass_error": 0.024362639001168966,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c053",
+      "case_index": 373,
+      "stratum_index": 5,
+      "range_r": 6.96830900941305,
+      "mass": 0.02119655860648165,
+      "mean": [
+        -13.041651788081815,
+        9.380313524261153,
+        2.5730747729639543,
+        0.042212651301185795
+      ],
+      "position_error": 4.3700571962493715,
+      "mass_error": 0.021016092694704145,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c054",
+      "case_index": 374,
+      "stratum_index": 5,
+      "range_r": 6.404221066768138,
+      "mass": 0.02569276050385829,
+      "mean": [
+        -1.8476009160455193,
+        -11.8893444174083,
+        -12.709689339562726,
+        0.06345317056850536
+      ],
+      "position_error": 7.904480041219619,
+      "mass_error": 0.03776041006464707,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c055",
+      "case_index": 375,
+      "stratum_index": 5,
+      "range_r": 7.769683413032043,
+      "mass": 0.06963181251086073,
+      "mean": [
+        -13.682419304719012,
+        -5.057161133863703,
+        -3.686676814107127,
+        0.09251763590768562
+      ],
+      "position_error": 1.6148259068667252,
+      "mass_error": 0.022885823396824892,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c056",
+      "case_index": 376,
+      "stratum_index": 5,
+      "range_r": 7.692438189894009,
+      "mass": 0.029096944859859183,
+      "mean": [
+        -1.6347787785264702,
+        13.594082848110348,
+        2.0177178767496162,
+        0.032554999575074656
+      ],
+      "position_error": 1.6756204635771135,
+      "mass_error": 0.0034580547152154723,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c057",
+      "case_index": 377,
+      "stratum_index": 5,
+      "range_r": 6.485191643337045,
+      "mass": 0.021403360653905617,
+      "mean": [
+        0.30453271742060994,
+        13.121833540569225,
+        9.764858441840467,
+        0.045341571941088336
+      ],
+      "position_error": 5.234261242625531,
+      "mass_error": 0.02393821128718272,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c058",
+      "case_index": 378,
+      "stratum_index": 5,
+      "range_r": 7.460387458954171,
+      "mass": 0.025023392243453933,
+      "mean": [
+        13.505714106154622,
+        1.4775320012092965,
+        -5.362301136127962,
+        0.032619092372040664
+      ],
+      "position_error": 3.6065170778302362,
+      "mass_error": 0.007595700128586732,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c059",
+      "case_index": 379,
+      "stratum_index": 5,
+      "range_r": 7.203181038935211,
+      "mass": 0.0203993549902671,
+      "mean": [
+        2.4520571520120145,
+        0.7638493139608217,
+        -13.407015576248769,
+        0.026295742975567093
+      ],
+      "position_error": 5.298177962315231,
+      "mass_error": 0.005896387985299994,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c060",
+      "case_index": 380,
+      "stratum_index": 5,
+      "range_r": 6.796914713512574,
+      "mass": 0.0445704093977445,
+      "mean": [
+        13.508691443935955,
+        2.508075798095152,
+        -5.990808419302874,
+        0.06973094049559388
+      ],
+      "position_error": 3.7429991702408443,
+      "mass_error": 0.025160531097849374,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c061",
+      "case_index": 381,
+      "stratum_index": 5,
+      "range_r": 6.645235334030362,
+      "mass": 0.043926988960860266,
+      "mean": [
+        -6.803381758260131,
+        10.638459733706915,
+        -11.446592156583618,
+        0.10281485111987235
+      ],
+      "position_error": 5.714846076128953,
+      "mass_error": 0.05888786215901208,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c062",
+      "case_index": 382,
+      "stratum_index": 5,
+      "range_r": 6.889901421108154,
+      "mass": 0.02637117230390808,
+      "mean": [
+        -9.004128364318873,
+        13.390732379003634,
+        -4.758934071776916,
+        0.07710683742975363
+      ],
+      "position_error": 5.513358587010041,
+      "mass_error": 0.050735665125845555,
+      "passed": false,
+      "scenario_passed": false
+    },
+    {
+      "case_id": "echolocation-population-v1-release-s05-c063",
+      "case_index": 383,
+      "stratum_index": 5,
+      "range_r": 7.360450607715344,
+      "mass": 0.044354081272731286,
+      "mean": [
+        -11.531692609943487,
+        0.0527188045944534,
+        13.070514253278489,
+        0.08982765418590571
+      ],
+      "position_error": 5.097984939839155,
+      "mass_error": 0.04547357291317443,
+      "passed": false,
+      "scenario_passed": false
+    }
+  ]
+}
