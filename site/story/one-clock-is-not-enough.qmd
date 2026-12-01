@@ -3,10 +3,10 @@ title: "One Clock Is Not Enough"
 ---
 
 The last page ended with one number per clock. Compared with a reference far
-from everything, a clock says how much slower it runs, and in the model that
-fixes the potential where it sits. Suppose one clock runs slow by a known
-amount, and a single hidden mass is the cause. Near and light, or far and
-heavy?
+from everything, a clock says how much slower it runs. Without noise, that
+comparison would fix the potential where the clock sits. Suppose, then, that
+one clock runs slow by an exactly known amount, and a single hidden mass is
+the cause. Near and light, or far and heavy?
 
 ## Two worlds, one reading
 
@@ -16,13 +16,14 @@ mass and double the distance, and the clock ticks exactly as before. Every
 mass and distance with the same ratio gives the same rate, so one clock cannot
 say which of them it is looking at.
 
-The same trade-off ran through the search for Neptune in the 1840s. The pull
-that disturbed the orbit of Uranus could be matched by a heavier planet
-farther out or a lighter one nearer in. Urbain Le Verrier and John Couch Adams
-both took a distance from an old rule of thumb, Bode's law, that turned out
-too large, and both put the planet's mass too high. Le Verrier's predicted
-position was still close enough for Johann Galle to find Neptune within about
-a degree of it in 1846.
+A similar trade-off ran through the search for Neptune in the 1840s. The pull
+that disturbed the orbit of Uranus could be matched, approximately rather than
+exactly, by a heavier planet farther out or a lighter one nearer in. Urbain Le
+Verrier and John Couch Adams both started with a distance from an old rule of
+thumb, Bode's law. Both of their final predictions still put the planet
+farther out than it is, and made it heavier. Le Verrier's predicted position
+was close enough for Johann Galle and Heinrich d'Arrest to find Neptune within
+about a degree of it on the night of 23 September 1846.
 
 This page uses the setup of the site's one-dimensional demo. Three clocks sit
 at x = -5, 0 and 5, each one unit to the side of the line the mass lies on.
@@ -97,10 +98,12 @@ for theme in THEMES:
 
 `{python} surviving_sentence(replay)`
 
-A second clock helps because it sits somewhere else. Compared with the same
-reference, each clock fixes the potential at its own place; with clocks in
-several places, the model can ask which worlds fit all of them at once. What
-that leaves depends on where the clocks are and on the model doing the asking.
+A second clock can add a constraint at another location. Each clock's
+comparison with the shared reference constrains the difference in potential
+between that clock and the reference, only as tightly as the observation noise
+allows. With clocks in several places, the model can ask which worlds fit all
+of the readings at once. What that leaves depends on where the clocks are, on
+the noise, and on the model doing the asking.
 
 ::: {.callout-note title="The noise floor"}
 Every reading carries
