@@ -1,5 +1,12 @@
-"""The story pages keep their approved order, titles and old-URL redirects."""
+"""Source-level smoke checks of the story pages, for fast feedback.
 
+These read the ``.qmd`` and ``_quarto.yml`` text. They do not model Markdown
+or YAML, so a source can pass them and still render a broken page, or fail
+them and render correctly. ``scripts/check_site_story.py`` checks the
+rendered site and is the authority; it runs in CI after every render.
+"""
+
+import importlib.util
 import re
 import subprocess
 from pathlib import Path
@@ -9,15 +16,13 @@ import pytest
 ROOT = Path(__file__).parents[1]
 SITE = ROOT / "site"
 
-STORY = (
-    ("Clocks as Gravimeters", "story/clocks-as-gravimeters.qmd"),
-    ("One Clock Is Not Enough", "story/one-clock-is-not-enough.qmd"),
-    ("The Search", "story/the-search.qmd"),
-    ("Into the Plane", "story/where-to-put-the-clocks.qmd"),
-    ("Point or Blob?", "story/point-or-blob.qmd"),
-    ("Two Hidden Masses", "story/two-hidden-masses.qmd"),
-    ("How Many Masses?", "story/how-many-masses.qmd"),
-    ("Gravitational Echolocation", "story/gravitational-echolocation.qmd"),
+_SCRIPT = ROOT / "scripts" / "check_site_story.py"
+_SPEC = importlib.util.spec_from_file_location("check_site_story", _SCRIPT)
+assert _SPEC is not None and _SPEC.loader is not None
+_CHECK = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(_CHECK)
+STORY = tuple(
+    (title, path.removesuffix(".html") + ".qmd") for title, path in _CHECK.STORY
 )
 RENAMED = {  # new path -> old file name its alias must redirect from
     "story/the-search.qmd": "the-search-in-one-dimension.html",
@@ -53,15 +58,10 @@ def _sidebar_story_pairs(
         raise AssertionError(
             f"expected 'contents:' after the section, got {lines[i]!r}"
         )
-    entry_indent = _indent(lines[i]) + 2
     i += 1
     while i < len(lines) and lines[i].strip().startswith("- text:"):
         if i + 1 >= len(lines):
             raise AssertionError(f"sidebar entry {lines[i]!r} has no href line")
-        if _indent(lines[i]) != entry_indent or _indent(lines[i + 1]) != (
-            entry_indent + 2
-        ):
-            raise AssertionError(f"misindented sidebar entry at {lines[i : i + 2]!r}")
         text = re.fullmatch(r'- text: "(.*)"', lines[i].strip())
         href = re.fullmatch(r"href: (\S+)", lines[i + 1].strip())
         if text is None or href is None:
@@ -72,32 +72,35 @@ def _sidebar_story_pairs(
         indent = len(lines[start]) - len(lines[start].lstrip())
         closer = lines[i]
         closes = closer.strip().startswith("- section:") and (
-            len(closer) - len(closer.lstrip()) == indent
+            len(closer) - len(closer.lstrip()) <= indent
         )
         if not closes:
             raise AssertionError(f"story block does not close cleanly at {closer!r}")
     return pairs
 
 
-def _alias_entry_line(path: str, old: str) -> int:
-    """1-based line of the sole alias entry, inside a real `aliases:` block."""
-    lines = (SITE / path).read_text("utf-8").splitlines()
-    assert lines[0] == "---", f"{path} has no front matter"
-    end = lines.index("---", 1)
-    front = lines[:end]
-    assert front.count("aliases:") == 1, f"{path} lacks a top-level 'aliases:'"
-    start = front.index("aliases:")
-    block = []
-    for line in front[start + 1 :]:
-        if line and not line.startswith(" "):
-            break
-        block.append(line)
-    assert block == [f"  - {old}"], f"{path} aliases block is {block!r}"
-    return start + 2
+def _alias_lines(path: str, old: str) -> list[int]:
+    """1-based lines of the front matter that name ``old``, under ``aliases``."""
+    front = _front_matter(path)
+    assert re.search(r"^aliases:", front, re.M), f"{path} lacks an 'aliases' key"
+    lines = [n for n, ln in enumerate(front.splitlines(), 2) if old in ln]
+    assert lines, f"{path} aliases do not list {old}"
+    return lines
+
+
+_FENCE = re.compile(r"^(`{3,}|~{3,}).*?^\1[ \t]*$", re.M | re.DOTALL)
 
 
 def _strip_comments(text: str) -> str:
-    return re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)
+    """Drop HTML comments, but leave fenced code blocks alone."""
+    out = []
+    last = 0
+    for fence in _FENCE.finditer(text):
+        out.append(re.sub(r"<!--.*?-->", "", text[last : fence.start()], flags=re.S))
+        out.append(fence.group(0))
+        last = fence.end()
+    out.append(re.sub(r"<!--.*?-->", "", text[last:], flags=re.S))
+    return "".join(out)
 
 
 def _front_matter(path: str) -> str:
@@ -130,14 +133,12 @@ _CLOSER = '  - section: "Part 2 — Under the Hood"\n'
         _FIXTURE + '      - href: story/extra.qmd\n        text: "X"\n' + _CLOSER,
         _FIXTURE + '      - section: "Nested"\n' + _CLOSER,
         _FIXTURE + '      - text: "X"',
-        _FIXTURE + '      - text: "X"\n      href: story/x.qmd\n' + _CLOSER,
     ],
     ids=[
         "bare-entry",
         "href-first",
         "nested-section",
         "trailing-text",
-        "dedented-href",
     ],
 )
 def test_sidebar_parser_rejects_a_malformed_story_block(text: str) -> None:
@@ -158,28 +159,9 @@ def test_each_story_page_title_matches_its_sidebar_entry() -> None:
         assert match.group(1) == title, path
 
 
-def test_landing_contents_list_follows_the_story_order() -> None:
-    text = _strip_comments((SITE / "index.qmd").read_text("utf-8"))
-    _, _, after = text.partition("## Read the idea in eight pages\n")
-    assert after, "landing page lacks the 'Read the idea in eight pages' heading"
-    items = []
-    seen_item = False
-    for line in after.lstrip("\n").splitlines():
-        match = re.fullmatch(r"(\d+)\. \[([^\]]+)\]\(([^)]+)\)(.*)", line)
-        if match:
-            items.append(match.groups()[:3])
-            seen_item = True
-        elif not seen_item:
-            raise AssertionError(f"list must follow the heading, got {line!r}")
-        elif line.strip() and not line.startswith("   "):
-            break  # first column-0 non-item line ends the list
-    assert [int(n) for n, _, _ in items] == list(range(1, 9))
-    assert [(t, p) for _, t, p in items] == [(t, p) for t, p in STORY]
-
-
 def test_renamed_pages_redirect_from_their_old_urls() -> None:
     for new, old in RENAMED.items():
-        _alias_entry_line(new, old)
+        _alias_lines(new, old)
         old_source = SITE / "story" / (old.removesuffix(".html") + ".qmd")
         assert not old_source.exists(), f"{old_source} would block the alias"
 
@@ -201,7 +183,9 @@ def test_no_current_file_names_an_old_story_slug() -> None:
     assert required <= set(tracked), f"scan misses {required - set(tracked)}"
     assert len(tracked) > 50, f"scan saw only {len(tracked)} files"
     alias_lines = {
-        (f"site/{new}", _alias_entry_line(new, old)) for new, old in RENAMED.items()
+        (f"site/{new}", number)
+        for new, old in RENAMED.items()
+        for number in _alias_lines(new, old)
     }
     skipped: list[str] = []
     offenders: list[str] = []
@@ -223,58 +207,35 @@ def test_no_current_file_names_an_old_story_slug() -> None:
     assert not offenders, f"old story slugs remain (skipped non-UTF-8: {skipped})"
 
 
-def _rendered_prose(name: str) -> str:
-    """Source text minus what renders without linked prose, whitespace folded."""
-    text = (SITE / "story" / name).read_text("utf-8")
-    text = _strip_comments(text)
-    text = re.sub(r"^(`{3,}|~{3,}).*?^\1[ \t]*$", "", text, flags=re.M | re.DOTALL)
-    text = re.sub(r"(`+).+?\1", "", text, flags=re.DOTALL)
+def _prose(name: str) -> str:
+    """Source text minus comments, whitespace folded."""
+    text = _strip_comments((SITE / "story" / name).read_text("utf-8"))
     return re.sub(r"\s+", " ", text).strip()
 
 
-def _callout(prose: str, title: str) -> str:
-    start = prose.index(f'::: {{.callout-note title="{title}"}}')
-    body = prose[start:]
-    return body[: body.index(" :::", 1)]
+def test_each_hand_off_sentence_is_present() -> None:
+    blob = _prose("point-or-blob.qmd")
+    clocks = _prose("where-to-put-the-clocks.qmd")
+    hidden = _prose("two-hidden-masses.qmd")
+    many = _prose("how-many-masses.qmd")
 
-
-def test_each_hand_off_names_the_page_that_follows() -> None:
-    blob = _rendered_prose("point-or-blob.qmd")
-    clocks = _rendered_prose("where-to-put-the-clocks.qmd")
-    hidden = _rendered_prose("two-hidden-masses.qmd")
-    many = _rendered_prose("how-many-masses.qmd")
-
-    blob_note = _callout(blob, "Where this could go")
     assert (
         "First, though, back to point masses, now "
-        "[two of them](two-hidden-masses.qmd)." in blob_note
+        "[two of them](two-hidden-masses.qmd)." in blob
     )
     assert "one last question" not in blob
-
-    plane_note = _callout(clocks, "2D costs particles")
     assert (
         "Before that, the [next page](point-or-blob.qmd) asks whether the mass "
-        "is a point at all." in plane_note
+        "is a point at all." in clocks
     )
-    assert "two masses on a plane, with six parameters," in plane_note
-    assert "multi-mass pages" not in plane_note
-
-    hidden_note = _callout(hidden, "The question behind the question")
-    assert "The [next page](how-many-masses.qmd) stops cheating." in hidden_note
-
-    _, _, first = many.partition("## The question behind the question ")
-    assert first.startswith(
-        "In the point-mass searches so far, we supplied the number of masses in advance"
+    assert "two masses on a plane, with six parameters," in clocks
+    assert "multi-mass pages" not in clocks
+    assert "The [next page](how-many-masses.qmd) stops cheating." in hidden
+    assert (
+        "In the point-mass searches so far, we supplied the number of masses "
+        "in advance" in many
     )
-    closing = (
+    assert many.endswith(
         "The [last page](gravitational-echolocation.qmd) turns from counting "
         "masses to a stranger question: could a head full of clocks *feel* one?"
-    )
-    assert many.endswith(closing)
-    raw = _strip_comments((SITE / "story" / "how-many-masses.qmd").read_text("utf-8"))
-    _, blank, last_paragraph = raw.rstrip().rpartition("\n\n")
-    assert blank, "closing sentence is not a paragraph of its own"
-    assert last_paragraph == closing, (
-        "closing hand-off must start at column 0 after a blank line, "
-        f"got {last_paragraph!r}"
     )

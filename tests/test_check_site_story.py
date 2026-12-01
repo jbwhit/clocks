@@ -1,0 +1,283 @@
+"""Tests of the rendered-site story check, on a minimal fixture output tree.
+
+The fixture copies the element shapes Quarto 1.11.9 renders: the sidebar
+section, the landing heading and list, the callout with its title element,
+the ``page-navigation`` wrapper and the redirect stub's script. Each failing
+case breaks one thing in that tree and expects the check to name it.
+"""
+
+import importlib.util
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+
+_SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "check_site_story.py"
+_SPEC = importlib.util.spec_from_file_location("check_site_story", _SCRIPT)
+assert _SPEC is not None and _SPEC.loader is not None
+check = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(check)
+
+OK_LINE = "Story contract OK: 8 pages, 7 transitions, 4 hand-offs, 3 redirects."
+STUB = """<html><head><title>Redirect</title><script type="text/javascript">
+    var redirects = {redirects};
+    window.location.replace(redirects[""]);
+  </script></head><body></body></html>
+"""
+
+
+def _callout(title: str, body: str) -> str:
+    return (
+        '<div class="callout callout-style-default callout-note callout-titled">\n'
+        '<div class="callout-header d-flex align-content-center">\n'
+        '<div class="callout-icon-container"><i class="callout-icon"></i></div>\n'
+        '<div class="callout-title-container flex-fill">\n'
+        f'<span class="screen-reader-only">Note</span>{title}\n</div>\n</div>\n'
+        f'<div class="callout-body-container callout-body">\n{body}\n</div>\n</div>\n'
+    )
+
+
+def _link(page: str, text: str) -> str:
+    return f'<a href="../story/{page}.html">{text}</a>'
+
+
+def _nav(path: str, previous: str | None, nxt: str | None) -> str:
+    def side(kind: str, page: str | None, label: str) -> str:
+        link = ""
+        if page is not None:
+            link = (
+                f'<a href="../story/{page}.html" class="pagination-link">'
+                f'<span class="nav-page-text">{label}</span></a>'
+            )
+        return f'<div class="nav-page nav-page-{kind}">\n{link}\n</div>\n'
+
+    return (
+        '<nav class="page-navigation" aria-label="Page">\n'
+        + side("previous", previous, "Prev")
+        + side("next", nxt, "Next")
+        + "</nav>\n"
+    )
+
+
+def _page(index: int) -> str:
+    title, path = check.STORY[index]
+    slugs = [p.removeprefix("story/").removesuffix(".html") for _, p in check.STORY]
+    previous = slugs[index - 1] if index > 0 else None
+    nxt = slugs[index + 1] if index < 7 else None
+    body = "<p>Some prose.</p>\n"
+    for hand_off in check.HAND_OFFS:
+        if hand_off.page != path:
+            continue
+        target = hand_off.target.removeprefix("story/").removesuffix(".html")
+        anchor = _link(target, hand_off.link_text)
+        if hand_off.block == "last paragraph":
+            body += f"<p>The {anchor} turns on.</p>\n"
+        else:
+            body += _callout(hand_off.block, f"<p>Go to the {anchor}.</p>")
+    return (
+        "<html><body><div id='quarto-content'>\n"
+        '<main class="content" id="quarto-document-content">\n'
+        f'<header><h1 class="title">{title}</h1></header>\n'
+        f"<section>\n{body}</section>\n</main>\n"
+        f"{_nav(path, previous, nxt)}</div></body></html>\n"
+    )
+
+
+def _index() -> str:
+    side = "".join(
+        f'<li class="sidebar-item"><div class="sidebar-item-container">'
+        f'<a href="./{path}" class="sidebar-item-text sidebar-link">'
+        f'<span class="menu-text">{title}</span></a></div></li>\n'
+        for title, path in check.STORY
+    )
+    items = "".join(
+        f'<li><a href="./{path}">{title}</a> — blurb.</li>\n'
+        for title, path in check.STORY
+    )
+    return (
+        '<html><body><nav id="quarto-sidebar" class="sidebar">'
+        '<ul class="list-unstyled mt-1">'
+        '<li class="sidebar-item sidebar-item-section"><div>'
+        '<button class="sidebar-item-toggle"><span class="menu-text" '
+        'id="quarto-sidebar-section-1-label">Part 1 — The Story</span>'
+        "</button></div>"
+        f'<ul id="quarto-sidebar-section-1" class="sidebar-section">\n{side}</ul>'
+        "</li>"
+        '<li class="sidebar-item sidebar-item-section"><div>'
+        '<span class="menu-text">Part 2 — Under the Hood</span></div>'
+        '<ul class="sidebar-section"><li class="sidebar-item"><div>'
+        '<a href="./method/the-particle-filter.html" class="sidebar-link">'
+        '<span class="menu-text">The Particle Filter</span></a></div></li></ul>'
+        "</li></ul></nav>\n"
+        '<main class="content" id="quarto-document-content">\n'
+        '<header><h1 class="title">GPS in Reverse</h1></header>\n'
+        '<section id="read-the-idea-in-eight-pages" class="level2">\n'
+        '<h2 class="anchored">Read the idea in eight pages</h2>\n'
+        f'<ol type="1">\n{items}</ol>\n</section>\n</main></body></html>\n'
+    )
+
+
+@pytest.fixture
+def out(tmp_path: Path) -> Path:
+    (tmp_path / "story").mkdir()
+    (tmp_path / "index.html").write_text(_index(), "utf-8")
+    for i, (_, path) in enumerate(check.STORY):
+        (tmp_path / path).write_text(_page(i), "utf-8")
+    for old, new in check.REDIRECTS.items():
+        name = new.removeprefix("story/")
+        (tmp_path / old).write_text(
+            STUB.replace("{redirects}", '{"":"' + name + '"}'), "utf-8"
+        )
+    return tmp_path
+
+
+def _edit(path: str, old: str, new: str, count: int = 1) -> Callable[[Path], None]:
+    def mutate(out: Path) -> None:
+        file = out / path
+        text = file.read_text("utf-8")
+        assert old in text, f"fixture lacks {old!r}"
+        file.write_text(text.replace(old, new, count), "utf-8")
+
+    return mutate
+
+
+def _landing_in_code(out: Path) -> None:
+    file = out / "index.html"
+    text = file.read_text("utf-8")
+    start, end = text.index('<ol type="1">'), text.index("</ol>") + len("</ol>")
+    file.write_text(
+        text[:start] + "<pre><code>" + text[start:end] + "</code></pre>" + text[end:],
+        "utf-8",
+    )
+
+
+def _swap_landing(out: Path) -> None:
+    file = out / "index.html"
+    lines = file.read_text("utf-8").splitlines(keepends=True)
+    first = next(i for i, ln in enumerate(lines) if ln.startswith("<li><a"))
+    lines[first], lines[first + 1] = lines[first + 1], lines[first]
+    file.write_text("".join(lines), "utf-8")
+
+
+def _drop_sidebar_entry(out: Path) -> None:
+    file = out / "index.html"
+    text = file.read_text("utf-8")
+    start = text.index('<li class="sidebar-item"><div class="sidebar-item-container">')
+    end = text.index("</li>", start) + len("</li>\n")
+    file.write_text(text[:start] + text[end:], "utf-8")
+
+
+def _reorder_sidebar(out: Path) -> None:
+    file = out / "index.html"
+    text = file.read_text("utf-8")
+    a = text.index('<li class="sidebar-item"><div class="sidebar-item-container">')
+    b = text.index("</li>\n", a) + len("</li>\n")
+    c = text.index("</li>\n", b) + len("</li>\n")
+    file.write_text(text[:a] + text[b:c] + text[a:b] + text[c:], "utf-8")
+
+
+def _landing_ninth(out: Path) -> None:
+    _edit(
+        "index.html", "</ol>", '<li><a href="./story/the-search.html">x</a></li></ol>'
+    )(out)
+
+
+def _remove_file(out: Path) -> None:
+    (out / "story/how-many-masses.html").unlink()
+
+
+def _stub_becomes_page(out: Path) -> None:
+    (out / "story/into-the-plane.html").write_text(_page(3), "utf-8")
+
+
+def _link_outside_callout(out: Path) -> None:
+    anchor = '<a href="../story/two-hidden-masses.html">two of them</a>'
+    _edit("story/point-or-blob.html", anchor, "two of them")(out)
+    _edit("story/point-or-blob.html", "</section>", f"<p>{anchor}</p></section>")(out)
+
+
+CASES: list[tuple[str, Callable[[Path], None], str]] = [
+    ("landing-list-in-code-fence", _landing_in_code, "no list"),
+    ("landing-ninth-entry", _landing_ninth, "9 entries"),
+    ("landing-entries-swapped", _swap_landing, "landing entry 1"),
+    ("sidebar-entry-missing", _drop_sidebar_entry, "sidebar"),
+    ("sidebar-entries-reordered", _reorder_sidebar, "sidebar"),
+    (
+        "page-title-changed",
+        _edit(
+            "story/the-search.html",
+            '<h1 class="title">The Search',
+            '<h1 class="title">The Hunt',
+        ),
+        "title",
+    ),
+    (
+        "next-link-wrong",
+        _edit(
+            "story/the-search.html",
+            'href="../story/where-to-put-the-clocks.html"',
+            'href="../story/point-or-blob.html"',
+        ),
+        "next link",
+    ),
+    (
+        "previous-link-missing",
+        _edit(
+            "story/one-clock-is-not-enough.html",
+            'href="../story/clocks-as-gravimeters.html"',
+            'data-x="1"',
+        ),
+        "previous link",
+    ),
+    (
+        "hand-off-as-code-text",
+        _edit(
+            "story/point-or-blob.html",
+            '<a href="../story/two-hidden-masses.html">two of them</a>',
+            "<code>two of them</code>",
+        ),
+        "hand-off",
+    ),
+    (
+        "hand-off-link-outside-callout",
+        _link_outside_callout,
+        "hand-off",
+    ),
+    (
+        "last-paragraph-followed-by-another",
+        _edit(
+            "story/how-many-masses.html", "</section>", "<p>Afterword.</p></section>"
+        ),
+        "last paragraph",
+    ),
+    (
+        "stub-with-fragment-key-only",
+        _edit("story/beyond-point-masses.html", '{"":', '{"#x":'),
+        "redirect",
+    ),
+    ("stub-replaced-by-page", _stub_becomes_page, "redirect"),
+    ("output-file-missing", _remove_file, "missing"),
+]
+
+
+def test_check_passes_on_the_fixture(out: Path, capsys: pytest.CaptureFixture) -> None:
+    assert check.main(out) == 0
+    assert OK_LINE in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [(m, msg) for _, m, msg in CASES],
+    ids=[name for name, _, _ in CASES],
+)
+def test_check_fails_when_the_rendered_structure_breaks(
+    out: Path,
+    capsys: pytest.CaptureFixture,
+    mutate: Callable[[Path], None],
+    message: str,
+) -> None:
+    mutate(out)
+    assert check.main(out) == 1
+    captured = capsys.readouterr()
+    assert message in captured.err
+    assert "Story contract OK" not in captured.out
