@@ -661,10 +661,23 @@ def test_check_fails_when_the_rendered_structure_breaks(
     assert "Story contract OK" not in captured.out
 
 
-def test_landing_list_start_one_is_fine(
-    out: Path, capsys: pytest.CaptureFixture
+ACCEPTED: list[tuple[str, Callable[[Path], None]]] = [
+    (
+        "landing-list-start-one-is-fine",
+        _edit("index.html", '<ol type="1">', '<ol type="1" start="1">'),
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("mutate",),
+    [(m,) for _, m in ACCEPTED],
+    ids=[name for name, _ in ACCEPTED],
+)
+def test_check_passes_when_the_rendered_structure_stays_valid(
+    out: Path, capsys: pytest.CaptureFixture, mutate: Callable[[Path], None]
 ) -> None:
-    _edit("index.html", '<ol type="1">', '<ol type="1" start="1">')(out)
+    mutate(out)
     assert check.main(out) == 0
     assert OK_LINE in capsys.readouterr().out
 
