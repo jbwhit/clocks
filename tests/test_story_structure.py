@@ -29,6 +29,12 @@ RENAMED = {  # new path -> old file name its alias must redirect from
     "story/where-to-put-the-clocks.qmd": "into-the-plane.html",
     "story/point-or-blob.qmd": "beyond-point-masses.html",
 }
+# These name the old slugs on purpose: they assert the redirects.
+OLD_SLUG_FILES = {
+    "tests/test_story_structure.py",
+    "tests/test_check_site_story.py",
+    "scripts/check_site_story.py",
+}
 OLD_SLUGS = ("the-search-in-one-dimension", "into-the-plane", "beyond-point-masses")
 
 
@@ -191,7 +197,7 @@ def test_no_current_file_names_an_old_story_slug() -> None:
     offenders: list[str] = []
     for name in tracked:
         path = ROOT / name
-        if not path.is_file() or name == "tests/test_story_structure.py":
+        if not path.is_file() or name in OLD_SLUG_FILES:
             continue
         try:
             lines = path.read_text("utf-8").splitlines()
