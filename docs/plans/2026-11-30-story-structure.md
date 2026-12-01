@@ -432,3 +432,155 @@ false".
 - **The PR body** records the rendered verification output.
 - **Merge:** mark the PR ready, then merge with `--merge` once CI is
   green on the full head SHA. Then confirm CI on main.
+
+---
+
+### Task 3: Check the story structure on the rendered site (added after merge-gate round 2)
+
+**Why this task exists.** Two Codex merge-gate rounds found the same
+kind of gap. A source-text rule that stands in for Markdown or YAML
+semantics either accepts a source that renders a broken page or rejects
+one that renders correctly. Round 1 hid the hand-off with indentation,
+the list with a comment, and the alias by renaming its key. Round 2 hid
+the list in a code fence, and also found valid reformatting the tests
+rejected.
+
+Each new rule drew one more counterexample, the pattern recorded in #28
+and #30. The rendered HTML is what readers get, so it becomes the
+authority, checked in CI after every render. The source tests go back to
+being fast smoke checks, with their limit stated.
+
+**Files:**
+- Create:
+  - `scripts/check_site_story.py`
+  - `tests/test_check_site_story.py`
+- Modify:
+  - `.github/workflows/site-check.yml`: in the "Check rendered site"
+    step, add `uv run --frozen python scripts/check_site_story.py`
+    after the two existing scripts.
+  - `tests/test_story_structure.py`: simplify it, as Step 4 describes.
+
+**Interfaces:**
+- Produces: `scripts/check_site_story.py` with these module constants.
+  - `STORY: tuple[tuple[str, str], ...]`: the `(title, output path)`
+    pairs in reading order. The output paths are relative to
+    `site/_output`, e.g. `("The Search", "story/the-search.html")`.
+  - `REDIRECTS: dict[str, str]`: old output path → new output path, e.g.
+    `"story/beyond-point-masses.html": "story/point-or-blob.html"`.
+  - `HAND_OFFS: tuple[HandOff, ...]`, where
+    `HandOff(page, block, link_text, target)` is a `NamedTuple`.
+    `block` is either a callout title (str) or the literal
+    `"last paragraph"`.
+  - `main(output: Path = OUTPUT) -> int`, returning 0 on success and 1
+    with messages on stderr otherwise. On success it prints
+    `Story contract OK: 8 pages, 7 transitions, 4 hand-offs, 3 redirects.`
+- `tests/test_story_structure.py` builds its `STORY` from the script's
+  `STORY`, loaded with `importlib.util` as
+  `tests/test_check_site_figures.py` loads its script, mapping `.html`
+  to `.qmd`. That keeps a single source of truth.
+
+- [ ] **Step 1: Write failing tests of the checker on HTML fixtures**
+
+**The fixtures.** In `tests/test_check_site_story.py`, build a minimal
+fixture output tree in `tmp_path`:
+- `index.html` with a `nav#quarto-sidebar`, whose Part 1 section lists
+  the eight story links, and a `main#quarto-document-content` holding an
+  `h2` "Read the idea in eight pages" followed by an `ol` of eight `li`,
+  each with one `a`;
+- eight story pages, each with an `h1.title`, a
+  `nav.page-navigation` holding `div.nav-page-previous` and
+  `div.nav-page-next` links, and the hand-off markup inside callouts or
+  as a last `p`;
+- three alias stubs carrying the redirect script.
+
+Copy the markup's shape from the real `site/_output` produced by Quarto
+1.11.9: render first, then copy the minimal element structure. Include
+real class names, such as Quarto's callout markup with its title element,
+and the redirect script's map form `{"":"point-or-blob.html"}`.
+
+**The tests.** `test_check_passes_on_the_fixture` asserts `main(out)
+== 0` and the OK line. Then come parametrized failing cases, one per
+mutation, each asserting `main(out) == 1` and a message naming the
+problem:
+- (a) The landing list wrapped in `<pre><code>`, i.e. no `ol` after the
+  heading.
+- (b) A ninth `li` in the landing `ol`.
+- (c) Two landing entries swapped.
+- (d) A sidebar entry missing, or reordered.
+- (e) A page's `h1.title` text changed.
+- (f) A next link pointing to the wrong page.
+- (g) A previous link missing on page 2.
+- (h) A hand-off rendered as `<code>` text with no `a`.
+- (i) A hand-off `a` with the right text outside its callout.
+- (j) The last-paragraph hand-off followed by another `p`.
+- (k) An alias stub whose map has only a fragment key, e.g.
+  `{"#x":"point-or-blob.html"}`.
+- (l) An alias stub replaced by a rendered page with `page-navigation`.
+- (m) A missing output file.
+
+Run: `uv run pytest tests/test_check_site_story.py -q`. Expected: it
+fails at collection, because the script does not exist yet.
+
+- [ ] **Step 2: Implement `scripts/check_site_story.py`**
+
+- **Parsing:** use `html.parser.HTMLParser`, as the other check scripts
+  do, with no new dependency. Resolve each href against its page's
+  output path with `posixpath`.
+- **Scope:** every check is confined to its element. The landing list
+  is the first `ol` that is a following sibling of the `h2` whose text
+  is "Read the idea in eight pages", inside
+  `main#quarto-document-content`. Each `li`'s first `a` gives the title
+  text and href.
+- **The sidebar:** the links of the Part 1 section in
+  `nav#quarto-sidebar` of `index.html`.
+- **Hand-offs:** a callout is the element Quarto renders for
+  `.callout-note`, identified by its title text. "last paragraph" means
+  the last block-level child of `main#quarto-document-content`'s body
+  content before Quarto's page footer or navigation. The implementer
+  takes the exact element from the real render and states it in a
+  comment.
+- **The module docstring** states the check's limit in the style of
+  `tests/test_check_site_figures.py`. It reads Quarto 1.11.9's markup
+  and checks structure and links. It does not judge visibility through
+  CSS or scripts.
+
+Run: `uv run pytest tests/test_check_site_story.py -q`. Expected: all
+pass.
+
+- [ ] **Step 3: Run it on the real render**
+
+Render with the 1.11.9 binary into an emptied `site/_output`, as in
+Task 2 Step 4. Then run
+`uv run python scripts/check_site_story.py`. Expected output:
+`Story contract OK: 8 pages, 7 transitions, 4 hand-offs, 3 redirects.`
+
+- [ ] **Step 4: Simplify `tests/test_story_structure.py` to smoke checks**
+
+**The module docstring:** say these are source-level smoke checks for
+fast feedback. They do not model Markdown or YAML, and
+`scripts/check_site_story.py` checks the rendered site and is the
+authority.
+
+**What stays:**
+- the sidebar order: the existing parser, minus the indentation-equality
+  rules that rejected valid YAML;
+- the page titles;
+- each renamed page's front matter has an `aliases` key listing its old
+  `.html` file, and the old `.qmd` is absent;
+- the old-slug scan, with its coverage floor;
+- each hand-off sentence present in its page after comment stripping
+  and whitespace folding;
+- the parametrized sidebar-parser test, keeping its cases (a)-(d).
+
+**What goes:** the column-0, blank-line, exact-alias-block and
+indented-href rules, which only a renderer can judge.
+
+**The comment stripper:** it must no longer delete text inside fenced
+code. Strip comments only outside fences.
+
+Run: `uv run pytest tests/test_story_structure.py tests/test_check_site_story.py -q`, then the full local gate.
+
+- [ ] **Step 5: Commit**
+
+Commit in a separate call from the verification. Subject: "Check the
+story structure on the rendered site".
