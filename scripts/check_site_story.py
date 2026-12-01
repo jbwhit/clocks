@@ -33,6 +33,9 @@ landing page; or whether the redirect script runs, since it reads the map
 and does not execute it. The last-paragraph check assumes nothing follows
 the closing paragraph in the main content: a footnotes section or appendix
 after it would make that check fail falsely, an assumption about this site.
+The guarantee is about the markup Quarto 1.11.9 renders from these pages'
+Markdown; markup written as raw HTML in a page (raw headings, sections, links
+or lists) is outside it.
 The source tests in ``tests/test_story_structure.py`` are only fast smoke
 checks of the ``.qmd`` files; this script is the authority.
 """
@@ -484,7 +487,8 @@ def check_opening(root: Node, errors: list[str]) -> None:
             f"<{block.tag}> reading {text[:120]!r}" if block is not None else "nothing"
         )
         errors.append(
-            f"{OPENING_PAGE}: the first block under the title and heading is "
+            f"{OPENING_PAGE}: the first block after the title block (and an "
+            f"optional h2) is "
             f"{found}, not a paragraph opening with the sentence {OPENING!r}"
         )
 
