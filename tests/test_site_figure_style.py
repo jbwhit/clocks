@@ -97,7 +97,13 @@ from clocks._population_study import (
 )
 from clocks._replay import Replay, load_replay
 from clocks._scale import scale_sentence
-from clocks._worlds_figures import F1_PANELS, surviving_sentence, twin_sentence
+from clocks._worlds_figures import (
+    F1_PANELS,
+    moves_sentence,
+    relative_spread_sentence,
+    surviving_sentence,
+    twin_sentence,
+)
 
 _SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "check_site_figures.py"
 _SPEC = importlib.util.spec_from_file_location("check_site_figures", _SCRIPT)
@@ -1681,14 +1687,32 @@ def _against_true_values(replay: Replay) -> str:
 
 
 def _sentences_1d(replay: Replay) -> list[str]:
-    sd = standard_deviations(replay)
+    """Every sentence of the 1D description, in order (a whole description)."""
     cloud = replay.arrays["cloud"][0]
     for j, (lo, hi) in enumerate(replay.meta["prior_ranges"]):
         # "span the prior range": the dots reach within 5% of both ends
         assert cloud[:, j].min() - lo < 0.05 * (hi - lo)
         assert hi - cloud[:, j].max() < 0.05 * (hi - lo)
-    assert sd[1, 0] < 0.1 * sd[0, 0]  # "a narrow band" after the first reading
-    return [_run_ends(replay) + _against_a_true(replay)]
+    assert replay.meta["param_names"] == ["x", "M"]  # "positions" and "masses"
+    return [
+        # checked: the prior-range assertions above
+        "Before any reading the dots span the prior range: positions along the "
+        "whole track and masses from the lightest the prior allows to the "
+        "heaviest.",
+        # structural: what the clip draws as readings arrive
+        "As readings arrive, the title counts them, the cloud is redrawn after "
+        "each one, and the traces on the right grow by one point per reading.",
+        # structural: the three marks of the slowing panel, clock by clock
+        "Under the cloud, clock by clock, three marks show the true slowing, "
+        "the slowing the filter predicts and the measured slowing, averaged "
+        "over the readings so far.",
+        # checked: built from the archive's last row and its truth
+        _run_ends(replay) + _against_a_true(replay),
+        # checked: _run_ends prints the final row's standard deviations
+        "Each ± is one standard deviation of the final cloud: how far the "
+        "surviving hypotheses still disagree in this one run, not an error bar "
+        "over many runs.",
+    ]
 
 
 def _sentences_2d(replay: Replay) -> list[str]:
@@ -1762,8 +1786,11 @@ def _sentences_echolocation(replay: Replay) -> list[str]:
     ]
 
 
-# Clip -> the sentences of its description that hold a number, built from the
-# archive (with the qualitative words checked against it on the way).
+# Clip -> the sentences of its description, built from the archive (with the
+# qualitative words checked against it on the way). For a clip in
+# ``WHOLE_DESCRIPTION_CLIPS`` that is every sentence, in order: each one either
+# checked against the archive or a structural literal saying what the clip
+# draws. For the others it is only the sentences that hold a number.
 DESCRIPTION_SENTENCES = {
     "demo_1d": _sentences_1d,
     "demo_2d": _sentences_2d,
@@ -1779,15 +1806,100 @@ EMBED_CASES = [
 ]
 
 
+# The clips whose description must be exactly its pinned sentences. The rest
+# keep the older rule: their numeric sentences are pinned and no other digit is.
+WHOLE_DESCRIPTION_CLIPS = frozenset({"demo_1d"})
+
+
+def _description_text_violations(
+    clip: str, description: str, sentences: Sequence[str]
+) -> list[str]:
+    """Return how a whitespace-folded description departs from its sentences.
+
+    For a clip in ``WHOLE_DESCRIPTION_CLIPS`` the description must equal the
+    sentences joined by single spaces, in order, so a reordered, added or
+    edited sentence is a violation. For any other clip, the pinned sentences
+    are removed and the rest may hold no digit (``_without`` raises when a
+    pinned sentence is missing).
+    """
+    if clip in WHOLE_DESCRIPTION_CLIPS:
+        whole = " ".join(sentences)
+        if description == whole:
+            return []
+        return [f"{clip}: description {description!r} is not {whole!r}"]
+    stray = STRAY.findall(_without(description, sentences))
+    return [f"{clip}: unpinned digits {stray}"] if stray else []
+
+
 @pytest.mark.parametrize(("page", "embed"), EMBED_CASES)
 def test_description_numbers_are_the_archives(page: str, embed: Embed) -> None:
-    """Only this catches a description whose numbers belong to another run, or
-    a number added to a description without a check."""
+    """Only this catches a description whose numbers belong to another run, a
+    number added to a description without a check, or, for a whole-description
+    clip, any sentence added, dropped, reordered or edited."""
     text = (SITE / page).read_text(encoding="utf-8")
     description = _descriptions(text)[_description_id(embed.clip)]
     replay = load_replay(ARCHIVES / f"{embed.clip}.npz")
     sentences = DESCRIPTION_SENTENCES[embed.clip](replay)
-    assert STRAY.search(_without(description, sentences)) is None
+    assert _description_text_violations(embed.clip, description, sentences) == []
+
+
+def _edited_1d(edit: str) -> str:
+    """The real 1D sentences, joined, with one kind of edit applied."""
+    sentences = _sentences_1d(_demo_1d())
+    if edit == "swapped":
+        sentences[1], sentences[2] = sentences[2], sentences[1]
+    elif edit == "added":
+        sentences.insert(3, "The cloud then settles around the truth.")
+    elif edit == "one_word":
+        sentences[2] = sentences[2].replace("predicts", "expects")
+    return " ".join(sentences)
+
+
+@pytest.mark.parametrize("edit", ["swapped", "added", "one_word"])
+def test_a_whole_description_refuses_an_edit(edit: str) -> None:
+    sentences = _sentences_1d(_demo_1d())
+    edited = _edited_1d(edit)
+    assert edited != " ".join(sentences)
+    assert _description_text_violations("demo_1d", " ".join(sentences), sentences) == []
+    assert _description_text_violations("demo_1d", edited, sentences) != []
+
+
+def test_a_legacy_description_still_refuses_a_stray_number() -> None:
+    assert "demo_multi_mass" not in WHOLE_DESCRIPTION_CLIPS
+    pinned = ["It ends at x = 1.5."]
+    assert (
+        _description_text_violations(
+            "demo_multi_mass", "B. It ends at x = 1.5.", pinned
+        )
+        == []
+    )
+    assert _description_text_violations(
+        "demo_multi_mass", "It ends at x = 1.5. B 2.", pinned
+    ) == ["demo_multi_mass: unpinned digits ['2']"]
+
+
+def test_every_whole_description_clip_has_sentences() -> None:
+    assert WHOLE_DESCRIPTION_CLIPS <= set(DESCRIPTION_SENTENCES)
+
+
+COUNT = {3: "three", 8: "eight"}
+
+
+def test_the_1d_caption_is_the_archives() -> None:
+    """Only this catches the 1D caption naming the wrong clock count or
+    parameters; the rest of it is structural, describing what the clip draws."""
+    replay = _demo_1d()
+    clock_positions = replay.arrays["clock_positions"]
+    assert clock_positions.shape[1] == 1  # "The 1D search"
+    expected = (
+        "The 1D search, one simulated run. Left: the cloud of hypotheses in "
+        f"position and mass, above the {COUNT[clock_positions.shape[0]]} clocks "
+        "and, clock by clock, the true, predicted and measured slowing. Right: "
+        f"the estimates of {_listing(replay.meta['param_names'])} after each "
+        "observation."
+    )
+    (embed,) = REPLAY_EMBEDS["story/the-search.qmd"]
+    assert embed.caption == expected
 
 
 def test_the_two_2d_descriptions_are_the_same() -> None:
@@ -3128,12 +3240,95 @@ def test_f1_caption_says_how_it_was_computed() -> None:
     assert positions == sorted(set(positions)), (phrases, caption)
 
 
+# --- page 3: the moves and relative-spread sentences --------------------------
+
+
+def test_moves_pattern_fits_the_sentence() -> None:
+    assert check_site_figures._MOVES.fullmatch(moves_sentence(_demo_1d()))
+
+
+def test_moves_pattern_refuses_a_fractional_count() -> None:
+    sentence = moves_sentence(_demo_1d())
+    changed = re.sub(r"during \d+", "during 13.0", sentence)
+    assert changed != sentence
+    assert not check_site_figures._MOVES.fullmatch(changed)
+
+
+def test_spread_1d_pattern_fits_the_sentence() -> None:
+    assert check_site_figures._SPREAD_1D.fullmatch(relative_spread_sentence(_demo_1d()))
+
+
+def _replace_match(sentence: str, pattern: str, index: int, new: str) -> str:
+    """``sentence`` with the ``index``-th match of ``pattern`` replaced by ``new``."""
+    found = list(re.finditer(pattern, sentence))
+    match = found[index]
+    return sentence[: match.start()] + new + sentence[match.end() :]
+
+
+@pytest.mark.parametrize("index", range(2))
+def test_spread_1d_pattern_refuses_a_decimal_whole_percent(index: int) -> None:
+    sentence = relative_spread_sentence(_demo_1d())
+    assert len(re.findall(r"(?<![\d.])\d+%", sentence)) == 2
+    changed = _replace_match(sentence, r"(?<![\d.])\d+%", index, "10.0%")
+    assert not check_site_figures._SPREAD_1D.fullmatch(changed)
+
+
+@pytest.mark.parametrize("index", range(5))
+def test_spread_1d_pattern_refuses_a_whole_one_decimal_slot(index: int) -> None:
+    sentence = relative_spread_sentence(_demo_1d())
+    assert len(re.findall(r"\d+\.\d", sentence)) == 5
+    changed = _replace_match(sentence, r"\d+\.\d", index, "7")
+    assert not check_site_figures._SPREAD_1D.fullmatch(changed)
+
+
+@pytest.mark.parametrize("index", range(3))
+def test_spread_1d_pattern_refuses_unequal_reading_counts(index: int) -> None:
+    sentence = relative_spread_sentence(_demo_1d())
+    counts = r"(?<=after )\d+|(?<=√)\d+|(?<=averaging )\d+"
+    assert len(re.findall(counts, sentence)) == 3
+    changed = _replace_match(sentence, counts, index, "49")
+    assert not check_site_figures._SPREAD_1D.fullmatch(changed)
+
+
+# A reading count in words, "three readings" or "the tenth noisy reading": what
+# F2's caption and alt leave to the panel titles, which F2_ROWS generates.
+_READING_COUNT = re.compile(
+    r"\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve"
+    r"|twenty|thirty|forty|fifty|first|second|third|fourth|fifth|tenth|single"
+    r"|last|final)\s+(?:\w+\s+)?readings?\b",
+    re.IGNORECASE,
+)
+
+
+def test_f2_caption_and_alt_leave_the_reading_counts_to_the_titles() -> None:
+    """Only this catches F2's caption or alt naming a reading count that a
+    later change to ``F2_ROWS`` would leave stale. Digits are refused outright,
+    apart from the two contour levels."""
+    f2, _ = _plot_cells(SITE / "story/the-search.qmd")
+    caption = _option_entries(f2, "fig-cap")[0]
+    alt = _option_entries(f2, "fig-alt")[0]
+    assert "computed on a grid" in caption
+    for text in (caption, alt):
+        levels = text.replace("50%", "").replace("90%", "")
+        assert STRAY.search(levels) is None, text
+        assert _READING_COUNT.search(text) is None, text
+
+
+@pytest.mark.parametrize(
+    "text", ["after three readings", "the first reading", "after ten noisy readings"]
+)
+def test_reading_counts_in_words_are_found(text: str) -> None:
+    assert _READING_COUNT.search(text)
+    assert not _READING_COUNT.search("titled with how many readings it follows")
+
+
 # --- every plot of a story page carries its alt text -------------------------
 
 # The pages whose every plot cell carries a fig-alt pair that EXPECTED_ALT pins.
 STORY_ALT_PAGES: tuple[str, ...] = (
     "story/clocks-as-gravimeters.qmd",
     "story/one-clock-is-not-enough.qmd",
+    "story/the-search.qmd",
     "story/how-many-masses.qmd",
     "reproduce/reproducibility.qmd",
 )
@@ -3363,7 +3558,7 @@ REWRITTEN_PAGES = (
     _until(11, "index.qmd"),
     "story/clocks-as-gravimeters.qmd",
     "story/one-clock-is-not-enough.qmd",
-    _until(9, "story/the-search.qmd"),
+    "story/the-search.qmd",
     _until(10, "story/where-to-put-the-clocks.qmd"),
 )
 _PAGE_1_CURVES = """\
@@ -3428,6 +3623,33 @@ for theme in THEMES:
         show(fig)
 """
 
+_PAGE_3_SETUP = """\
+from pathlib import Path
+
+from clocks._worlds_figures import (
+    convergence_figure,
+    moves_sentence,
+    relative_spread_sentence,
+    search_frames_figure,
+)
+from clocks.viz import THEMES, load_replay, show, style
+
+# A cell runs in its page's directory: the archive is two levels up.
+replay = load_replay(Path("../../assets/replays/demo_1d.npz"))
+"""
+_PAGE_3_FRAMES = """\
+for theme in THEMES:
+    with style(theme) as colors:
+        fig = search_frames_figure(replay, colors)
+        show(fig)
+"""
+_PAGE_3_CONVERGENCE = """\
+for theme in THEMES:
+    with style(theme) as colors:
+        fig = convergence_figure(replay, colors)
+        show(fig)
+"""
+
 # Page -> its whole inventory of executable cells, in source order.
 PAGE_CELLS: dict[str, tuple[PinnedCell, ...]] = {
     "story/clocks-as-gravimeters.qmd": (
@@ -3441,6 +3663,11 @@ PAGE_CELLS: dict[str, tuple[PinnedCell, ...]] = {
         ),
         PinnedCell(None, _PAGE_2_WORLDS),
     ),
+    "story/the-search.qmd": (
+        PinnedCell("#| code-fold: true", _PAGE_3_SETUP),
+        PinnedCell(None, _PAGE_3_FRAMES),
+        PinnedCell(None, _PAGE_3_CONVERGENCE),
+    ),
 }
 # Page -> its inline ``{python}`` expressions, in source order.
 PAGE_EXPRESSIONS: dict[str, list[str]] = {
@@ -3448,6 +3675,10 @@ PAGE_EXPRESSIONS: dict[str, list[str]] = {
     "story/one-clock-is-not-enough.qmd": [
         "twin_sentence(replay)",
         "surviving_sentence(replay)",
+    ],
+    "story/the-search.qmd": [
+        "moves_sentence(replay)",
+        "relative_spread_sentence(replay)",
     ],
 }
 # Page -> the sentences its inline expressions produce, as the library makes
@@ -3457,6 +3688,10 @@ PAGE_SENTENCES: dict[str, Callable[[], list[str]]] = {
     "story/one-clock-is-not-enough.qmd": lambda: [
         twin_sentence(_demo_1d()),
         surviving_sentence(_demo_1d()),
+    ],
+    "story/the-search.qmd": lambda: [
+        moves_sentence(_demo_1d()),
+        relative_spread_sentence(_demo_1d()),
     ],
 }
 

@@ -4,11 +4,13 @@ aliases:
   - the-search-in-one-dimension.html
 ---
 
-## The setup
-
-Three clocks sit on a line; somewhere on a parallel track hides a single
-mass. Two unknowns — position $x$ and mass $M$ — and a stream of noisy tick
-rates. Here is the full search, animated:
+The last page weighed every world in the demo's box against a reading, one
+point of a grid at a time. That works for two unknowns, but the number of grid
+points multiplies with every unknown added. How does a machine do what the last
+page did by hand? The setup here is the last page's: the same clocks, the same
+hidden mass, and the same two unknowns, position $x$ and mass $M$, now with a
+stream of noisy readings rather than one. Here is the machine's search,
+animated:
 
 ```{=html}
 <figure class="replay">
@@ -20,97 +22,123 @@ rates. Here is the full search, animated:
 
 ::: {#demo-1d-text}
 Before any reading the dots span the prior range: positions along the whole
-track and masses from the lightest the prior allows to the heaviest. The first reading pulls them into a
-narrow band around the true position, and each of the next few tightens it;
-under the cloud, the filter's predicted slowing at each clock closes on the
-measured one. After 50 readings the run ends at x = 2.48 ± 0.04 and
-M = 0.101 ± 0.001, against a true x = 2.50 and M = 0.100. Each ± is one
-standard deviation of the final cloud: how far the surviving hypotheses still
-disagree in this one run, not an error bar over many runs.
+track and masses from the lightest the prior allows to the heaviest. As
+readings arrive, the title counts them, the cloud is redrawn after each one,
+and the traces on the right grow by one point per reading. Under the cloud,
+clock by clock, three marks show the true slowing, the slowing the filter
+predicts and the measured slowing, averaged over the readings so far. After 50
+readings the run ends at x = 2.48 ± 0.04 and M = 0.101 ± 0.001, against a true
+x = 2.50 and M = 0.100. Each ± is one standard deviation of the final cloud:
+how far the surviving hypotheses still disagree in this one run, not an error
+bar over many runs.
 :::
 
-## Meet the detective
+```{python}
+#| code-fold: true
+from pathlib import Path
 
-The inference engine is a **particle filter**: a cloud of hypotheses —
-one thousand of them in the run animated above, which shows a sample of
-five hundred — each one a guess at
-$(x, M)$. Every time a new observation
-arrives, each hypothesis is reweighted by how well it predicts the observed
-rates. Adaptive likelihood tempering prevents one sharp observation from
-destroying the cloud at once; resampling multiplies hypotheses that survive,
-and Metropolis-Hastings moves restore diversity while preserving each
-tempered target. The weighted cloud approximates the posterior — its spread
-is the claimed uncertainty. Mechanics, controls, and failure modes live in
+from clocks._worlds_figures import (
+    convergence_figure,
+    moves_sentence,
+    relative_spread_sentence,
+    search_frames_figure,
+)
+from clocks.viz import THEMES, load_replay, show, style
+
+# A cell runs in its page's directory: the archive is two levels up.
+replay = load_replay(Path("../../assets/replays/demo_1d.npz"))
+```
+
+## The filter in plain words
+
+The machine is a **particle filter**. It keeps a cloud of guesses, or
+hypotheses, each one a world with its own $(x, M)$: one thousand of them in the
+run animated above, which shows a sample of five hundred. After every reading,
+each guess is re-scored by how well it predicts what every clock just measured,
+and the scores become the guesses' weights.
+
+Re-scoring alone, reading after reading, tends to leave most guesses with
+almost no weight. So when the scores grow too uneven, the filter takes a second
+step: the bad guesses are dropped, and the good ones are copied and nudged, so
+the cloud keeps its size. `{python} moves_sentence(replay)`
+
+The weighted cloud is the filter's approximation to the probability of each
+world, and its spread is the filter's own statement of what the readings have
+not yet settled. How the re-scoring is eased in, so that one sharp reading does
+not wipe out the cloud at once, and how the nudges are made without changing
+the probabilities the cloud stands for, is told in
 [The Particle Filter](../method/the-particle-filter.qmd).
 
-## Watch it converge
+## The cloud beside the grid
 
-The same scenario, run small and live on this page:
+With only two unknowns, the last page's grid still works, so the two methods
+can be set side by side. In each panel below, the dots are the sample the
+animation shows, picked from the filter's cloud in proportion to weight, after
+the readings that the panel's title counts. The shading and contours behind
+them are the exact posterior: the probability of each world given the same
+readings at every clock, computed on a grid from the model, as on the last
+page. The outer contour encloses 90% of that probability, the inner one 50%.
+
+Before any reading, the posterior is the prior. It allows every world in the
+box except those the
+[weak-field limit](../method/notation-and-glossary.qmd#term-weak-field) rules
+out, heavy masses close to a clock, and the outline in the first panel marks
+that edge. Each later panel is zoomed to its own range.
 
 ```{python}
 #| code-fold: true
 #| renderings: [light, dark]
 #| fig-cap:
-#|   - "Posterior mean ± one standard deviation per observation, position above and mass below. Solid lines mark the truth: x = 2.5, M = 0.10."
-#|   - "Posterior mean ± one standard deviation per observation, position above and mass below. Solid lines mark the truth: x = 2.5, M = 0.10."
-import matplotlib.pyplot as plt
-import numpy as np
-from clocks import (
-    ClockArray, InferenceConfig, MassConfig, NoiseConfig,
-    PriorConfig, SimulationConfig, infer, simulate,
-)
-from clocks.viz import THEMES, show, style
-
-clock_array = ClockArray(positions=np.array([[-5.0], [0.0], [5.0]]), track_offset=1.0)
-truth = MassConfig(positions=np.array([[2.5]]), masses=np.array([0.10]))
-sim = simulate(SimulationConfig(
-    clock_array=clock_array, ground_truth=truth,
-    noise=NoiseConfig(observation_std=0.005), n_observations=25, seed=42,
-))
-result = infer(sim.observations, InferenceConfig(
-    clock_array=clock_array, noise=NoiseConfig(observation_std=0.005),
-    prior=PriorConfig(position_range=(-8.0, 8.0), mass_range=(0.005, 0.15)),
-    n_particles=400, n_masses=1,
-    ess_target=0.8, rejuvenation_steps=2, proposal_scale=2.38, seed=42,
-))
-
-steps = np.arange(1, len(result.history) + 1)
-means = np.array([entry.mean for entry in result.history])
-stds = np.array([entry.std for entry in result.history])
-
+#|   - "The search as readings arrive, in position x and mass M, each panel titled with the readings so far and zoomed to its own range. Top left: the cloud drawn from the prior, below the outline of the weak-field limit. The other panels: the cloud over the exact posterior for the same readings, computed on a grid, with contours enclosing 50% and 90%. The circle is the truth."
+#|   - "The search as readings arrive, in position x and mass M, each panel titled with the readings so far and zoomed to its own range. Top left: the cloud drawn from the prior, below the outline of the weak-field limit. The other panels: the cloud over the exact posterior for the same readings, computed on a grid, with contours enclosing 50% and 90%. The circle is the truth."
+#| fig-alt:
+#|   - "Four panels in a two by two grid, position x across and mass M up, each zoomed to its own range and titled with how many readings it follows. The top left panel shows a sample of the cloud of hypotheses before any reading, spread below a scalloped outline that marks the weak-field limit near each clock. The other three show the sample over shading and contours of the exact posterior for the same readings, enclosing 50% and 90% of the probability. A circle marks the truth in every panel."
+#|   - "Four panels in a two by two grid, position x across and mass M up, each zoomed to its own range and titled with how many readings it follows. The top left panel shows a sample of the cloud of hypotheses before any reading, spread below a scalloped outline that marks the weak-field limit near each clock. The other three show the sample over shading and contours of the exact posterior for the same readings, enclosing 50% and 90% of the probability. A circle marks the truth in every panel."
 for theme in THEMES:
     with style(theme) as colors:
-        fig, axes = plt.subplots(2, 1, sharex=True, figsize=(7.5, 5.4))
-        for j, (ax, label, true_val) in enumerate(
-            zip(axes, ["position x", "mass M"], [2.5, 0.10])
-        ):
-            ax.fill_between(
-                steps, means[:, j] - stds[:, j], means[:, j] + stds[:, j],
-                alpha=0.15, color=colors.belief, linewidth=0,
-            )
-            # Drawn before the mean, so the estimate stays visible where
-            # it lies on the truth.
-            ax.axhline(true_val, color=colors.truth, linewidth=1.3)
-            ax.plot(steps, means[:, j], color=colors.belief)
-            ax.set_ylabel(label)
-        axes[-1].set_xlabel("observation #")
-        for ax, true_val in zip(axes, [2.5, 0.10]):
-            ax.annotate(
-                "truth", xy=(ax.get_xlim()[1], true_val),
-                xytext=(-2, 3), textcoords="offset points",
-                ha="right", va="bottom", color=colors.truth,
-            )
+        fig = search_frames_figure(replay, colors)
+        show(fig)
+```
+
+The grid and the filter reach their answers in different ways: the grid
+scores every world, while the filter only re-scores and moves its guesses. The
+figure sets them side by side; it does not measure how closely they agree.
+Both describe what the readings so far allow, not where the truth must be, and
+with noisy readings the truth need not sit at the centre of either.
+
+## The whole run
+
+The next figure follows the filter through every reading of the run. The line
+is the mean of the weighted cloud after each reading, and the band reaches one
+standard deviation either side of it.
+
+```{python}
+#| code-fold: true
+#| renderings: [light, dark]
+#| fig-cap:
+#|   - "The weighted mean of the cloud after each reading, position above and mass below, inside a band one standard deviation either side. The horizontal lines mark the true values."
+#|   - "The weighted mean of the cloud after each reading, position above and mass below, inside a band one standard deviation either side. The horizontal lines mark the true values."
+#| fig-alt:
+#|   - "Two stacked line charts sharing a reading axis, position x above and mass M below. Each shows the weighted mean of the cloud after every reading, inside a shaded band one standard deviation either side, and a horizontal line labeled truth at the true value."
+#|   - "Two stacked line charts sharing a reading axis, position x above and mass M below. Each shows the weighted mean of the cloud after every reading, inside a shaded band one standard deviation either side, and a horizontal line labeled truth at the true value."
+for theme in THEMES:
+    with style(theme) as colors:
+        fig = convergence_figure(replay, colors)
         show(fig)
 ```
 
 ## What to notice
 
-The two estimates tighten together. Relative to the true values, the
-posterior standard deviation of each is about 10% after the first reading
-and about 2% after twenty-five: close to the improvement you would expect
-from averaging independent noise, one over the square root of the number of
-readings. Neither unknown is the hard one here. The rate profile across the
-three clock positions constrains both at once: its shape constrains position,
-and its depth constrains mass once the position is known. The bands are the filter's own statement of what the
-data have and have not settled, and they matter more when we add
-[a second dimension](where-to-put-the-clocks.qmd).
+`{python} relative_spread_sentence(replay)`
+
+The yardstick is the simplest case: average $n$ independent readings of one
+quantity, and the noise of the average shrinks by a factor of $\sqrt{n}$. The
+filter's case is different: it combines the readings of every clock into two
+unknowns at once. The pattern of slowing across the clocks constrains both: its
+shape constrains position, and its depth constrains mass once the position is
+known.
+
+The bands are one run's statement of what its readings have and have not
+settled. Here the mass hides on a line. On the
+[next page](where-to-put-the-clocks.qmd) it can hide anywhere on a plane, and
+where the clocks stand becomes the question.

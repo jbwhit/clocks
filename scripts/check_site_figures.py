@@ -136,6 +136,7 @@ EXPECTED_FIGURES: dict[str, tuple[Fig, ...]] = {
     "story/the-search.html": (
         Fig("clip", 450, "demo_1d"),
         Fig("plot", 540),
+        Fig("plot", 540),
     ),
     "story/where-to-put-the-clocks.html": (
         Fig("clip", 450, "demo_2d"),
@@ -176,6 +177,19 @@ EXPECTED_ALT: dict[str, tuple[str, ...]] = {
         "the centre clock, the second the centre and right clocks, the third all "
         "three clocks. In every panel a circle marks the truth and a diamond its "
         "twin.",
+    ),
+    "story/the-search.html": (
+        "Four panels in a two by two grid, position x across and mass M up, each "
+        "zoomed to its own range and titled with how many readings it follows. The "
+        "top left panel shows a sample of the cloud of hypotheses before any "
+        "reading, spread below a scalloped outline that marks the weak-field limit "
+        "near each clock. The other three show the sample over shading and "
+        "contours of the exact posterior for the same readings, enclosing 50% and "
+        "90% of the probability. A circle marks the truth in every panel.",
+        "Two stacked line charts sharing a reading axis, position x above and mass "
+        "M below. Each shows the weighted mean of the cloud after every reading, "
+        "inside a shaded band one standard deviation either side, and a "
+        "horizontal line labeled truth at the true value.",
     ),
     "story/how-many-masses.html": (
         "Strip chart for the one-mass case. For each candidate count, one, two "
@@ -263,10 +277,25 @@ _SURVIVING = re.compile(
     rf"and {_SIDE}; with all three, {_SIDE} and {_SIDE}\."
 )
 
+# Page 3's sentences (`clocks._worlds_figures`): a count of updates out of the
+# run's readings; spreads as whole percents after the first reading and to one
+# decimal after the last; narrowing factors and √n to one decimal, with the
+# same reading count in all three places.
+_MOVES = re.compile(
+    r"In the run above, that step was taken during \d+ of the \d+ reading updates\."
+)
+_SPREAD_1D = re.compile(
+    r"After the first reading, the standard deviation of the filter’s weighted "
+    r"cloud is \d+% of the true value for x and \d+% for M; after (\d+) readings "
+    r"it is \d+\.\d% and \d+\.\d%\. That is a narrowing by factors of \d+\.\d and "
+    r"\d+\.\d, against √\1 ≈ \d+\.\d for averaging \1 independent readings\."
+)
+
 # Page -> patterns for its computed sentences, in rendered order.
 EXPECTED_PROSE: dict[str, tuple[re.Pattern[str], ...]] = {
     "story/clocks-as-gravimeters.html": (_SCALE,),
     "story/one-clock-is-not-enough.html": (_TWIN, _SURVIVING),
+    "story/the-search.html": (_MOVES, _SPREAD_1D),
     "story/how-many-masses.html": (
         _SPREAD,
         _RANKING,

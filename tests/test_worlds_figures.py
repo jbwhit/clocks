@@ -295,6 +295,8 @@ def test_relative_spread_sentence_is_the_archives(replay: Replay) -> None:
     fx, fm = first_sd / last_sd
     root = math.sqrt(total)
     assert (f"{a:.0f}", f"{b:.0f}") == ("11", "9")
+    assert (f"{c:.1f}", f"{d:.1f}") == ("1.5", "1.3")
+    assert (f"{fx:.1f}", f"{fm:.1f}", f"{root:.1f}") == ("7.2", "7.3", "7.1")
     expected = (
         "After the first reading, the standard deviation of the filter’s "
         f"weighted cloud is {a:.0f}% of the true value for x and {b:.0f}% for M; "
@@ -321,7 +323,7 @@ def test_moves_sentence_counts_updates_with_proposals(replay: Replay) -> None:
     )
     arrays = {
         "observations": np.zeros((3, 3)),
-        "tempering_stages": np.array([1, 2, 1]),
+        "tempering_stages": np.array([1, 1, 1]),
         "mh_proposals": np.array([0, 5, 0]),
         "mh_acceptances": np.zeros(3, dtype=int),
     }
