@@ -89,6 +89,7 @@ from clocks._clip_parts import standard_deviations
 from clocks._clips import CLIP_HEIGHTS
 from clocks._demos import demo_2d
 from clocks._figures import trace_decimals
+from clocks._grid_posterior import clock_array_of, twin_of_truth
 from clocks._population_study import (
     bands_sentence,
     load_population_study,
@@ -96,6 +97,7 @@ from clocks._population_study import (
 )
 from clocks._replay import Replay, load_replay
 from clocks._scale import scale_sentence
+from clocks._worlds_figures import F1_PANELS, surviving_sentence, twin_sentence
 
 _SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "check_site_figures.py"
 _SPEC = importlib.util.spec_from_file_location("check_site_figures", _SCRIPT)
@@ -3042,11 +3044,96 @@ def test_scale_pattern_refuses_a_wider_number(old: str, new: str) -> None:
     assert not check_site_figures._SCALE.fullmatch(widened)
 
 
+# --- page 2: the twin and surviving sentences ----------------------------------
+
+
+def _demo_1d() -> Replay:
+    return load_replay(ARCHIVES / "demo_1d.npz")
+
+
+def test_twin_pattern_fits_the_sentence() -> None:
+    assert check_site_figures._TWIN.fullmatch(twin_sentence(_demo_1d()))
+
+
+@pytest.mark.parametrize("index", range(5))
+def test_twin_pattern_refuses_a_rate_with_five_decimals(index: int) -> None:
+    sentence = twin_sentence(_demo_1d())
+    rates = list(re.finditer(r"\d\.\d{6}", sentence))
+    assert len(rates) == 5
+    rate = rates[index]
+    shortened = sentence[: rate.end() - 1] + sentence[rate.end() :]
+    assert not check_site_figures._TWIN.fullmatch(shortened)
+
+
+def test_surviving_pattern_fits_the_sentence() -> None:
+    assert check_site_figures._SURVIVING.fullmatch(surviving_sentence(_demo_1d()))
+
+
+@pytest.mark.parametrize("index", range(6))
+def test_surviving_pattern_refuses_another_word(index: int) -> None:
+    sentence = surviving_sentence(_demo_1d())
+    words = list(re.finditer(r"\b(?:inside|outside)\b", sentence))
+    assert len(words) == 6
+    word = words[index]
+    changed = sentence[: word.start()] + "beside" + sentence[word.end() :]
+    assert not check_site_figures._SURVIVING.fullmatch(changed)
+
+
+def test_page_2_fixed_geometry_is_the_archives() -> None:
+    """Page 2's fixed geometry text, checked against the archive it describes.
+
+    The prose names the clock positions (twice: once for the geometry, once
+    for the order of the printed rates), a track offset of one unit, the
+    truth, the twin as nearer the centre clock and lighter, and the truth as
+    halfway between the centre and right clocks.
+    """
+    replay = _demo_1d()
+    clocks = clock_array_of(replay)
+    left, centre, right = clocks.positions[:, 0]
+    x_truth, m_truth = replay.arrays["true_params"]
+    x_twin, m_twin = twin_of_truth(replay)
+    positions = f"x = {left:g}, {centre:g} and {right:g}"
+    text = " ".join((SITE / "story/one-clock-is-not-enough.qmd").read_text().split())
+    for sentence in (
+        f"Three clocks sit at {positions}, each one unit to the side of the line "
+        "the mass lies on.",
+        f"sits on that line at x = {x_truth:g} with mass M = {m_truth:.2f}.",
+        "Its twin is a second world, nearer the centre clock and lighter,",
+        f"noise-free rates at the clocks at {positions}, in that order:",
+        "The truth sits halfway between the centre and right clocks,",
+    ):
+        assert sentence in text
+    assert clocks.track_offset == 1.0
+    assert m_truth == pytest.approx(float(f"{m_truth:.2f}"), rel=1e-12)
+    assert abs(x_twin - centre) < abs(x_truth - centre)
+    assert m_twin < m_truth
+    assert x_truth == pytest.approx((centre + right) / 2, rel=1e-12)
+
+
+# What each F1 panel conditions on, by its channels, as the caption names it.
+_F1_PANEL_PHRASES: dict[tuple[int, ...], str] = {
+    (1,): "the centre clock",
+    (1, 2): "the centre and right clocks",
+    (0, 1, 2): "all three clocks",
+}
+
+
+def test_f1_caption_says_how_it_was_computed() -> None:
+    (cell,) = _plot_cells(SITE / "story/one-clock-is-not-enough.qmd")
+    caption = _option_entries(cell, "fig-cap")[0]
+    assert "computed on a grid" in caption
+    phrases = [_F1_PANEL_PHRASES[channels] for channels in F1_PANELS]
+    positions = [caption.find(phrase) for phrase in phrases]
+    assert all(position >= 0 for position in positions), (phrases, caption)
+    assert positions == sorted(set(positions)), (phrases, caption)
+
+
 # --- every plot of a story page carries its alt text -------------------------
 
 # The pages whose every plot cell carries a fig-alt pair that EXPECTED_ALT pins.
 STORY_ALT_PAGES: tuple[str, ...] = (
     "story/clocks-as-gravimeters.qmd",
+    "story/one-clock-is-not-enough.qmd",
     "story/how-many-masses.qmd",
     "reproduce/reproducibility.qmd",
 )
@@ -3275,7 +3362,7 @@ def _until(task: int, page: str) -> object:
 REWRITTEN_PAGES = (
     _until(11, "index.qmd"),
     "story/clocks-as-gravimeters.qmd",
-    _until(8, "story/one-clock-is-not-enough.qmd"),
+    "story/one-clock-is-not-enough.qmd",
     _until(9, "story/the-search.qmd"),
     _until(10, "story/where-to-put-the-clocks.qmd"),
 )
@@ -3320,21 +3407,57 @@ for theme in THEMES:
         show(fig)
 """
 
+_PAGE_2_SETUP = """\
+from pathlib import Path
+
+from clocks._worlds_figures import (
+    surviving_sentence,
+    surviving_worlds_figure,
+    twin_rate_lines,
+    twin_sentence,
+)
+from clocks.viz import THEMES, load_replay, show, style
+
+# A cell runs in its page's directory: the archive is two levels up.
+replay = load_replay(Path("../../assets/replays/demo_1d.npz"))
+"""
+_PAGE_2_WORLDS = """\
+for theme in THEMES:
+    with style(theme) as colors:
+        fig = surviving_worlds_figure(replay, colors)
+        show(fig)
+"""
+
 # Page -> its whole inventory of executable cells, in source order.
 PAGE_CELLS: dict[str, tuple[PinnedCell, ...]] = {
     "story/clocks-as-gravimeters.qmd": (
         PinnedCell("#| code-fold: true", "from clocks._scale import scale_sentence\n"),
         PinnedCell(None, _PAGE_1_CURVES),
     ),
+    "story/one-clock-is-not-enough.qmd": (
+        PinnedCell("#| code-fold: true", _PAGE_2_SETUP),
+        PinnedCell(
+            "#| code-fold: true", 'print("\\n".join(twin_rate_lines(replay)))\n'
+        ),
+        PinnedCell(None, _PAGE_2_WORLDS),
+    ),
 }
 # Page -> its inline ``{python}`` expressions, in source order.
 PAGE_EXPRESSIONS: dict[str, list[str]] = {
     "story/clocks-as-gravimeters.qmd": ["scale_sentence()"],
+    "story/one-clock-is-not-enough.qmd": [
+        "twin_sentence(replay)",
+        "surviving_sentence(replay)",
+    ],
 }
 # Page -> the sentences its inline expressions produce, as the library makes
 # them, in rendered order.
 PAGE_SENTENCES: dict[str, Callable[[], list[str]]] = {
     "story/clocks-as-gravimeters.qmd": lambda: [scale_sentence()],
+    "story/one-clock-is-not-enough.qmd": lambda: [
+        twin_sentence(_demo_1d()),
+        surviving_sentence(_demo_1d()),
+    ],
 }
 
 

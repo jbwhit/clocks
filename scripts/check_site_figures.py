@@ -132,7 +132,7 @@ class Fig(NamedTuple):
 EXPECTED_FIGURES: dict[str, tuple[Fig, ...]] = {
     "index.html": (Fig("clip", 450, "demo_2d"),),
     "story/clocks-as-gravimeters.html": (Fig("plot", 420),),
-    "story/one-clock-is-not-enough.html": (Fig("plot", 420),),
+    "story/one-clock-is-not-enough.html": (Fig("plot", 300),),
     "story/the-search.html": (
         Fig("clip", 450, "demo_1d"),
         Fig("plot", 540),
@@ -168,6 +168,14 @@ EXPECTED_ALT: dict[str, tuple[str, ...]] = {
         "simulation units. Three curves, one per mass, labeled M = 0.02, "
         "M = 0.05 and M = 0.1, each rise toward a horizontal line at a rate of 1 "
         "as the distance grows. The heavier the mass, the lower its curve.",
+    ),
+    "story/one-clock-is-not-enough.html": (
+        "Three panels side by side with shared axes, position x across and mass M "
+        "up. Each shades the probability of every world after the first reading "
+        "and outlines its 50% and 90% regions with contours. The first panel uses "
+        "the centre clock, the second the centre and right clocks, the third all "
+        "three clocks. In every panel a circle marks the truth and a diamond its "
+        "twin.",
     ),
     "story/how-many-masses.html": (
         "Strip chart for the one-mass case. For each candidate count, one, two "
@@ -237,9 +245,28 @@ _SCALE = re.compile(
     r"surface value\."
 )
 
+# Page 2's sentences (`clocks._worlds_figures`): noise-free rates to six
+# decimals, clock positions as `:g` prints them, separations in noise standard
+# deviations to one decimal, and each world inside or outside a 90% region.
+_RATE = r"\d\.\d{6}"
+_X = r"-?\d+(?:\.\d+)?"
+_SIDE = r"(?:inside|outside)"
+_TWIN = re.compile(
+    rf"At the centre clock, both worlds give the noise-free rate {_RATE}\. "
+    rf"At the clock at x = {_X}, they give {_RATE} and {_RATE}, \d+\.\d noise "
+    rf"standard deviations apart; at x = {_X}, {_RATE} and {_RATE}, \d+\.\d "
+    r"apart\."
+)
+_SURVIVING = re.compile(
+    rf"With the centre clock alone, the truth is {_SIDE} the 90% region and its "
+    rf"twin is {_SIDE} it\. With the centre and right clocks, they are {_SIDE} "
+    rf"and {_SIDE}; with all three, {_SIDE} and {_SIDE}\."
+)
+
 # Page -> patterns for its computed sentences, in rendered order.
 EXPECTED_PROSE: dict[str, tuple[re.Pattern[str], ...]] = {
     "story/clocks-as-gravimeters.html": (_SCALE,),
+    "story/one-clock-is-not-enough.html": (_TWIN, _SURVIVING),
     "story/how-many-masses.html": (
         _SPREAD,
         _RANKING,

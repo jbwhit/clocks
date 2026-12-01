@@ -2,84 +2,112 @@
 title: "One Clock Is Not Enough"
 ---
 
-## The degeneracy
+The last page ended with one number per clock. Compared with a reference far
+from everything, a clock says how much slower it runs, and in the model that
+fixes the potential where it sits. Suppose one clock runs slow by a known
+amount, and a single hidden mass is the cause. Near and light, or far and
+heavy?
 
-A single clock measures a single number: the potential at its own location,
-$\Phi = -M/r$. Every combination of mass and distance with the same ratio
-produces *exactly* the same reading. A small mass nearby is
-indistinguishable from a heavy mass far away — the clock simply cannot tell
-you which world it lives in.
+## Two worlds, one reading
+
+In the model, a point mass $M$ at distance $r$ contributes $\Phi = -M/r$ to the
+potential at a clock, and the clock's rate depends only on $\Phi$. Double the
+mass and double the distance, and the clock ticks exactly as before. Every
+mass and distance with the same ratio gives the same rate, so one clock cannot
+say which of them it is looking at.
+
+The same trade-off ran through the search for Neptune in the 1840s. The pull
+that disturbed the orbit of Uranus could be matched by a heavier planet
+farther out or a lighter one nearer in. Urbain Le Verrier and John Couch Adams
+both took a distance from an old rule of thumb, Bode's law, that turned out
+too large, and both put the planet's mass too high. Le Verrier's predicted
+position was still close enough for Johann Galle to find Neptune within about
+a degree of it in 1846.
+
+This page uses the setup of the site's one-dimensional demo. Three clocks sit
+at x = -5, 0 and 5, each one unit to the side of the line the mass lies on.
+The hidden mass, which this site calls the truth, sits on that line at
+x = 2.5 with mass M = 0.10. Its twin is a second world, nearer the centre
+clock and lighter, with its mass chosen so that the ratio $M/r$ at the centre
+clock is the truth's.
+
+So the two worlds give the same noise-free rate at the centre clock. A
+reading is that rate plus random noise drawn the same way in either world, so
+the twins also give the same distribution of noisy readings there, and no
+number of readings from that clock alone can tell them apart. The other two
+clocks sit elsewhere. Here are the two worlds' noise-free rates at the clocks
+at x = -5, 0 and 5, in that order:
 
 ```{python}
 #| code-fold: true
-import numpy as np
-from clocks import ClockArray, MassConfig, clock_rates
+from pathlib import Path
 
-clock = ClockArray(positions=np.array([[0.0]]))
-near_light = MassConfig(positions=np.array([[2.0]]), masses=np.array([0.04]))
-far_heavy = MassConfig(positions=np.array([[4.0]]), masses=np.array([0.08]))
-print(f"near light mass: rate = {clock_rates(near_light, clock)[0]:.6f}")
-print(f"far heavy mass:  rate = {clock_rates(far_heavy, clock)[0]:.6f}")
+from clocks._worlds_figures import (
+    surviving_sentence,
+    surviving_worlds_figure,
+    twin_rate_lines,
+    twin_sentence,
+)
+from clocks.viz import THEMES, load_replay, show, style
+
+# A cell runs in its page's directory: the archive is two levels up.
+replay = load_replay(Path("../../assets/replays/demo_1d.npz"))
 ```
 
-Two visibly different universes, one identical clock reading. This is the
-same **mass–distance degeneracy** that haunted the 19th-century hunt for
-Neptune: a perturbation in Uranus's orbit could be explained by a lighter
-planet nearby or a heavier one farther out, and only more geometry — more
-independent measurements — could split the difference.
+```{python}
+#| code-fold: true
+print("\n".join(twin_rate_lines(replay)))
+```
 
-## Breaking it with geometry
+`{python} twin_sentence(replay)`
 
-Each additional clock at a different position samples the potential
-somewhere else. One clock pins down $M/r$; several clocks pin down how the
-field *falls off*, and the falloff is what separates distance from mass.
-Triangulation, by time dilation. This time the clocks also sit at a
-perpendicular offset (`track_offset=2.0`) from the line the mass lives on,
-which keeps every clock far enough from both candidate masses for the
-weak-field model to apply. Later pages keep an offset of this kind.
+The truth sits halfway between the centre and right clocks, so it is the same
+distance from both, and they share its rate.
+
+## Which worlds survive
+
+The twin is one example. Every world with the truth's ratio at the centre
+clock predicts the same rate there, so the real question is which worlds the
+clocks leave standing. The figure answers it for the first noisy reading in
+the demo's archive.
+
+Before any reading, the model allows every world in the demo's box of
+positions and masses, except those that would push any of the three clocks
+past the [weak-field limit](../method/notation-and-glossary.qmd#term-weak-field).
+That rule holds in every panel, even the first, which uses only the centre
+clock. Each panel then weighs every world by how well it predicts the reading
+at the clocks that panel uses. The shading shows that weight, relative to the
+panel's highest. The outer contour encloses the 90% region, the most probable
+worlds that together hold 90% of the probability; the inner one encloses 50%.
 
 ```{python}
 #| code-fold: true
 #| renderings: [light, dark]
 #| fig-cap:
-#|   - "Across a 5-clock array the two configurations are no longer twins. The heavy mass's dip is deeper and extends farther to the right, so the five readings differ."
-#|   - "Across a 5-clock array the two configurations are no longer twins. The heavy mass's dip is deeper and extends farther to the right, so the five readings differ."
-import matplotlib.pyplot as plt
-from clocks.viz import THEMES, show, style
-
-positions = np.array([[-6.0], [-3.0], [0.0], [3.0], [6.0]])
-array5 = ClockArray(positions=positions, track_offset=2.0)
-series = [
-    ("near light mass (x=2, M=0.04)", "o", clock_rates(near_light, array5)),
-    ("far heavy mass (x=4, M=0.08)", "s", clock_rates(far_heavy, array5)),
-]
-
+#|   - "Probability of each world, position x and mass M, after the first reading, computed on a grid from the model. The panels use the centre clock, the centre and right clocks, and all three clocks. Shading is relative to each panel's peak; the contours enclose 50% and 90%. The circle is the truth, the diamond its twin."
+#|   - "Probability of each world, position x and mass M, after the first reading, computed on a grid from the model. The panels use the centre clock, the centre and right clocks, and all three clocks. Shading is relative to each panel's peak; the contours enclose 50% and 90%. The circle is the truth, the diamond its twin."
+#| fig-alt:
+#|   - "Three panels side by side with shared axes, position x across and mass M up. Each shades the probability of every world after the first reading and outlines its 50% and 90% regions with contours. The first panel uses the centre clock, the second the centre and right clocks, the third all three clocks. In every panel a circle marks the truth and a diamond its twin."
+#|   - "Three panels side by side with shared axes, position x across and mass M up. Each shades the probability of every world after the first reading and outlines its 50% and 90% regions with contours. The first panel uses the centre clock, the second the centre and right clocks, the third all three clocks. In every panel a circle marks the truth and a diamond its twin."
 for theme in THEMES:
     with style(theme) as colors:
-        fig, ax = plt.subplots()
-        for (label, marker, rates), color in zip(
-            series, (colors.belief, colors.belief_alt)
-        ):
-            ax.plot(
-                positions[:, 0], rates, marker=marker,
-                label=label, color=color,
-            )
-        ax.set_xlabel("clock position")
-        ax.set_ylabel("tick rate")
-        ax.legend()
+        fig = surviving_worlds_figure(replay, colors)
         show(fig)
 ```
 
-With the clocks lifted off the track, even the $x = 0$ reading is no
-longer shared — and the clocks at $x = 3$ and $x = 6$, on the side where
-the masses sit, disagree about five times more strongly. The
-disagreement carries the information.
+`{python} surviving_sentence(replay)`
+
+A second clock helps because it sits somewhere else. Compared with the same
+reference, each clock fixes the potential at its own place; with clocks in
+several places, the model can ask which worlds fit all of them at once. What
+that leaves depends on where the clocks are and on the model doing the asking.
 
 ::: {.callout-note title="The noise floor"}
-With [observation noise $\sigma$](../method/notation-and-glossary.qmd#term-sigma-obs), rate differences smaller than $\sigma$ are hard to see in a single
-reading.
-That is why every demo on this site feeds the filter *many* noisy
-observations rather than one perfect one: each new reading shrinks the set
-of worlds consistent with the data. How to do that shrinking honestly is
-the subject of the [next page](the-search.qmd).
+Every reading carries
+[observation noise $\sigma$](../method/notation-and-glossary.qmd#term-sigma-obs),
+so rate differences smaller than $\sigma$ are hard to see in a single reading.
+That is why every demo on this site feeds the filter *many* noisy readings
+rather than one perfect one: more readings tend to narrow the set of worlds
+consistent with the data. Doing that narrowing by machine, one reading at a
+time, is the subject of the [next page](the-search.qmd).
 :::
