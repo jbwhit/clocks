@@ -1,8 +1,10 @@
 # Story rewrite: design
 
-Status: draft, revision 2 (2026-11-30). Revision 2 takes in Codex xhigh
+Status: draft, revision 3 (2026-11-30). Revision 2 takes in Codex xhigh
 spec round 1, which returned NOT YET SOUND with one Critical, six Important
 and two Minor findings, all accepted, and the builder check's questions.
+Revision 3 takes in round 2: no Critical findings, and three Important and
+four Minor findings, all accepted.
 
 This is track 4 of the work that followed the 2026-11-17 audit
 (`docs/audits/2026-11-17/README.md`, findings S2-S4, C1, and V1 in part).
@@ -80,7 +82,24 @@ curves are cited as illustrations of the model.
      for this.
 
    Text that states neither kind of result stays structural: what the
-   figure shows, not what it found. Comparisons that are only visual are
+   figure shows, not what it found.
+
+   **Kept clip descriptions:** the rule applies to the clip descriptions
+   this rewrite keeps, not only to new text. Today's archive tests check
+   selected numbers. Qualitative claims beside them, such as "each of
+   the next few tightens it" or "the predicted slowing closes on the
+   measured one", can change without any test failing. Each pull request
+   audits every clip description on its pages. Each qualitative claim is
+   either made structural or checked against the archive by a test.
+   - PR B: the 2D description (landing page and page 4) and the 1D
+     description (page 3).
+   - PR C: the two clips on page 6, the model-comparison clip on page 7
+     (its 40/60 endpoint and the lead changes at readings 10 and 19 are
+     already checked), and the 3D clip on page 8.
+
+   **Generated text:** a source-only vocabulary test cannot establish
+   what a sentence function will print. So each sentence function used
+   on a story page gets a test on the text it actually returns. Comparisons that are only visual are
    not asserted. For example, nothing may claim that the cloud agrees
    with the exact posterior unless a sentence function measures it.
 5. Give every figure a cell draws anywhere on the site alt text
@@ -98,10 +117,16 @@ curves are cited as illustrations of the model.
 - **The landing-page hero visual (V6).**
 - **Re-recording any demo or changing a demo's settings.** The replay
   archives in `assets/replays/` are used as they are.
-- **New studies, or new filter runs at build time.** Two cells already
-  run a filter while the site builds: the landing page's round-trip
-  cell and page 7's model study. Page 3's 400-particle rerun is removed
-  (see F2).
+- **New studies, or new filter runs at build time.** Six cells run a
+  filter while the site builds today:
+  - the landing page;
+  - pages 3 and 4;
+  - two cells on page 7;
+  - the method page;
+  - Getting Started.
+
+  This rewrite removes the cells on pages 3 and 4 (F2 and F3 replace
+  them), which leaves four.
 - **An "in pictures" section for the method page.**
 - **Redirects beyond Quarto `aliases:`.**
 
@@ -141,11 +166,11 @@ The rewrite has failed, even if it renders, if any of these happen:
 - **Order:** evidence first (GPS, then Skytree as described under the
   framing rule), the formula second.
 - **Scale reveal:**
-  - At Earth's surface, 2Φ/c² is about 1.4×10⁻⁹. The toy allows |2Φ|
+  - At Earth's surface, |2Φ/c²| is about 1.4×10⁻⁹. The toy allows |2Φ|
     up to 0.1, a ceiling about 7×10⁷ times larger. So the demos turn
     gravity up by tens of millions.
-  - The sentence names the comparison: Earth's potential against the
-    toy's allowed ceiling.
+  - The sentence names the comparison exactly: the toy's allowed
+    ceiling against the magnitude of Earth's surface potential term.
   - The factor is computed in a cell from the two constants, and the
     sentence links to Units and Scales.
 - **Figure:** the existing curve, captioned as the model's curve.
@@ -199,7 +224,10 @@ alone, the centre and right clocks, and all three.
 ### 3. The Search: "How does a machine do what the last page did by hand?"
 
 - **The filter in plain words:** a thousand guesses, re-scored after
-  every reading; the bad ones dropped, the good ones copied and nudged.
+  every reading. When the scores grow too uneven, the bad guesses are
+  dropped and the good ones copied and nudged. That step is not taken
+  after every reading: the 1D replay records no move proposals on 37 of
+  its 50 updates.
   Tempering and Metropolis-Hastings go behind a link to Part 2.
   "Detective" is cut (my call).
 - **Video:** the existing `demo_1d` video stays.
@@ -233,9 +261,11 @@ The page replaces "Into the Plane".
     k²|c₁ − c₂|²/(1 − k²)² − h². That can come out as a single point,
     or as nothing.
   - For k = 1 it is the perpendicular bisector of the two clocks.
-- GPS also solves from ratios of a kind: its pseudoranges carry the
-  receiver's unknown clock bias, which a fourth satellite removes. Here
-  the unknown mass plays that role. The analogy is stated as an analogy.
+- **The GPS analogy:** GPS measures pseudoranges, which carry an
+  additive unknown receiver clock bias. A fourth measurement lets the
+  receiver solve for that bias together with position. Here the unknown
+  mass is the extra unknown, and taking ratios removes it. The parallel
+  is stated as an analogy.
 
 **New figure F3, the circles.**
 - **Left:** the 2D demo's eight clocks at `track_offset=3.0`, with
@@ -280,11 +310,11 @@ The page is "Beyond Point Masses", moved and retitled.
     clocks at -6, -3, 0, 3 and 6, with `track_offset=1.0` and noise
     0.005.
   - The twin has width 1.0, with centre and amplitude from a one-off
-    fit (≈ 1.495, ≈ 0.0191), rounded and written as literals.
+    fit, rounded and written as literals: μ 1.495, A 0.0191.
   - The residuals are recomputed at build time.
 - **The bar:** the twin's largest mismatch at any clock is below one
-  noise standard deviation. A test pins it. The probe gave 0.53σ for
-  this pair.
+  noise standard deviation. A test pins it. With the rounded literals,
+  Codex measured 0.522σ.
 - **Plot:** both profiles above, and both sets of readings at the
   clocks.
 - **Prose:** the mismatch is described against a single reading, and
@@ -340,9 +370,11 @@ coda). This callout's "one last question" hand-off is fixed in PR A.
 - **"Every page so far fixed the number":** qualified, since the
   continuous-density page now comes earlier. The weak one-mass fit is
   described as true of the illustrated case.
-- **Toss-up:** the two-mass scenario stays but is not called a toss-up.
-  In #31, two masses led 28 of 30 runs at 2,000 particles, so the page
-  asserts no odds (my call).
+- **Toss-up:** the two-mass scenario stays but is not called a toss-up
+  (my call). The page asserts no odds. The existing sentence function
+  that counts which model leads (`_model_study.py`) states the lead
+  count instead. The 28-of-30 figure from #31's local build does not
+  appear anywhere in fixed text.
 - **The clip's 40/60 description:** it falls under goal 4(b). It is
   already archive-checked; the plan confirms that.
 
@@ -367,8 +399,13 @@ coda). This callout's "one last question" hand-off is fixed in PR A.
 
 **New figure F7, direction against distance.**
 - **Data:** the 384 population cases. Each case's posterior mean, from
-  the release, is joined to its true position in the manifest through
-  the existing validated join in `_population_study.py`.
+  the release, is joined to its true position in the manifest.
+  - The existing loader in `_population_study.py` validates the join by
+    case index and ID, but drops `truth["position"]` from the records it
+    returns.
+  - The plan therefore specifies how F7 gets the matched position: the
+    loader returns it, or a sibling function returns it under the same
+    validation. F7 never joins the two files itself.
 - **Plotted per case, against range:**
   - the angle between the posterior mean and the true position;
   - |‖p̂‖ − ‖p‖| / ‖p‖.
@@ -400,11 +437,13 @@ coda). This callout's "one last question" hand-off is fixed in PR A.
     sentence functions, and nothing claims the mass check "means more"
     anywhere.
 
-**Verdict:** bounded to this setup, with no new thresholds.
-- "A sense of place" reaches the farthest band in which most cases pass
-  the study's existing rule.
-- "A sense of direction" is reported as the largest median direction
-  error over the bands, without a horizon claim.
+**Verdict:** bounded to this setup and stated as a sample result, with
+no new thresholds and no "reach" or horizon claim.
+- It states the farthest distance band in which most cases passed the
+  study's existing rule, with that band's count and edges. In the
+  release that is 33 of 64, at 3.17-4.00 head circumradii.
+- It states the largest median direction error over the bands, 6.74° in
+  the release.
 - Both come from sentence functions.
 
 **Coda:** stays. Its last ends the page, and "never distance" is
@@ -420,7 +459,7 @@ already describe what `demo-echolocation-3d` writes since #30.
 | F1 | 2 | grid over the first `demo_1d` reading, with the filter's support and likelihood | grid evaluation of the exact model posterior | < 1 s |
 | F2 | 3 | `demo_1d` frames, with F1's grid contours behind them; convergence from the archive | committed data | < 2 s |
 | F3 | 4 | equal-ratio sets from noise-free rates | closed form | < 1 s |
-| F4 | 5 | a fixed literal twin pair, residuals recomputed | closed form | < 1 s |
+| F4 | 5 | a fixed literal twin pair, residuals recomputed | the library's numerical quadrature | < 1 s |
 | F5 | 5 | `demo_density` final cloud | committed data | < 1 s |
 | F6 | 6 | `demo_multi_mass` final cloud and its reflection | committed data, exact symmetry | < 1 s |
 | F7 | 8 | population release joined to its manifest | committed data | < 1 s |
@@ -430,9 +469,10 @@ already describe what `demo-echolocation-3d` writes since #30.
 light and dark renderings. Sentence functions sit beside their builder,
 and the plan places the modules within the 500-line guideline.
 
-**Render time.** The CI site render takes about 4 min 52 s today. This
-track adds no more than 30 s, and page 3's deleted rerun should save
-more than that.
+**Render time.** #31 reported the CI site render at about 4 min 52 s.
+This track's limit is no more than 30 s on top of that. The per-figure
+costs in the table are estimates, and the plan measures the real render
+time once each pull request is built.
 
 ## Delivery: three pull requests
 
@@ -454,14 +494,17 @@ change that needs it.
 - **Landing contents list:** only the order, links and titles change.
   Today's one-line descriptions stay.
 - **Hand-offs:** every hand-off sentence the new order makes false is
-  fixed. The density page's "one last question … could you feel
-  gravity?" now leads to Two Hidden Masses. How Many Masses now hands
-  off to Echolocation, and Two Hidden Masses' hand-off is checked.
+  fixed:
+  - The density page's "one last question … could you feel gravity?"
+    now leads to Two Hidden Masses.
+  - Page 4's closing link (the "2D costs particles" callout, which
+    links to Two Hidden Masses) now leads to Point or Blob?.
+  - How Many Masses now hands off to Echolocation.
+  - Two Hidden Masses' hand-off is checked.
 - **Cross-links:** every link to a renamed page is fixed (see the
   appendix).
 - **Checks that change with it:**
   - `EXPECTED_FIGURES` (paths, heights, counts, order);
-  - `EXPECTED_ALT` and `EXPECTED_PROSE` keys;
   - the link contract rows;
   - `tests/test_generated_assets.py`'s density-link pin;
   - the paths in `tests/test_site_figure_style.py` and
@@ -473,6 +516,11 @@ change that needs it.
 - **Figures and prose:** F1-F3, and the prose described above.
 - **Page 4's hand-off:** it must make sense with the density page as it
   then stands (pre-PR C).
+- **Page 4's links:** the glossary's link labels for page 4
+  (`notation-and-glossary.qmd`, rows for r_ij and y) take the new
+  title, as does any other "Into the Plane" label.
+- **`EXPECTED_ALT` and `EXPECTED_PROSE`:** gain entries for these pages.
+  Today both maps name only How Many Masses? and Reproducibility.
 - **Tests replaced:** the 2D rerun tests that the deleted scatter makes
   obsolete give way to geometry tests for F3.
 - **Pinned cells:** whole-cell pins are updated for every new `fig-alt`
@@ -483,6 +531,10 @@ change that needs it.
 - **Figures and prose:** F4-F7, and the prose described above.
 - **Moves and carried items:** the Q-matrix move and page 8's carried
   items.
+- **Reproducibility:** the sentence that defers the study's explanation
+  "to the story rewrite" (`reproduce/reproducibility.qmd`, in the
+  population study's subsection) is updated to point to page 8, and its
+  pin in `tests/test_site_figure_style.py` with it.
 - **`test_generated_assets.py`:** its literal echolocation counts are
   updated or replaced.
 - **Alt text, site-wide:** every remaining cell-drawn figure gets alt
