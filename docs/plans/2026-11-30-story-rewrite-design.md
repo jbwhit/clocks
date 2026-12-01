@@ -1,6 +1,8 @@
 # Story rewrite: design
 
-Status: draft, revision 3 (2026-11-30). Revision 2 takes in Codex xhigh
+Status: approved, revision 4 (2026-11-30). Codex xhigh returned SOUND
+ENOUGH TO PLAN on f954c7a in round 4, with two Minor findings, both
+applied. Revision 2 takes in Codex xhigh
 spec round 1, which returned NOT YET SOUND with one Critical, six Important
 and two Minor findings, all accepted, and the builder check's questions.
 Revision 3 takes in round 2: no Critical findings, and three Important and
@@ -95,8 +97,8 @@ curves are cited as illustrations of the model.
    example, the 2D two-mass caption says "ten randomly placed clocks".
    Each qualitative claim is either made structural or checked against
    the archive by a test.
-   - PR B: the 2D description (landing page and page 4) and the 1D
-     description (page 3).
+   - PR B: the 2D clip's caption and description (landing page and
+     page 4), and the 1D clip's caption and description (page 3).
    - PR C: the two clips on page 6, the model-comparison clip on page 7
      (its 40/60 endpoint and the lead changes at readings 10 and 19 are
      already checked), and the 3D clip on page 8.
