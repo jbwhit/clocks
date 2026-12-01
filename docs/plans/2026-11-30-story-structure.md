@@ -23,7 +23,9 @@ follow them, and the live site must stay coherent.
 "Delivery: three pull requests", PR A. It was approved by Codex at
 f954c7a.
 
-**Plan status:** revision 3. Revision 3 takes in plan round 2 (on
+**Plan status:** approved, revision 4. Codex xhigh returned SOUND ENOUGH
+TO IMPLEMENT on 7f0e6a3 in plan round 3, with two Minor findings applied
+here (an explicit 1.11.9 binary; a HANDOFFS OK line). Revision 3: Revision 3 takes in plan round 2 (on
 202b03b): no Critical, two Important and one Minor finding, all accepted
 (a hand-off must be a real link; the redirect must cover the plain old
 URL; the local render must be on Quarto 1.11.9). Revision 2: It takes in Codex xhigh plan round 1 on
@@ -248,11 +250,13 @@ Expected: all pass, with no test skipped that passed before the change.
 - [ ] **Step 7: Render and run the site checks**
 
 Run:
-- First, `cd site && uv run --frozen quarto --version`, which must print
-  `1.11.9`, the version CI installs. The machine's default `quarto` can
-  be another version, so render only through the same `uv run --frozen
-  quarto` invocation.
-- `cd site && uv run --frozen quarto render > "$TMPDIR/render.log" 2>&1; echo "render exit $?"`
+- First set `QUARTO` to a Quarto 1.11.9 binary, the version CI
+  installs. The machine's default `quarto` is 1.9.32. The coordinator
+  passes the path in the dispatch: an unpacked 1.11.9 release outside
+  the repository.
+- Check that `"$QUARTO" --version` prints `1.11.9`.
+- Render only through that binary, with the project's environment:
+  `cd site && uv run --frozen "$QUARTO" render > "$TMPDIR/render.log" 2>&1; echo "render exit $?"`
 - then, from the repo root, `uv run python scripts/check_site_links.py`
 - then `uv run python scripts/check_site_figures.py`
 
@@ -406,7 +410,8 @@ JavaScript redirect map, not a meta refresh. For each old name:
 - Also assert that the alias page has no `page-navigation` element,
   which shows it is a redirect stub and not a rendered page.
 
-The script prints `ORDER OK: 7 transitions` and `REDIRECTS OK: 3`.
+The script prints `ORDER OK: 7 transitions`, `HANDOFFS OK: 4` and
+`REDIRECTS OK: 3`.
 Paste its output into the task report.
 
 
