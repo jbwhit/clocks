@@ -405,11 +405,13 @@ PRIVATE_FIGURE_HEIGHTS: dict[str, int] = {
     "surviving_worlds_figure": 300,
     "search_frames_figure": 540,
     "convergence_figure": 540,
+    "equal_ratio_figure": 400,
 }
 PRIVATE_FIGURE_ARCHIVES: dict[str, str] = {
     "surviving_worlds_figure": "demo_1d",
     "search_frames_figure": "demo_1d",
     "convergence_figure": "demo_1d",
+    "equal_ratio_figure": "demo_2d",
 }
 
 # Retired image files and library modules that draw figures; later tasks add to
@@ -427,6 +429,7 @@ RETIRED_ASSETS: tuple[str, ...] = (
 LIBRARY_DRAWING_MODULES: tuple[str, ...] = (
     "src/clocks/_figures.py",
     "src/clocks/_worlds_figures.py",
+    "src/clocks/_circles.py",
     "src/clocks/_demos/demo_density.py",
     "src/clocks/_echo_study.py",
     "src/clocks/_model_study.py",
