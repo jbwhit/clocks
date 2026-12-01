@@ -241,19 +241,30 @@ def _has_query_or_fragment(href: str) -> bool:
     return "?" in href or "#" in href
 
 
+def _lacks_html_file_name(href: str) -> bool:
+    """True if the href's last path segment is not a ``.html`` file name.
+
+    Checked on the raw href: ``x.html/``, ``x.html/.`` and ``x.html/..`` all
+    end in a segment that is not a file name, though normalizing would fold
+    some of them into ``x.html`` while the browser asks the server for a 404.
+    """
+    return not posixpath.basename(href).endswith(".html")
+
+
 def _resolve(page: str, href: str) -> str:
     """The output path an href on ``page`` points to.
 
     An href with a ``?query`` or ``#fragment`` is refused before normalizing,
     which could otherwise fold ``a.html?r=/../b.html`` into ``b.html``; the
     result names it and never equals a page path, since every checked
-    destination must be the page itself. An href ending in ``/`` is refused the
-    same way, before normalizing would drop the slash.
+    destination must be the page itself. Every checked destination must end
+    in the page's ``.html`` file name with no query or fragment; one that does
+    not is refused the same way.
     """
     if _has_query_or_fragment(href):
         return f"{href!r} (has a query or fragment)"
-    if href.endswith("/"):
-        return f"{href!r} (ends in a slash, which the server answers with 404)"
+    if _lacks_html_file_name(href):
+        return f"{href!r} (does not end in a .html file name)"
     return posixpath.normpath(posixpath.join(posixpath.dirname(page), href))
 
 
@@ -426,12 +437,16 @@ def check_hand_off(hand_off: HandOff, root: Node, errors: list[str]) -> None:
         if tagged:
             hrefs = ", ".join(repr(h) for h in tagged)
             message += f"; {hrefs} has a fragment or query"
-        slashed = [
-            a.attrs["href"] for a in anchors if a.attrs.get("href", "").endswith("/")
+        unnamed = [
+            a.attrs["href"]
+            for a in anchors
+            if "href" in a.attrs
+            and not _has_query_or_fragment(a.attrs["href"])
+            and _lacks_html_file_name(a.attrs["href"])
         ]
-        if slashed:
-            hrefs = ", ".join(repr(h) for h in slashed)
-            message += f"; {hrefs} ends in a slash"
+        if unnamed:
+            hrefs = ", ".join(repr(h) for h in unnamed)
+            message += f"; {hrefs} does not end in a .html file name"
         errors.append(message)
         return
     # Any one candidate whose own paragraph meets the rules is the hand-off.
@@ -487,12 +502,25 @@ def _opening_block(main: Node) -> Node | None:
     return None
 
 
+def _image_before_text(block: Node) -> bool:
+    """True if an ``img`` comes, in document order, before any visible text."""
+    for child in block.children:
+        if isinstance(child, str):
+            if child.strip():
+                return False
+        elif child.tag == "img" or _image_before_text(child):
+            return True
+        elif child.text():
+            return False
+    return False
+
+
 def check_opening(root: Node, errors: list[str]) -> None:
     main = _content(root)
     block = _opening_block(main) if main is not None else None
     text = block.text() if block is not None else ""
     opens = text == OPENING or text.startswith(OPENING + " ")
-    has_image = block is not None and bool(block.find("img"))
+    has_image = block is not None and _image_before_text(block)
     opens = opens and not has_image
     if block is None or block.tag != "p" or not opens:
         found = (

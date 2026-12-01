@@ -445,7 +445,7 @@ CASES: list[tuple[str, Callable[[Path], None], str]] = [
             'clocks-as-gravimeters.html/"',
             after="<ol",
         ),
-        "ends in a slash",
+        "does not end in a .html file name",
     ),
     (
         "hand-off-link-with-trailing-slash",
@@ -455,7 +455,26 @@ CASES: list[tuple[str, Callable[[Path], None], str]] = [
             'two-hidden-masses.html/"',
             after="<main",
         ),
-        "ends in a slash",
+        "does not end in a .html file name",
+    ),
+    (
+        "hand-off-link-with-slash-dot",
+        _edit(
+            "story/point-or-blob.html",
+            'two-hidden-masses.html"',
+            'two-hidden-masses.html/."',
+            after="<main",
+        ),
+        "does not end in a .html file name",
+    ),
+    (
+        "sidebar-link-with-slash-dot-dot",
+        _edit(
+            "index.html",
+            'clocks-as-gravimeters.html"',
+            'clocks-as-gravimeters.html/.."',
+        ),
+        "index.html: sidebar",
     ),
     (
         "opening-with-an-image-before-the-sentence",
@@ -643,6 +662,15 @@ def test_check_accepts_an_earlier_paragraph_with_the_same_link(out: Path) -> Non
         "<p>Earlier prose.",
         earlier + "<p>Earlier prose.",
         after="The question behind the question",
+    )(out)
+    assert check.main(out) == 0
+
+
+def test_check_accepts_an_image_after_the_opening_sentence(out: Path) -> None:
+    _edit(
+        "story/how-many-masses.html",
+        f"<p>{check.OPENING}",
+        f'<p>{check.OPENING}<img src="x.png" alt="x">',
     )(out)
     assert check.main(out) == 0
 
