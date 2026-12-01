@@ -101,6 +101,5 @@ The repo's [someday-maybe list](https://github.com/jbwhit/clocks/blob/main/docs/
 sketches the next steps: a special-relativity velocity term so SR and GR
 compete the way they do for real GPS satellites, and an in-browser
 interactive version — the inference engine is pure numpy/scipy, which
-Pyodide already supports. First, though, one last question:
-[could you *feel* gravity?](gravitational-echolocation.qmd)
+Pyodide already supports. First, though, back to point masses, now [two of them](two-hidden-masses.qmd).
 :::

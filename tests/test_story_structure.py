@@ -119,3 +119,52 @@ def test_no_current_file_names_an_old_story_slug() -> None:
             ):
                 offenders.append(f"{name}:{number}")
     assert not offenders, f"old story slugs remain (skipped non-UTF-8: {skipped})"
+
+
+def _rendered_prose(name: str) -> str:
+    """Source text minus what renders without linked prose, whitespace folded."""
+    text = (SITE / "story" / name).read_text("utf-8")
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)
+    text = re.sub(r"^(`{3,}|~{3,}).*?^\1[ \t]*$", "", text, flags=re.M | re.DOTALL)
+    text = re.sub(r"(`+).+?\1", "", text, flags=re.DOTALL)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _callout(prose: str, title: str) -> str:
+    start = prose.index(f'::: {{.callout-note title="{title}"}}')
+    body = prose[start:]
+    return body[: body.index(" :::", 1)]
+
+
+def test_each_hand_off_names_the_page_that_follows() -> None:
+    blob = _rendered_prose("point-or-blob.qmd")
+    clocks = _rendered_prose("where-to-put-the-clocks.qmd")
+    hidden = _rendered_prose("two-hidden-masses.qmd")
+    many = _rendered_prose("how-many-masses.qmd")
+
+    blob_note = _callout(blob, "Where this could go")
+    assert (
+        "First, though, back to point masses, now "
+        "[two of them](two-hidden-masses.qmd)." in blob_note
+    )
+    assert "one last question" not in blob
+
+    plane_note = _callout(clocks, "2D costs particles")
+    assert (
+        "Before that, the [next page](point-or-blob.qmd) asks whether the mass "
+        "is a point at all." in plane_note
+    )
+    assert "two masses on a plane, with six parameters," in plane_note
+    assert "multi-mass pages" not in plane_note
+
+    hidden_note = _callout(hidden, "The question behind the question")
+    assert "The [next page](how-many-masses.qmd) stops cheating." in hidden_note
+
+    _, _, first = many.partition("## The question behind the question ")
+    assert first.startswith(
+        "In the point-mass searches so far, we supplied the number of masses in advance"
+    )
+    assert many.endswith(
+        "The [last page](gravitational-echolocation.qmd) turns from counting "
+        "masses to a stranger question: could a head full of clocks *feel* one?"
+    )
