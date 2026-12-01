@@ -401,8 +401,16 @@ FIGURE_FUNCTION_HEIGHTS: dict[str, int] = {
 # (CSS pixels), by name, and the replay archive each is drawn on. Only
 # ``_cell_height`` reads them: the facade-only builder pins do not.
 PRIVATE_FIGURE_MODULES: tuple[str, ...] = ("clocks._worlds_figures", "clocks._circles")
-PRIVATE_FIGURE_HEIGHTS: dict[str, int] = {"surviving_worlds_figure": 300}
-PRIVATE_FIGURE_ARCHIVES: dict[str, str] = {"surviving_worlds_figure": "demo_1d"}
+PRIVATE_FIGURE_HEIGHTS: dict[str, int] = {
+    "surviving_worlds_figure": 300,
+    "search_frames_figure": 540,
+    "convergence_figure": 540,
+}
+PRIVATE_FIGURE_ARCHIVES: dict[str, str] = {
+    "surviving_worlds_figure": "demo_1d",
+    "search_frames_figure": "demo_1d",
+    "convergence_figure": "demo_1d",
+}
 
 # Retired image files and library modules that draw figures; later tasks add to
 # these.

@@ -1,10 +1,12 @@
-"""Draw the worlds supported by the first reading of selected clocks."""
+"""Draw the clock replay's supported worlds, search frames, and convergence."""
 
-from collections.abc import Sequence
+import math
+from collections.abc import Mapping, Sequence
 from typing import cast
 
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.axes import Axes
 from matplotlib.colors import to_rgba
 from matplotlib.figure import Figure
 from numpy.typing import NDArray
@@ -12,6 +14,7 @@ from numpy.typing import NDArray
 from clocks._grid_posterior import (
     CENTRE,
     GridPosterior,
+    _prior_ranges,
     clock_array_of,
     contour_levels,
     credible_threshold,
@@ -27,6 +30,9 @@ from clocks.types import ClockArray
 F1_READINGS = 1
 F1_PANELS = ((1,), (1, 2), (0, 1, 2))
 F1_SIZE = (7.5, 3.0)
+F2_ROWS = (0, 1, 3, 10)
+F2_SIZE = (7.5, 5.4)
+CONVERGENCE_SIZE = (7.5, 5.4)
 GRID_SHAPE = (581, 801)
 
 _PANEL_TITLES = ("centre clock", "centre and right clocks", "all three clocks")
@@ -45,6 +51,43 @@ def shade(post: GridPosterior, colors: Palette) -> NDArray[np.float64]:
     return background + fraction * (belief - background)
 
 
+def _draw_posterior(ax: Axes, post: GridPosterior, colors: Palette) -> None:
+    dx, dm = post.x[1] - post.x[0], post.m[1] - post.m[0]
+    ax.grid(False)
+    ax.imshow(
+        shade(post, colors),
+        origin="lower",
+        aspect="auto",
+        extent=(
+            post.x[0] - dx / 2,
+            post.x[-1] + dx / 2,
+            post.m[0] - dm / 2,
+            post.m[-1] + dm / 2,
+        ),
+    )
+    ax.contour(
+        post.x,
+        post.m,
+        post.probability,
+        levels=contour_levels(post),
+        colors=colors.belief,
+        linewidths=1,
+    )
+
+
+def _draw_truth(
+    ax: Axes, truth: Sequence[float] | NDArray[np.float64], colors: Palette
+) -> None:
+    ax.plot(
+        *truth,
+        marker="o",
+        linestyle="none",
+        color=colors.truth,
+        markeredgecolor=colors.background,
+        gid="truth",
+    )
+
+
 def _world_points(replay: Replay) -> tuple[tuple[float, float], tuple[float, float]]:
     x, m = replay.arrays["true_params"]
     return (float(x), float(m)), twin_of_truth(replay)
@@ -56,34 +99,8 @@ def surviving_worlds_figure(replay: Replay, colors: Palette) -> Figure:
     fig, axes = plt.subplots(1, 3, figsize=F1_SIZE, sharex=True, sharey=True)
     for ax, title, channels in zip(axes, _PANEL_TITLES, F1_PANELS, strict=True):
         post = panel_grid(replay, channels)
-        dx, dm = post.x[1] - post.x[0], post.m[1] - post.m[0]
-        ax.imshow(
-            shade(post, colors),
-            origin="lower",
-            aspect="auto",
-            extent=(
-                post.x[0] - dx / 2,
-                post.x[-1] + dx / 2,
-                post.m[0] - dm / 2,
-                post.m[-1] + dm / 2,
-            ),
-        )
-        ax.contour(
-            post.x,
-            post.m,
-            post.probability,
-            levels=contour_levels(post),
-            colors=colors.belief,
-            linewidths=1,
-        )
-        ax.plot(
-            *truth,
-            marker="o",
-            linestyle="none",
-            color=colors.truth,
-            markeredgecolor=colors.background,
-            gid="truth",
-        )
+        _draw_posterior(ax, post, colors)
+        _draw_truth(ax, truth, colors)
         ax.plot(
             *twin,
             marker="D",
@@ -151,6 +168,7 @@ def inside_region(
     peak = grid_ll.max()
     # A point above the grid peak exceeds every grid threshold. Checking that
     # first also avoids overflow on a coarse grid that misses a narrow peak.
+    # At the peak, continue to the final >= so the inclusive-boundary test exercises it.
     if point_ll > peak:
         return True
     probability = np.exp(point_ll - peak) / np.exp(grid_ll - peak).sum()
@@ -169,4 +187,138 @@ def surviving_sentence(replay: Replay) -> str:
         f"With the centre clock alone, the truth is {a} the 90% region and its "
         f"twin is {b} it. With the centre and right clocks, they are {c} and "
         f"{d}; with all three, {e} and {f}."
+    )
+
+
+def frame_grid(replay: Replay, row: int) -> GridPosterior:
+    """Return the all-clock posterior over the full prior box for one frame."""
+    return grid_posterior(replay, row, (0, 1, 2), shape=GRID_SHAPE)
+
+
+def _standard_deviations(replay: Replay) -> NDArray[np.float64]:
+    return np.sqrt(replay.arrays["cov"].diagonal(axis1=1, axis2=2))
+
+
+def frame_view(
+    replay: Replay, row: int
+) -> tuple[tuple[float, float], tuple[float, float]]:
+    """Keep the prior box at row 0 and clip later views to it."""
+    x_range, m_range = _prior_ranges(replay)
+    if row == 0:
+        return x_range, m_range
+    x, m = replay.arrays["mean"][row]
+    dx, dm = 8 * _standard_deviations(replay)[row]
+    return (
+        (max(x_range[0], float(x - dx)), min(x_range[1], float(x + dx))),
+        (max(m_range[0], float(m - dm)), min(m_range[1], float(m + dm))),
+    )
+
+
+def search_frames_figure(replay: Replay, colors: Palette) -> Figure:
+    """Draw the prior and successive all-clock posteriors with the replay's dots."""
+    fig, axes = plt.subplots(2, 2, figsize=F2_SIZE, sharex=False, sharey=False)
+    for ax, row in zip(axes.flat, F2_ROWS, strict=True):
+        post = frame_grid(replay, row)
+        if row == 0:
+            ax.grid(False)
+            ax.contour(
+                post.x,
+                post.m,
+                post.support.astype(float),
+                levels=[0.5],
+                colors=colors.rule,
+                linewidths=1,
+            )
+            title = "before any reading"
+        else:
+            _draw_posterior(ax, post, colors)
+            reading = "reading" if row == 1 else "readings"
+            title = f"after {row} {reading}"
+        ax.scatter(
+            *replay.arrays["cloud"][row].T,
+            s=5,
+            color=colors.belief_alt,
+            alpha=0.4,
+            linewidths=0,
+        )
+        _draw_truth(ax, replay.arrays["true_params"], colors)
+        x_range, m_range = frame_view(replay, row)
+        ax.set_xlim(*x_range)
+        ax.set_ylim(*m_range)
+        ax.set_title(title)
+    for ax in axes[-1, :]:
+        ax.set_xlabel("position x")
+    for ax in axes[:, 0]:
+        ax.set_ylabel("mass M")
+    return fig
+
+
+def convergence_figure(replay: Replay, colors: Palette) -> Figure:
+    """Draw the weighted means and one-standard-deviation bands after each reading."""
+    mean = replay.arrays["mean"][1:]
+    sd = _standard_deviations(replay)[1:]
+    steps = np.arange(1, len(replay.arrays["observations"]) + 1)
+    fig, axes = plt.subplots(2, 1, sharex=True, figsize=CONVERGENCE_SIZE)
+    for j, (ax, label, truth) in enumerate(
+        zip(axes, ("position x", "mass M"), replay.arrays["true_params"], strict=True)
+    ):
+        ax.fill_between(
+            steps,
+            mean[:, j] - sd[:, j],
+            mean[:, j] + sd[:, j],
+            alpha=0.15,
+            color=colors.belief,
+            linewidth=0,
+        )
+        ax.axhline(
+            truth, color=colors.truth, linewidth=1.3, linestyle="-", label="truth"
+        )
+        ax.plot(steps, mean[:, j], color=colors.belief)
+        ax.set_ylabel(label)
+        ax.annotate(
+            "truth",
+            xy=(1, truth),
+            xycoords=("axes fraction", "data"),
+            xytext=(-2, 3),
+            textcoords="offset points",
+            ha="right",
+            va="bottom",
+            color=colors.truth,
+        )
+    axes[-1].set_xlabel("reading")
+    return fig
+
+
+def relative_spread_sentence(replay: Replay) -> str:
+    """Report how the archive's weighted spreads narrow over the run."""
+    truth = np.abs(replay.arrays["true_params"])
+    if np.any(truth == 0):
+        raise ValueError("relative spread requires nonzero true parameters")
+    total = len(replay.arrays["observations"])
+    first, last = _standard_deviations(replay)[[1, total]]
+    a, b = 100 * first / truth
+    c, d = 100 * last / truth
+    fx, fm = first / last
+    return (
+        "After the first reading, the standard deviation of the filter’s "
+        f"weighted cloud is {a:.0f}% of the true value for x and {b:.0f}% for M; "
+        f"after {total} readings it is {c:.1f}% and {d:.1f}%. That is a narrowing "
+        f"by factors of {fx:.1f} and {fm:.1f}, "
+        f"against √{total} ≈ {math.sqrt(total):.1f} for averaging {total} "
+        "independent readings."
+    )
+
+
+def moves_sentence(replay: Replay) -> str:
+    """Count the reading updates that proposed at least one rejuvenation move."""
+    controls = cast(Mapping[str, object], replay.meta["controls"])
+    if cast(int, controls["rejuvenation_steps"]) < 1:
+        raise ValueError("moves_sentence requires positive rejuvenation_steps")
+    # ParticleFilter.update in inference.py proposes moves only after resampling,
+    # so positive proposals mean the update resampled at least once.
+    count = (replay.arrays["mh_proposals"] > 0).sum()
+    total = len(replay.arrays["observations"])
+    return (
+        f"In the run above, that step was taken during {count} of the {total} "
+        "reading updates."
     )

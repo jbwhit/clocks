@@ -1,14 +1,16 @@
+import math
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pytest
-from _figure_artists import all_axes, assert_shown, one
+from _figure_artists import all_axes, assert_shown, band_edges, one
+from matplotlib.axes import Axes
+from matplotlib.collections import PathCollection
 from matplotlib.colors import to_rgba
 from matplotlib.contour import ContourSet
 from matplotlib.lines import Line2D
 from numpy.typing import NDArray
-from scipy.interpolate import RegularGridInterpolator
 
 from clocks import _worlds_figures as worlds
 from clocks._grid_posterior import (
@@ -21,7 +23,7 @@ from clocks._grid_posterior import (
     twin_of_truth,
 )
 from clocks._replay import Replay, load_replay
-from clocks._style import THEMES, palette, style
+from clocks._style import THEMES, Palette, palette, style
 from clocks.physics import clock_rates_batch
 from clocks.types import ClockArray
 
@@ -182,14 +184,47 @@ def test_shade_blends_the_palette(theme: str) -> None:
 
 
 def assert_contours_trace(cs: ContourSet, post: GridPosterior) -> None:
-    interpolate = RegularGridInterpolator((post.m, post.x), post.probability)
     for level, segments in zip(cs.levels, cs.allsegs, strict=True):
         paths = [vertices for vertices in segments if len(vertices)]
         assert paths, f"no contour path at level {level:g}"
         for vertices in paths:
-            np.testing.assert_allclose(
-                interpolate(vertices[:, ::-1]), level, rtol=1e-9, atol=0
+            x, m = vertices.T
+            # Vertices on the outer grid lines still use the last or first cell.
+            col = np.clip(
+                np.searchsorted(post.x, x, side="right") - 1, 0, len(post.x) - 2
             )
+            row = np.clip(
+                np.searchsorted(post.m, m, side="right") - 1, 0, len(post.m) - 2
+            )
+            fx = (x - post.x[col]) / (post.x[col + 1] - post.x[col])
+            fm = (m - post.m[row]) / (post.m[row + 1] - post.m[row])
+            values = post.probability
+            lower = (1 - fx) * values[row, col] + fx * values[row, col + 1]
+            upper = (1 - fx) * values[row + 1, col] + fx * values[row + 1, col + 1]
+            np.testing.assert_allclose(
+                (1 - fm) * lower + fm * upper, level, rtol=1e-9, atol=0
+            )
+
+
+def _assert_posterior_image(ax: Axes, post: GridPosterior, colors: Palette) -> None:
+    (image,) = ax.images
+    gridlines = ax.get_xgridlines() + ax.get_ygridlines()
+    assert all(not line.get_visible() for line in gridlines)
+    np.testing.assert_array_equal(image.get_array(), worlds.shade(post, colors))
+    assert image.origin == "lower"
+    assert ax.get_aspect() == "auto"
+    dx, dm = post.x[1] - post.x[0], post.m[1] - post.m[0]
+    np.testing.assert_allclose(
+        image.get_extent(),
+        [
+            post.x[0] - dx / 2,
+            post.x[-1] + dx / 2,
+            post.m[0] - dm / 2,
+            post.m[-1] + dm / 2,
+        ],
+        rtol=1e-12,
+        atol=0,
+    )
 
 
 def test_surviving_worlds_figure_draws_three_panels(replay: Replay) -> None:
@@ -220,22 +255,7 @@ def test_surviving_worlds_figure_draws_three_panels(replay: Replay) -> None:
             )
             assert_contours_trace(cs, post)
 
-            (image,) = ax.images
-            np.testing.assert_array_equal(image.get_array(), worlds.shade(post, colors))
-            assert image.origin == "lower"
-            assert ax.get_aspect() == "auto"
-            dx, dm = post.x[1] - post.x[0], post.m[1] - post.m[0]
-            np.testing.assert_allclose(
-                image.get_extent(),
-                [
-                    post.x[0] - dx / 2,
-                    post.x[-1] + dx / 2,
-                    post.m[0] - dm / 2,
-                    post.m[-1] + dm / 2,
-                ],
-                rtol=1e-12,
-                atol=0,
-            )
+            _assert_posterior_image(ax, post, colors)
 
             for gid, point, color in (
                 ("truth", replay.arrays["true_params"], colors.truth),
@@ -262,3 +282,216 @@ def test_f1_grids_resolve_their_posteriors(replay: Replay) -> None:
         post = worlds.panel_grid(replay, channels)
         assert post.probability.shape == worlds.GRID_SHAPE
         assert min(grid_steps_per_sd(post)) >= 4, channels
+
+
+def test_relative_spread_sentence_is_the_archives(replay: Replay) -> None:
+    cov = replay.arrays["cov"]
+    truth = np.abs(replay.arrays["true_params"])
+    total = len(replay.arrays["observations"])
+    first_sd = np.sqrt(np.diag(cov[1]))
+    last_sd = np.sqrt(np.diag(cov[total]))
+    a, b = 100 * first_sd / truth
+    c, d = 100 * last_sd / truth
+    fx, fm = first_sd / last_sd
+    root = math.sqrt(total)
+    assert (f"{a:.0f}", f"{b:.0f}") == ("11", "9")
+    expected = (
+        "After the first reading, the standard deviation of the filter’s "
+        f"weighted cloud is {a:.0f}% of the true value for x and {b:.0f}% for M; "
+        f"after {total} readings it is {c:.1f}% and {d:.1f}%. That is a narrowing "
+        f"by factors of {fx:.1f} and {fm:.1f}, against √{total} ≈ {root:.1f} "
+        f"for averaging {total} independent readings."
+    )
+    assert worlds.relative_spread_sentence(replay) == expected
+    negative_truth = Replay(replay.meta, {**replay.arrays, "true_params": -truth})
+    assert worlds.relative_spread_sentence(negative_truth) == expected
+
+
+def test_relative_spread_sentence_rejects_zero_truth(replay: Replay) -> None:
+    zero_truth = Replay(
+        replay.meta, {**replay.arrays, "true_params": np.array([0.0, 0.10])}
+    )
+    with pytest.raises(ValueError, match="true"):
+        worlds.relative_spread_sentence(zero_truth)
+
+
+def test_moves_sentence_counts_updates_with_proposals(replay: Replay) -> None:
+    assert worlds.moves_sentence(replay) == (
+        "In the run above, that step was taken during 13 of the 50 reading updates."
+    )
+    arrays = {
+        "observations": np.zeros((3, 3)),
+        "tempering_stages": np.array([1, 2, 1]),
+        "mh_proposals": np.array([0, 5, 0]),
+        "mh_acceptances": np.zeros(3, dtype=int),
+    }
+    fixture = Replay(
+        {"n_observations": 3, "controls": {"rejuvenation_steps": 1}}, arrays
+    )
+    assert worlds.moves_sentence(fixture) == (
+        "In the run above, that step was taken during 1 of the 3 reading updates."
+    )
+    no_moves = Replay(
+        {**fixture.meta, "controls": {"rejuvenation_steps": 0}}, fixture.arrays
+    )
+    with pytest.raises(ValueError, match="rejuvenation_steps"):
+        worlds.moves_sentence(no_moves)
+
+
+def test_frames_figure_draws_the_archive_and_the_grids(replay: Replay) -> None:
+    with style("light") as colors:
+        fig = worlds.search_frames_figure(replay, colors)
+    try:
+        axes = all_axes(fig)
+        assert len(axes) == 4
+        assert worlds.F2_SIZE == (7.5, 5.4)
+        np.testing.assert_array_equal(fig.get_size_inches(), worlds.F2_SIZE)
+        for ax, row in zip(axes, worlds.F2_ROWS, strict=True):
+            assert ax.get_title() == {
+                0: "before any reading",
+                1: "after 1 reading",
+            }.get(row, f"after {row} readings")
+            assert ax.get_subplotspec().get_gridspec().get_geometry() == (2, 2)
+            assert len(ax.get_shared_x_axes().get_siblings(ax)) == 1
+            assert len(ax.get_shared_y_axes().get_siblings(ax)) == 1
+            (dots,) = [
+                child for child in ax.collections if isinstance(child, PathCollection)
+            ]
+            assert_shown(dots, "scatter")
+            np.testing.assert_allclose(
+                dots.get_offsets(), replay.arrays["cloud"][row], rtol=1e-12, atol=0
+            )
+            np.testing.assert_allclose(
+                dots.get_facecolors()[0, :3],
+                to_rgba(colors.belief_alt)[:3],
+                rtol=0,
+                atol=1e-12,
+            )
+            (cs,) = [child for child in ax.collections if isinstance(child, ContourSet)]
+            if row == 0:
+                np.testing.assert_array_equal(cs.levels, [0.5])
+                assert any(len(path.vertices) for path in cs.get_paths())
+                np.testing.assert_allclose(
+                    cs.get_edgecolors(), [to_rgba(colors.rule)], rtol=0, atol=1e-12
+                )
+                assert not ax.images
+            else:
+                post = worlds.frame_grid(replay, row)
+                assert len(cs.levels) == 2
+                np.testing.assert_allclose(
+                    cs.levels, contour_levels(post), rtol=1e-12, atol=0
+                )
+                np.testing.assert_allclose(
+                    cs.get_edgecolors(),
+                    [to_rgba(colors.belief)] * 2,
+                    rtol=0,
+                    atol=1e-12,
+                )
+                assert_contours_trace(cs, post)
+                _assert_posterior_image(ax, post, colors)
+    finally:
+        plt.close(fig)
+
+
+def test_row_one_is_f1s_last_panel(replay: Replay) -> None:
+    assert worlds.F2_ROWS[:2] == (0, 1)
+    post = worlds.frame_grid(replay, 1)
+    f1 = worlds.panel_grid(replay, (0, 1, 2))
+    np.testing.assert_array_equal(post.x, f1.x)
+    np.testing.assert_array_equal(post.m, f1.m)
+
+    x, m = np.meshgrid(post.x, post.m)
+    points = np.column_stack((x.ravel(), m.ravel()))
+    log_likelihood = log_likelihood_at(replay, 1, (0, 1, 2), points)
+    weights = np.exp(log_likelihood - log_likelihood.max())
+    expected = (weights / weights.sum()).reshape(x.shape)
+    np.testing.assert_allclose(post.probability, expected, rtol=1e-12, atol=0)
+    np.testing.assert_array_equal(post.probability, f1.probability)
+
+
+def test_f2_grids_resolve_their_posteriors(replay: Replay) -> None:
+    for row in worlds.F2_ROWS:
+        post = worlds.frame_grid(replay, row)
+        assert post.probability.shape == worlds.GRID_SHAPE
+        np.testing.assert_array_equal(
+            [[post.x[0], post.x[-1]], [post.m[0], post.m[-1]]],
+            replay.meta["prior_ranges"],
+        )
+        if row >= 1:
+            assert min(grid_steps_per_sd(post)) >= 4, row
+
+
+def test_frames_view_and_truth(replay: Replay) -> None:
+    prior_low, prior_high = np.array(replay.meta["prior_ranges"]).T
+    with style("light") as colors:
+        fig = worlds.search_frames_figure(replay, colors)
+    try:
+        for ax, row in zip(all_axes(fig), worlds.F2_ROWS, strict=True):
+            low, high = prior_low, prior_high
+            if row:
+                mean = replay.arrays["mean"][row]
+                radius = 8 * np.sqrt(np.diag(replay.arrays["cov"][row]))
+                low, high = (
+                    np.maximum(low, mean - radius),
+                    np.minimum(high, mean + radius),
+                )
+            np.testing.assert_allclose(
+                [ax.get_xlim(), ax.get_ylim()],
+                np.column_stack((low, high)),
+                rtol=1e-12,
+                atol=0,
+            )
+            truth = one(ax, "truth")
+            assert isinstance(truth, Line2D)
+            assert_shown(truth, "marks")
+            np.testing.assert_allclose(
+                [truth.get_xdata()[0], truth.get_ydata()[0]],
+                replay.arrays["true_params"],
+                rtol=1e-12,
+                atol=0,
+            )
+    finally:
+        plt.close(fig)
+
+
+def test_convergence_figure_reads_the_archive(replay: Replay) -> None:
+    steps = np.arange(1, len(replay.arrays["observations"]) + 1)
+    with style("light") as colors:
+        fig = worlds.convergence_figure(replay, colors)
+    try:
+        axes = all_axes(fig)
+        assert [ax.get_ylabel() for ax in axes] == ["position x", "mass M"]
+        assert axes[-1].get_xlabel() == "reading"
+        assert worlds.CONVERGENCE_SIZE == (7.5, 5.4)
+        np.testing.assert_array_equal(fig.get_size_inches(), worlds.CONVERGENCE_SIZE)
+        for j, ax in enumerate(axes):
+            assert ax.get_subplotspec().get_gridspec().get_geometry() == (2, 1)
+            assert any(
+                line.get_visible() for line in ax.get_xgridlines() + ax.get_ygridlines()
+            )
+            (truth,) = [line for line in ax.lines if line.get_label() == "truth"]
+            (line,) = [line for line in ax.lines if line is not truth]
+            assert_shown(line, "line")
+            mean = replay.arrays["mean"][1:, j]
+            sd = np.sqrt(replay.arrays["cov"][1:, j, j])
+            np.testing.assert_array_equal(line.get_xdata(), steps)
+            np.testing.assert_allclose(line.get_ydata(), mean, rtol=1e-12, atol=0)
+            (band,) = ax.collections
+            assert_shown(band, "band")
+            lower, upper = band_edges(band, steps)
+            np.testing.assert_allclose(lower, mean - sd, rtol=1e-12, atol=0)
+            np.testing.assert_allclose(upper, mean + sd, rtol=1e-12, atol=0)
+            band_x = np.concatenate([path.vertices[:, 0] for path in band.get_paths()])
+            np.testing.assert_array_equal([band_x.min(), band_x.max()], steps[[0, -1]])
+            assert_shown(truth, "line")
+            assert truth.get_linestyle() == "-"
+            np.testing.assert_allclose(
+                truth.get_ydata(),
+                [replay.arrays["true_params"][j]] * 2,
+                rtol=1e-12,
+                atol=0,
+            )
+            (label,) = [text for text in ax.texts if text.get_text() == "truth"]
+            assert_shown(label, "text")
+    finally:
+        plt.close(fig)
