@@ -23,7 +23,10 @@ follow them, and the live site must stay coherent.
 "Delivery: three pull requests", PR A. It was approved by Codex at
 f954c7a.
 
-**Plan status:** revision 2. It takes in Codex xhigh plan round 1 on
+**Plan status:** revision 3. Revision 3 takes in plan round 2 (on
+202b03b): no Critical, two Important and one Minor finding, all accepted
+(a hand-off must be a real link; the redirect must cover the plain old
+URL; the local render must be on Quarto 1.11.9). Revision 2: It takes in Codex xhigh plan round 1 on
 f5557c5, which returned NOT YET SOUND with three Important and two Minor
 findings, all accepted. The rendered check now reads Quarto 1.11.9's
 JavaScript redirects and the scoped page-navigation links. The hand-off
@@ -245,6 +248,10 @@ Expected: all pass, with no test skipped that passed before the change.
 - [ ] **Step 7: Render and run the site checks**
 
 Run:
+- First, `cd site && uv run --frozen quarto --version`, which must print
+  `1.11.9`, the version CI installs. The machine's default `quarto` can
+  be another version, so render only through the same `uv run --frozen
+  quarto` invocation.
 - `cd site && uv run --frozen quarto render > "$TMPDIR/render.log" 2>&1; echo "render exit $?"`
 - then, from the repo root, `uv run python scripts/check_site_links.py`
 - then `uv run python scripts/check_site_figures.py`
@@ -286,8 +293,13 @@ into the approved order".
 
 `test_each_hand_off_names_the_page_that_follows`.
 
-The test first removes HTML comments (`<!-- ... -->`) from the source,
-then folds whitespace. Each sentence below must then appear in the named
+The test first removes from the source what will not render as linked
+prose:
+- HTML comments (`<!-- ... -->`);
+- fenced code blocks;
+- inline code spans (backtick-delimited).
+
+It then folds whitespace. Each sentence below must then appear in the named
 block, exactly as written. The link target is the one in the sentence.
 
 | Page | Block | Sentence (exact) |
@@ -312,10 +324,12 @@ The same test also asserts, after comments are removed:
 Run: `uv run pytest tests/test_story_structure.py -q`
 Expected: 1 failed (the hand-off test), 5 passed.
 
-After Step 2, confirm that the test is not satisfied by hidden text:
+After Step 2, confirm the test is not fooled by text that renders
+without a link. Run each mutation, check that the test fails, then undo
+it:
 1. Wrap the `how-many-masses.qmd` closing sentence in `<!-- -->`.
-2. Check that the test fails.
-3. Remove the markers.
+2. Wrap the same sentence in single backticks. Quarto renders that as
+   `<p><code>…</code></p>`, which has no anchor.
 
 - [ ] **Step 2: Make the edits**
 
@@ -365,14 +379,30 @@ and exits non-zero on any mismatch.
 - Assert, for all seven transitions, that page k's next link resolves to
   `story/<page k+1>.html` and that page k+1's previous link resolves to
   `story/<page k>.html`.
+- Anchors are required only where a story transition needs one. Page
+  1's previous wrapper is empty in 1.11.9, and page 8's next link leads
+  out of the story; neither is asserted.
+
+**Hand-off anchors.** In the rendered HTML of each of the four pages in
+Task 2's table, inside `main#quarto-document-content`:
+- an `a` element exists whose text is the link text from the table
+  ("two of them", "next page", "next page", "last page");
+- its href resolves to the table's target page as `.html`.
+
+This catches a hand-off that renders as plain text.
 
 **Redirects.** Quarto 1.11.9 writes each alias as a page with a
 JavaScript redirect map, not a meta refresh. For each old name:
 - Read `site/_output/story/<old>.html`.
-- Extract the destination its redirect script names: the quoted path
-  containing `.html` in the redirect map.
-- Resolve it against `story/<old>.html`, and assert that it equals
-  `story/<new>.html`.
+- Extract the redirect map, the object literal assigned in the redirect
+  script. Its 1.11.9 form is `{"":"point-or-blob.html"}`. Parse it with
+  `json.loads`.
+- Assert that it has an empty-string key: that key is the entry that
+  sends the plain old URL, with no fragment. Resolve its value against
+  `story/<old>.html` and assert it equals `story/<new>.html`.
+- A map that names the destination only under a fragment key fails.
+  The script must not instead look for the destination file name
+  anywhere in the page.
 - Also assert that the alias page has no `page-navigation` element,
   which shows it is a redirect stub and not a rendered page.
 
