@@ -24,6 +24,14 @@ stylesheet, or a script could still hide one. The rendered-site check
 (``scripts/check_site_figures.py``) covers the rendered structure, and the
 contact sheets and the phone-width measurements cover what a visitor sees.
 
+The pages this pull request rewrites (``REWRITTEN_PAGES``) are pinned whole:
+every executable cell, in order, by its options and its program
+(``PAGE_CELLS``), every inline expression, in order and after the cells that
+bind its names (``PAGE_EXPRESSIONS``), and each expression's real sentence
+against its ``EXPECTED_PROSE`` pattern (``PAGE_SENTENCES``). Cells and
+expressions are found by a fence-aware scan, so a cell or expression shown
+inside an example fence does not count as one the page runs.
+
 Clip embeds are pinned whole: each is the text ``_embed_block`` builds from
 ``REPLAY_EMBEDS``, present exactly once and in the table's order, followed by
 its description, and video markup anywhere else on a page is a violation. This
@@ -42,13 +50,14 @@ changes a clip or its page.
 """
 
 import ast
+import builtins
 import html
 import importlib.util
 import re
 import string
 import sys
 import urllib.parse
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
@@ -193,7 +202,9 @@ FIGURE_PAGES: tuple[str, ...] = tuple(sorted(set(PLOT_PAGES) | set(REPLAY_EMBEDS
 # may not hold.
 STRAY = re.compile(r"[0-9₀-₉¹²³⁰⁴-⁹]")
 _EXCLUDED_DIRS = {"_output", ".quarto"}
-_CELL = re.compile(r"^```\{python\}[^\n]*\n(.*?)^```[ \t]*$", re.MULTILINE | re.DOTALL)
+# A CommonMark fence line: up to three spaces, then three or more backticks or
+# tildes, then the rest of the line (an opener's info string).
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 _LIST_ENTRY = re.compile(r'^#\|\s{2,}-\s*"(.*)"\s*$')
 _COLOUR_KEYWORDS = frozenset(
     {
@@ -219,9 +230,97 @@ _FORMAT_STRING_CALLS = frozenset(
 )
 
 
+class Fence(NamedTuple):
+    """One fenced block of a page: its info string, its content and its span.
+
+    ``body`` is the text between the opening and closing fence lines, with its
+    trailing newline; ``start`` is the offset of the opening line and ``end``
+    the offset just past the closing fence (before its newline), or the end of
+    the text for a fence that is never closed.
+    """
+
+    info: str
+    body: str
+    start: int
+    end: int
+
+
+def _fenced_blocks(text: str) -> list[Fence]:
+    """Return the top-level fenced blocks of a page, in source order.
+
+    The CommonMark rules: a fence opens on three or more backticks or tildes
+    (a backtick opener's info string may not hold a backtick), and closes only
+    on a line of the same character, at least as long, with nothing after it
+    but whitespace. Everything in between is content, a shorter or other fence
+    included, and a fence never closed runs to the end of the text.
+    """
+    blocks = []
+    lines = list(re.finditer(r"^.*$", text, re.MULTILINE))
+    index = 0
+    while index < len(lines):
+        opener = _FENCE.match(lines[index].group(0))
+        index += 1
+        if opener is None:
+            continue
+        fence, info = opener.groups()
+        if fence[0] == "`" and "`" in info:
+            continue
+        start = lines[index - 1].start()
+        body_start = min(lines[index - 1].end() + 1, len(text))
+        close = None
+        while index < len(lines) and close is None:
+            closer = _FENCE.match(lines[index].group(0))
+            if (
+                closer is not None
+                and closer.group(1)[0] == fence[0]
+                and len(closer.group(1)) >= len(fence)
+                and not closer.group(2).strip()
+            ):
+                close = lines[index]
+            index += 1
+        if close is None:
+            blocks.append(Fence(info.strip(), text[body_start:], start, len(text)))
+        else:
+            body = text[body_start : close.start()]
+            blocks.append(Fence(info.strip(), body, start, close.end()))
+    return blocks
+
+
+def _python_blocks(text: str) -> list[Fence]:
+    """Return the top-level blocks whose info string starts with ``{python}``."""
+    return [
+        block for block in _fenced_blocks(text) if block.info.startswith("{python}")
+    ]
+
+
+def _masked_cells(text: str) -> str:
+    """The text with every ``{python}`` block blanked, keeping offsets and lines.
+
+    Other fenced blocks stay: a shell example shown on a page is prose there.
+    """
+    return _masked(text, _python_blocks(text))
+
+
+def _masked_fences(text: str) -> str:
+    """The text with every fenced block blanked, of any language.
+
+    Every scan that collects a page's inline expressions reads this, so an
+    expression shown inside an example fence cannot count as one the page
+    runs. The prose checks read ``_masked_cells`` instead.
+    """
+    return _masked(text, _fenced_blocks(text))
+
+
+def _masked(text: str, blocks: Sequence[Fence]) -> str:
+    for block in blocks:
+        blank = re.sub(r"[^\n]", " ", text[block.start : block.end])
+        text = text[: block.start] + blank + text[block.end :]
+    return text
+
+
 def _python_cells(path: Path) -> list[str]:
     """Return the text of each executable ```{python} cell in a page."""
-    return _CELL.findall(path.read_text(encoding="utf-8"))
+    return [block.body for block in _python_blocks(path.read_text(encoding="utf-8"))]
 
 
 def _plot_cells(path: Path) -> list[str]:
@@ -234,6 +333,12 @@ FIGURE_FUNCTION_HEIGHTS: dict[str, int] = {
     "density_figure": 540,
     "range_study_figure": 540,
 }
+# Heights of the figures drawn by builders a page imports from a private module
+# (CSS pixels), by name, and the replay archive each is drawn on. Only
+# ``_cell_height`` reads them: the facade-only builder pins do not.
+PRIVATE_FIGURE_MODULES: tuple[str, ...] = ("clocks._worlds_figures", "clocks._circles")
+PRIVATE_FIGURE_HEIGHTS: dict[str, int] = {}
+PRIVATE_FIGURE_ARCHIVES: dict[str, str] = {}
 
 # Retired image files and library modules that draw figures; later tasks add to
 # these.
@@ -456,7 +561,30 @@ def _cell_height(cell: str) -> int:
     builders = _facade_builders(cell)
     if builders:
         return FIGURE_FUNCTION_HEIGHTS[builders[0]]
+    private = _private_builders(cell)
+    if private:
+        return PRIVATE_FIGURE_HEIGHTS[private[0]]
     return 540 if "figsize=(7.5, 5.4)" in cell else 420
+
+
+def _private_builders(cell: str) -> list[str]:
+    """Return the ``PRIVATE_FIGURE_HEIGHTS`` names the cell calls, in source order."""
+    calls = sorted(
+        (node.lineno, node.col_offset, name)
+        for node in ast.walk(ast.parse(cell))
+        if isinstance(node, ast.Call)
+        and (name := _call_name(node)) in PRIVATE_FIGURE_HEIGHTS
+    )
+    return [name for _, _, name in calls]
+
+
+def _call_name(call: ast.Call) -> str | None:
+    """The called name: ``f`` for ``f()`` and for ``module.f()``."""
+    if isinstance(call.func, ast.Name):
+        return call.func.id
+    if isinstance(call.func, ast.Attribute):
+        return call.func.attr
+    return None
 
 
 def _retired_asset_mentions(text: str, retired: Sequence[str]) -> list[str]:
@@ -1102,9 +1230,9 @@ def _page_figures(text: str, page: str) -> list[tuple[str, int, str | None]]:
     ``REPLAY_EMBEDS`` lists for the page is ``("clip", height, clip)``.
     """
     found: list[tuple[int, tuple[str, int, str | None]]] = [
-        (match.start(), ("plot", _cell_height(match.group(1)), None))
-        for match in _CELL.finditer(text)
-        if _is_plot_cell(match.group(1))
+        (block.start, ("plot", _cell_height(block.body), None))
+        for block in _python_blocks(text)
+        if _is_plot_cell(block.body)
     ]
     for embed in REPLAY_EMBEDS.get(page, ()):
         block = _embed_block(embed, page)
@@ -1992,19 +2120,21 @@ def _comment_lines(text: str) -> list[str]:
     return [line.strip() for line in text.splitlines() if line.strip().startswith("#")]
 
 
-def _builder_cell_option_violations(cell: str, program: str) -> list[str]:
-    """Return how a builder cell's header and comments depart from the pin.
+def _page_cell_violations(cell: str, program: str) -> list[str]:
+    """Return how a plot cell's header and comments depart from the pin.
 
     The first five lines must be, by position, ``#| code-fold: true``,
     ``#| renderings: [light, dark]``, ``#| fig-cap:`` and two identical caption
-    entries. Every other comment line of the cell, whatever follows its ``#``,
+    entries. Lines 6-8 are either not an alt block, or exactly ``#| fig-alt:``
+    and two identical alt entries. Every other comment line of the cell (from
+    line 9 after an alt block, line 6 without one), whatever follows its ``#``,
     must be one of ``program``'s comment lines, in order, so no spelling of an
     option marker can be missed. A trailing comment on a code line is not a
     comment line here, and cannot be an option: Quarto reads options only from
     the whole lines at the very top of a cell (its pattern is ``^#\\s*\\| ?``).
     """
     lines = cell.splitlines()
-    head = [*lines[:5], *[""] * (5 - len(lines[:5]))]
+    head = [*lines[:8], *[""] * (8 - len(lines[:8]))]
     messages = [
         f"line {number} is not {text!r}"
         for number, text in enumerate(_OPTION_LINES, start=1)
@@ -2020,9 +2150,29 @@ def _builder_cell_option_violations(cell: str, program: str) -> list[str]:
         captions[0] != captions[1]
     ):
         messages.append("the two captions differ")
-    actual = _comment_lines("\n".join(lines[5:]))
+    has_alt = head[5] == "#| fig-alt:"
+    if has_alt:
+        alts = head[6:8]
+        messages += [
+            f"line {number} is not an alt entry"
+            for number, line in enumerate(alts, start=7)
+            if not _CAPTION_LINE.match(line)
+        ]
+        if all(_CAPTION_LINE.match(line) for line in alts) and alts[0] != alts[1]:
+            messages.append("the two alt entries differ")
+    rest = "\n".join(lines[8 if has_alt else 5 :])
+    return messages + _comment_line_violations(rest, program)
+
+
+def _comment_line_violations(rest: str, program: str) -> list[str]:
+    """Return how the comment lines of a cell's ``rest`` depart from ``program``'s.
+
+    Each comment line, whatever follows its ``#``, must be one of the
+    program's, and the program's must all be there, in order.
+    """
+    actual = _comment_lines(rest)
     expected = _comment_lines(program)
-    messages += [
+    messages = [
         f"unexpected comment line: {line!r}" for line in actual if line not in expected
     ]
     messages += [
@@ -2042,6 +2192,8 @@ _CANONICAL_OPTIONS = (
 )
 _SMALL_PROGRAM = "# A note.\nx = 1\n"
 _CANONICAL_CELL = _CANONICAL_OPTIONS + _SMALL_PROGRAM
+_ALT_BLOCK = '#| fig-alt:\n#|   - "An alt."\n#|   - "An alt."\n'
+_ALT_CELL = _CANONICAL_OPTIONS + _ALT_BLOCK + _SMALL_PROGRAM
 
 
 @pytest.mark.parametrize(
@@ -2138,12 +2290,43 @@ _CANONICAL_CELL = _CANONICAL_OPTIONS + _SMALL_PROGRAM
             [],
             id="trailing_comment_is_not_a_comment_line",
         ),
+        pytest.param(_ALT_CELL, [], id="alt"),
+        pytest.param(
+            _ALT_CELL.replace('#|   - "An alt."\n', '#|   - "Another."\n', 1),
+            ["the two alt entries differ"],
+            id="alt_entries_differ",
+        ),
+        pytest.param(
+            _ALT_CELL.replace('#|   - "An alt."\n', "", 1),
+            ["line 8 is not an alt entry", "missing comment line: '# A note.'"],
+            id="one_alt_entry",
+        ),
+        pytest.param(
+            _ALT_CELL.replace('#|   - "An alt."\n', ""),
+            [
+                "line 7 is not an alt entry",
+                "line 8 is not an alt entry",
+                "missing comment line: '# A note.'",
+            ],
+            id="no_alt_entry",
+        ),
+        pytest.param(
+            "#| code-fold: true\n#| renderings: [light, dark]\n"
+            + _ALT_BLOCK
+            + _CANONICAL_OPTIONS.split("\n", 2)[2]
+            + _SMALL_PROGRAM,
+            [
+                "line 3 is not '#| fig-cap:'",
+                "unexpected comment line: '#| fig-cap:'",
+                "unexpected comment line: '#|   - \"A caption.\"'",
+                "unexpected comment line: '#|   - \"A caption.\"'",
+            ],
+            id="alt_before_caption",
+        ),
     ],
 )
-def test_builder_cell_options_are_exactly_the_three(
-    cell: str, expected: list[str]
-) -> None:
-    assert _builder_cell_option_violations(cell, _SMALL_PROGRAM) == expected
+def test_page_cell_violations(cell: str, expected: list[str]) -> None:
+    assert _page_cell_violations(cell, _SMALL_PROGRAM) == expected
 
 
 @pytest.mark.parametrize(
@@ -2160,11 +2343,13 @@ def test_builder_cell_is_exactly_its_pinned_program(builder: str) -> None:
     deliberate change to this test. The program is compared by syntax tree, so
     spacing inside a statement does not matter and every statement, name,
     literal and argument does; the option block and every comment line are
-    compared as text, by ``_builder_cell_option_violations``.
+    compared as text, by ``_page_cell_violations``. That check takes the five
+    header lines and an optional ``fig-alt`` block after them; these two cells
+    have none today, but an alt block added to one would pass this test.
     """
     page, cell = _builder_cell(builder)
     program = BUILDER_CELL_PROGRAMS[builder]
-    assert _builder_cell_option_violations(cell, program) == []
+    assert _page_cell_violations(cell, program) == []
     assert ast.dump(ast.parse(cell)) == ast.dump(ast.parse(program))
 
     literals = [
@@ -2243,11 +2428,6 @@ _DESCRIPTION_DIV = re.compile(
 )
 
 
-def _masked_cells(text: str) -> str:
-    """The text with every ``{python}`` cell blanked, keeping offsets and lines."""
-    return _CELL.sub(lambda match: re.sub(r"[^\n]", " ", match.group(0)), text)
-
-
 def _bound_names(tree: ast.AST) -> list[str]:
     """Every name a cell binds, wherever it binds it (``ast.walk``, not ``body``)."""
     names: list[str] = []
@@ -2295,7 +2475,7 @@ def _aliased_imports(source: str) -> list[str]:
 
 def test_page_7_imports_bind_each_name_to_itself() -> None:
     text = (SITE / PAGE_7).read_text(encoding="utf-8")
-    cells = [match.group(1) for match in _CELL.finditer(text)]
+    cells = [block.body for block in _python_blocks(text)]
     assert any("clocks._model_study" in cell for cell in cells)
     assert [name for cell in cells for name in _aliased_imports(cell)] == []
 
@@ -2309,10 +2489,10 @@ def test_the_alias_guard_catches_a_swapped_case() -> None:
 
 def test_page_7_computes_each_study_before_using_it() -> None:
     text = (SITE / PAGE_7).read_text(encoding="utf-8")
-    cells = [(match.start(), match.group(1)) for match in _CELL.finditer(text)]
+    cells = [(block.start, block.body) for block in _python_blocks(text)]
     inline = [
         (match.start(), match.group(1))
-        for match in _INLINE.finditer(_masked_cells(text))
+        for match in _INLINE.finditer(_masked_fences(text))
     ]
     assert [expression for _, expression in inline] == PAGE_7_EXPRESSIONS
 
@@ -2372,7 +2552,7 @@ def _page_7_prose() -> str:
     text = text.replace(block, "\n")
     text, count = _DESCRIPTION_DIV.subn("\n", text)
     assert count == 1
-    text = _INLINE.sub(" ", _CELL.sub("\n", text))
+    text = _INLINE.sub(" ", _masked_cells(text))
     return " ".join(text.split())
 
 
@@ -2424,17 +2604,6 @@ def test_page_7_new_prose_makes_no_exact_claim() -> None:
 
 REAL_ALT = check_site_figures.EXPECTED_ALT
 REAL_PROSE = check_site_figures.EXPECTED_PROSE
-
-
-def test_page_7_alt_manifest_is_the_pages_fig_alt() -> None:
-    assert PAGE_7_HTML in REAL_ALT
-    alts = []
-    for cell in _plot_cells(SITE / PAGE_7):
-        entries = _option_entries(cell, "fig-alt")
-        assert len(entries) == 2 and entries[0], entries
-        assert entries[0] == entries[1]
-        alts.append(entries[0])
-    assert REAL_ALT[PAGE_7_HTML] == tuple(alts)
 
 
 def test_page_7_copy_counts_follow_the_study_constants() -> None:
@@ -2624,10 +2793,10 @@ def test_population_imports_bind_each_name_to_itself() -> None:
 
 def test_population_loads_the_study_before_using_it() -> None:
     text = (SITE / POPULATION_PAGE).read_text(encoding="utf-8")
-    cells = [(match.start(), match.group(1)) for match in _CELL.finditer(text)]
+    cells = [(block.start, block.body) for block in _python_blocks(text)]
     inline = [
         (match.start(), match.group(1))
-        for match in _INLINE.finditer(_masked_cells(text))
+        for match in _INLINE.finditer(_masked_fences(text))
     ]
     assert [expression for _, expression in inline] == POPULATION_EXPRESSIONS
     for expression in POPULATION_EXPRESSIONS:
@@ -2691,7 +2860,7 @@ def _population_prose_digits(subsection: str) -> list[str]:
             POPULATION_PROVENANCE,
         ),
     )
-    for cell in _CELL.findall(subsection):
+    for cell in (block.body for block in _python_blocks(subsection)):
         if _is_plot_cell(cell):
             remainder += " ".join(
                 _option_entries(cell, "fig-cap") + _option_entries(cell, "fig-alt")
@@ -2721,15 +2890,6 @@ def test_population_prose_digit_guard(prose: str, digits: list[str]) -> None:
     end = text.index("\n## Locked Python dependencies")
     text = text[:end] + prose + "\n\n" + text[end:]
     assert _population_prose_digits(_population_subsection(text)) == digits
-
-
-def test_population_alt_manifest_is_the_pages_fig_alt() -> None:
-    assert POPULATION_HTML in REAL_ALT
-    cells = _plot_cells(SITE / POPULATION_PAGE)
-    assert len(cells) == 1
-    entries = _option_entries(cells[0], "fig-alt")
-    assert len(entries) == 2 and entries[0] and entries[0] == entries[1]
-    assert REAL_ALT[POPULATION_HTML] == (entries[0],)
 
 
 @pytest.fixture(
@@ -2773,3 +2933,450 @@ def test_population_bands_pattern_requires_exactly_six_bands(
     pattern = REAL_PROSE[POPULATION_HTML][0]
     assert not pattern.fullmatch(f"{first_five}, {ending}")
     assert not pattern.fullmatch(f"{first_five}; {last_band}; {last}")
+
+
+# --- every plot of a story page carries its alt text -------------------------
+
+# The pages whose every plot cell carries a fig-alt pair that EXPECTED_ALT pins.
+STORY_ALT_PAGES: tuple[str, ...] = (
+    "story/how-many-masses.qmd",
+    "reproduce/reproducibility.qmd",
+)
+
+
+@pytest.mark.parametrize("page", STORY_ALT_PAGES)
+def test_alt_manifest_is_each_pages_fig_alt(page: str) -> None:
+    alts = []
+    for cell in _plot_cells(SITE / page):
+        entries = _option_entries(cell, "fig-alt")
+        assert len(entries) == 2 and entries[0], entries
+        assert entries[0] == entries[1]
+        alts.append(entries[0])
+    assert alts, f"{page} has no plot cell"
+    assert REAL_ALT[_manifest_page(page)] == tuple(alts)
+
+
+# --- private builders: the height a cell's figure is drawn at ---------------
+
+_PRIVATE_CELL = (
+    "#| renderings: [light, dark]\n"
+    "for theme in THEMES:\n"
+    "    with style(theme) as colors:\n"
+    "        fig = f_figure(replay, colors)\n"
+    "        show(fig)\n"
+)
+
+
+def test_cell_height_resolves_private_builders(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = sys.modules[__name__]
+    monkeypatch.setattr(module, "PRIVATE_FIGURE_HEIGHTS", {"f_figure": 300})
+    assert _cell_height(_PRIVATE_CELL) == 300
+    monkeypatch.setattr(module, "PRIVATE_FIGURE_HEIGHTS", {})
+    assert _cell_height(_PRIVATE_CELL) == 420
+
+
+def _private_builder(name: str):
+    """Return the builder *name* from the first private module that defines it."""
+    for module_name in PRIVATE_FIGURE_MODULES:
+        try:
+            module = importlib.import_module(module_name)
+        except ModuleNotFoundError as error:
+            if error.name != module_name:
+                raise
+            continue
+        if hasattr(module, name):
+            return getattr(module, name)
+    raise AssertionError(f"no module of {PRIVATE_FIGURE_MODULES} defines {name}")
+
+
+def test_a_private_builder_that_no_module_defines_is_reported() -> None:
+    with pytest.raises(AssertionError, match="defines no_such_figure"):
+        _private_builder("no_such_figure")
+
+
+@pytest.mark.parametrize("name", sorted(PRIVATE_FIGURE_HEIGHTS))
+def test_private_figure_heights_are_the_drawn_ones(name: str) -> None:
+    import matplotlib.pyplot as plt
+
+    from clocks._style import style
+
+    replay = load_replay(ARCHIVES / f"{PRIVATE_FIGURE_ARCHIVES[name]}.npz")
+    with style("light") as colors:
+        fig = _private_builder(name)(replay, colors)
+    try:
+        assert round(fig.get_figheight() * 100) == PRIVATE_FIGURE_HEIGHTS[name]
+        assert round(fig.get_figwidth() * 100) == 750
+    finally:
+        plt.close(fig)
+
+
+# --- the fence-aware cell scan -----------------------------------------------
+
+_NESTED = "Shown, not run:\n\n````markdown\n```{python}\nx = 1\n```\n````\n"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        pytest.param(
+            "a\n```{python}\nx = 1\n```\nb\n",
+            [Fence("{python}", "x = 1\n", 2, 23)],
+            id="one_cell",
+        ),
+        pytest.param(
+            _NESTED,
+            [Fence("markdown", "```{python}\nx = 1\n```\n", 17, 56)],
+            id="nested_in_a_longer_fence",
+        ),
+        pytest.param(
+            "~~~\n```{python}\nx = 1\n```\n",
+            [Fence("", "```{python}\nx = 1\n```\n", 0, 26)],
+            id="tilde_fence_is_not_closed_by_backticks",
+        ),
+        pytest.param(
+            "```\nx\n``\n``` y\n````\n",
+            [Fence("", "x\n``\n``` y\n", 0, 19)],
+            id="closes_only_on_an_equal_or_longer_bare_fence",
+        ),
+        pytest.param(
+            "```{python}\nx = 1\n```  \n",
+            [Fence("{python}", "x = 1\n", 0, 23)],
+            id="trailing_whitespace_after_the_closing_fence",
+        ),
+        pytest.param(
+            "``` a`b\nx\n```\n",
+            [Fence("", "", 10, 14)],
+            id="backtick_info_with_a_backtick_does_not_open",
+        ),
+        pytest.param(
+            "    ```\nx\n```\ny\n```\n",
+            [Fence("", "y\n", 10, 19)],
+            id="four_spaces_of_indent_do_not_open",
+        ),
+        pytest.param(
+            "   ```\nx\n  ```\n",
+            [Fence("", "x\n", 0, 14)],
+            id="up_to_three_spaces_of_indent",
+        ),
+    ],
+)
+def test_fenced_blocks_follow_commonmark(text: str, expected: list[Fence]) -> None:
+    assert _fenced_blocks(text) == expected
+
+
+def test_a_cell_shown_inside_a_longer_fence_is_not_a_cell(tmp_path: Path) -> None:
+    page = tmp_path / "page.qmd"
+    page.write_text("```{python}\ny = 2\n```\n\n" + _NESTED, encoding="utf-8")
+    assert _python_cells(page) == ["y = 2\n"]
+    assert _python_blocks(_NESTED) == []
+
+
+def test_the_two_masks_blank_different_fences() -> None:
+    text = "```{python}\nx = 1\n```\n```sh\nuv run x\n```\n"
+    assert _masked_cells(text) == " " * 11 + "\n     \n   \n```sh\nuv run x\n```\n"
+    assert _masked_fences(text) == re.sub(r"[^\n]", " ", text)
+
+
+# --- rewritten pages: every cell and inline expression is pinned -------------
+
+
+class PinnedCell(NamedTuple):
+    """One executable cell of a rewritten page, in source order.
+
+    ``options`` is the cell's leading ``#|`` lines as text, joined by newlines,
+    for a cell that draws nothing; a plot cell has ``None`` and its header is
+    checked by ``_page_cell_violations``.
+    """
+
+    options: str | None
+    program: str
+
+
+def _until(task: int, page: str) -> object:
+    """A page that a later task rewrites: skipped until that task pins it."""
+    reason = f"Task {task} has not rewritten {page} yet"
+    return pytest.param(page, marks=pytest.mark.skip(reason=reason), id=page)
+
+
+# The pages this pull request rewrites, independent of the pins below, so a
+# missing pin fails instead of going uncollected.
+REWRITTEN_PAGES = (
+    _until(11, "index.qmd"),
+    _until(7, "story/clocks-as-gravimeters.qmd"),
+    _until(8, "story/one-clock-is-not-enough.qmd"),
+    _until(9, "story/the-search.qmd"),
+    _until(10, "story/where-to-put-the-clocks.qmd"),
+)
+# Page -> its whole inventory of executable cells, in source order.
+PAGE_CELLS: dict[str, tuple[PinnedCell, ...]] = {}
+# Page -> its inline ``{python}`` expressions, in source order.
+PAGE_EXPRESSIONS: dict[str, list[str]] = {}
+# Page -> the sentences its inline expressions produce, as the library makes
+# them, in rendered order.
+PAGE_SENTENCES: dict[str, Callable[[], list[str]]] = {}
+
+
+def _pinned_cells_violations(text: str, pinned: Sequence[PinnedCell]) -> list[str]:
+    """Return how a page's executable cells depart from their pinned inventory.
+
+    The page must have exactly the pinned cells. A plot cell's header is
+    checked by ``_page_cell_violations``; any other cell's leading ``#|`` lines
+    must be its pinned options, as text. The rest of every cell must have the
+    program's comment lines and, by syntax tree, its statements.
+    """
+    cells = [block.body for block in _python_blocks(text)]
+    if len(cells) != len(pinned):
+        return [f"the page has {len(cells)} cells; the pin has {len(pinned)}"]
+    return [
+        f"cell {number}: {message}"
+        for number, (cell, pin) in enumerate(zip(cells, pinned, strict=True), 1)
+        for message in _pinned_cell_violations(cell, pin)
+    ]
+
+
+def _pinned_cell_violations(cell: str, pin: PinnedCell) -> list[str]:
+    if _is_plot_cell(cell):
+        if pin.options is not None:
+            return ["a plot cell is pinned with options"]
+        messages = _page_cell_violations(cell, pin.program)
+    else:
+        if pin.options is None:
+            return ["a cell that draws nothing is pinned without options"]
+        lines = cell.splitlines()
+        count = next(
+            (i for i, line in enumerate(lines) if not line.startswith("#|")),
+            len(lines),
+        )
+        options = "\n".join(lines[:count])
+        messages = []
+        if options != pin.options:
+            messages.append(f"its options are {options!r}, not {pin.options!r}")
+        messages += _comment_line_violations("\n".join(lines[count:]), pin.program)
+    if ast.dump(ast.parse(cell)) != ast.dump(ast.parse(pin.program)):
+        messages.append("its program is not the pinned one")
+    return messages
+
+
+def _expression_violations(text: str, expected: Sequence[str]) -> list[str]:
+    """Return how a page's inline expressions depart from the pin.
+
+    The expressions are read with every fenced block blanked, in position
+    order, and each name one uses must be bound by a cell that starts before it.
+    """
+    found = [
+        (match.start(), match.group(1))
+        for match in _INLINE.finditer(_masked_fences(text))
+    ]
+    if [expression for _, expression in found] != list(expected):
+        names = [expression for _, expression in found]
+        return [f"the expressions are {names}, not {list(expected)}"]
+    blocks = _python_blocks(text)
+    messages = []
+    for start, expression in found:
+        bound = {
+            name
+            for block in blocks
+            if block.start < start
+            for name in _bound_names(ast.parse(block.body))
+        }
+        used = sorted(
+            (node.col_offset, node.id)
+            for node in ast.walk(ast.parse(expression, mode="eval"))
+            if isinstance(node, ast.Name)
+        )
+        messages += [
+            f"{expression!r} uses {name!r} before any cell binds it"
+            for name in dict.fromkeys(name for _, name in used)
+            if name not in bound and not hasattr(builtins, name)
+        ]
+    return messages
+
+
+def _prose_manifest_violations(
+    patterns: Sequence[re.Pattern[str]],
+    expressions: Sequence[str],
+    sentences: Sequence[str],
+) -> list[str]:
+    """Return how a page's prose patterns depart from its real sentences.
+
+    Every inline expression on a rewritten page is a sentence function, so
+    there is one pattern per expression and per sentence, and each pattern
+    must fullmatch its sentence, in order.
+    """
+    counts = (len(patterns), len(expressions), len(sentences))
+    if len(set(counts)) != 1:
+        patterns_count, expressions_count, sentences_count = counts
+        return [
+            f"patterns: {patterns_count}, expressions: {expressions_count}, "
+            f"sentences: {sentences_count}"
+        ]
+    return [
+        f"pattern {number} does not fullmatch {sentence!r}"
+        for number, (pattern, sentence) in enumerate(
+            zip(patterns, sentences, strict=True), 1
+        )
+        if not pattern.fullmatch(sentence)
+    ]
+
+
+@pytest.mark.parametrize("page", REWRITTEN_PAGES)
+def test_page_cells_are_exactly_pinned(page: str) -> None:
+    text = (SITE / page).read_text(encoding="utf-8")
+    assert _pinned_cells_violations(text, PAGE_CELLS[page]) == []
+
+
+@pytest.mark.parametrize("page", REWRITTEN_PAGES)
+def test_page_expressions_are_exactly_pinned(page: str) -> None:
+    text = (SITE / page).read_text(encoding="utf-8")
+    assert _expression_violations(text, PAGE_EXPRESSIONS[page]) == []
+
+
+@pytest.mark.parametrize("page", REWRITTEN_PAGES)
+def test_prose_manifest_matches_the_page_sentences(page: str) -> None:
+    patterns = REAL_PROSE.get(_manifest_page(page), ())
+    sentences = PAGE_SENTENCES[page]()
+    assert _prose_manifest_violations(patterns, PAGE_EXPRESSIONS[page], sentences) == []
+
+
+_SETUP_PROGRAM = (
+    "from clocks.viz import THEMES, show, style\nfrom mod import f\nx = 1\n"
+)
+_SETUP = "#| code-fold: true\n" + _SETUP_PROGRAM
+_PLOT_PROGRAM = (
+    "# Draw it.\n"
+    "for theme in THEMES:\n"
+    "    with style(theme) as colors:\n"
+    "        fig = f_figure(x, colors)\n"
+    "        show(fig)\n"
+)
+_PLOT = _CANONICAL_OPTIONS + _ALT_BLOCK + _PLOT_PROGRAM
+_TWO_CELLS = (
+    "Intro.\n\n```{python}\n" + _SETUP + "```\n\nWords.\n\n```{python}\n" + _PLOT
+) + "```\n"
+_TWO_PINS = (
+    PinnedCell("#| code-fold: true", _SETUP_PROGRAM),
+    PinnedCell(None, _PLOT_PROGRAM),
+)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        pytest.param(_TWO_CELLS, [], id="pinned"),
+        pytest.param(
+            _TWO_CELLS + "\n```{python}\n#| code-fold: true\ny = 2\n```\n",
+            ["the page has 3 cells; the pin has 2"],
+            id="a_third_cell",
+        ),
+        pytest.param(
+            _TWO_CELLS.replace("#| code-fold: true\nfrom", "#| code-fold: false\nfrom"),
+            ["cell 1: its options are '#| code-fold: false', not '#| code-fold: true'"],
+            id="a_changed_option_line",
+        ),
+        pytest.param(
+            _TWO_CELLS.replace("x = 1", "x = 2"),
+            ["cell 1: its program is not the pinned one"],
+            id="a_changed_literal",
+        ),
+        pytest.param(
+            _TWO_CELLS.replace("x = 1\n", "x = 1\n# An extra note.\n"),
+            ["cell 1: unexpected comment line: '# An extra note.'"],
+            id="an_extra_comment_line",
+        ),
+        pytest.param(
+            _TWO_CELLS.replace("# Draw it.\n", "# Draw it.\n# | eval: false\n"),
+            ["cell 2: unexpected comment line: '# | eval: false'"],
+            id="an_extra_comment_line_in_the_plot_cell",
+        ),
+        pytest.param(
+            _TWO_CELLS.replace('"An alt."', '"An alt"', 1),
+            ["cell 2: the two alt entries differ"],
+            id="a_changed_plot_header",
+        ),
+    ],
+)
+def test_pinned_cells_violations(text: str, expected: list[str]) -> None:
+    assert _pinned_cells_violations(text, _TWO_PINS) == expected
+
+
+def test_a_plot_cell_must_be_pinned_without_options() -> None:
+    pins = (_TWO_PINS[0], PinnedCell("#| code-fold: true", _TWO_PINS[1].program))
+    assert _pinned_cells_violations(_TWO_CELLS, pins) == [
+        "cell 2: a plot cell is pinned with options"
+    ]
+    pins = (PinnedCell(None, _TWO_PINS[0].program), _TWO_PINS[1])
+    assert _pinned_cells_violations(_TWO_CELLS, pins) == [
+        "cell 1: a cell that draws nothing is pinned without options"
+    ]
+
+
+_EXPRESSION_PAGE = _TWO_CELLS + "\nIt is `{python} f(x)` here.\n"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        pytest.param(_EXPRESSION_PAGE, [], id="pinned"),
+        pytest.param(
+            _TWO_CELLS
+            + "\nIt is here.\n\n````markdown\nIt is `{python} f(x)` here.\n````\n",
+            ["the expressions are [], not ['f(x)']"],
+            id="a_decoy_inside_a_markdown_fence",
+        ),
+        pytest.param(
+            "It is `{python} f(x)` here.\n\n" + _TWO_CELLS,
+            [
+                "'f(x)' uses 'f' before any cell binds it",
+                "'f(x)' uses 'x' before any cell binds it",
+            ],
+            id="used_before_its_cell",
+        ),
+        pytest.param(
+            _EXPRESSION_PAGE.replace("f(x)", "len(x)"),
+            ["the expressions are ['len(x)'], not ['f(x)']"],
+            id="another_expression",
+        ),
+    ],
+)
+def test_expression_violations(text: str, expected: list[str]) -> None:
+    assert _expression_violations(text, ["f(x)"]) == expected
+
+
+def test_a_builtin_needs_no_cell() -> None:
+    page = _TWO_CELLS + "\nIt is `{python} len(str(x))` here.\n"
+    assert _expression_violations(page, ["len(str(x))"]) == []
+
+
+_SENTENCE = re.compile(r"It ran \d+ times\.")
+
+
+@pytest.mark.parametrize(
+    ("patterns", "sentences", "expected"),
+    [
+        pytest.param((_SENTENCE,), ["It ran 3 times."], [], id="fits"),
+        pytest.param(
+            (),
+            ["It ran 3 times."],
+            ["patterns: 0, expressions: 1, sentences: 1"],
+            id="an_unregistered_sentence",
+        ),
+        pytest.param(
+            (_SENTENCE,),
+            [],
+            ["patterns: 1, expressions: 1, sentences: 0"],
+            id="a_missing_sentence",
+        ),
+        pytest.param(
+            (_SENTENCE,),
+            ["It ran 3 times. Twice."],
+            ["pattern 1 does not fullmatch 'It ran 3 times. Twice.'"],
+            id="a_pattern_that_only_matches_a_prefix",
+        ),
+    ],
+)
+def test_prose_manifest_violations(
+    patterns: tuple[re.Pattern[str], ...], sentences: list[str], expected: list[str]
+) -> None:
+    assert _prose_manifest_violations(patterns, ["f(x)"], sentences) == expected
