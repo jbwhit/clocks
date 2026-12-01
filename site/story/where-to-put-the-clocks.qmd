@@ -1,5 +1,7 @@
 ---
 title: "Into the Plane"
+aliases:
+  - into-the-plane.html
 ---
 
 ## Same physics, more geometry
@@ -116,7 +118,8 @@ parameters recovered from nothing but tick rates.
 ::: {.callout-note title="2D costs particles"}
 The same posterior precision needs a larger cloud as the parameter count
 grows: candidates must cover a volume, not an interval. Three parameters is
-still cheap. But this is the curse of dimensionality, and the
-[multi-mass pages](two-hidden-masses.qmd) — six parameters — will feel it
-properly.
+still cheap. But this is the curse of dimensionality, and two masses on a plane, with six
+parameters, will feel it properly on [Two Hidden Masses](two-hidden-masses.qmd).
+Before that, the [next page](point-or-blob.qmd) asks whether the mass is a
+point at all.
 :::

@@ -58,7 +58,7 @@ is the record of the August 2026 release: the generating commit and the hashes
 of the files that release shipped, not of every figure now on this site.
 
 **Replay data.** Each animation, and the density figure on
-[Beyond Point Masses](../story/beyond-point-masses.qmd), is drawn when the site
+[Point or Blob?](../story/point-or-blob.qmd), is drawn when the site
 is built, from `assets/replays/<name>.npz`, the recorder's archive of that
 demo's packaged run. For the density demo that is 60 observations, 2,000
 particles and seed 42. An archive of a filter run holds the configuration, seed

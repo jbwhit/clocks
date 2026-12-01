@@ -110,11 +110,11 @@ def test_current_prose_identifies_corrected_assets_and_honest_model_results() ->
         ROOT / "README.md",
         ROOT / "site/index.qmd",
         ROOT / "site/reproduce/reproducibility.qmd",
-        ROOT / "site/story/the-search-in-one-dimension.qmd",
-        ROOT / "site/story/into-the-plane.qmd",
+        ROOT / "site/story/the-search.qmd",
+        ROOT / "site/story/where-to-put-the-clocks.qmd",
         ROOT / "site/story/two-hidden-masses.qmd",
         ROOT / "site/story/how-many-masses.qmd",
-        ROOT / "site/story/beyond-point-masses.qmd",
+        ROOT / "site/story/point-or-blob.qmd",
         ROOT / "site/story/gravitational-echolocation.qmd",
     ]
 
@@ -260,7 +260,7 @@ def test_density_provenance_names_its_run() -> None:
 
     assert (
         "**Replay data.** Each animation, and the density figure on "
-        "[Beyond Point Masses](../story/beyond-point-masses.qmd), is drawn when the "
+        "[Point or Blob?](../story/point-or-blob.qmd), is drawn when the "
         "site is built, from `assets/replays/<name>.npz`, the recorder's archive of "
         "that demo's packaged run. "
     ) in page
@@ -275,7 +275,7 @@ def test_the_cloud_size_in_the_prose_is_the_archives() -> None:
     meta = load_replay(ROOT / "assets/replays/demo_density.npz").meta
     size = meta["cloud_size"]
     reproducibility = " ".join(_reproducibility_page().split())
-    story = " ".join((ROOT / "site/story/beyond-point-masses.qmd").read_text().split())
+    story = " ".join((ROOT / "site/story/point-or-blob.qmd").read_text().split())
     caption = f"from {size} particles sampled from the final posterior"
 
     assert f"a {size}-particle sample for display" in reproducibility

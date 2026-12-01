@@ -74,16 +74,16 @@ print(f"             M = {m:.3f} ± {sm:.3f} (true 0.100)")
    is measured, not theoretical, and a precise clock is a gravity sensor.
 2. [One Clock Is Not Enough](story/one-clock-is-not-enough.qmd) — the
    mass–distance degeneracy, and how an array breaks it.
-3. [The Search in One Dimension](story/the-search-in-one-dimension.qmd) —
-   meet the particle filter, the detective of this story.
-4. [Into the Plane](story/into-the-plane.qmd) — the same code, one dimension
-   up.
-5. [Two Hidden Masses](story/two-hidden-masses.qmd) — label switching and
+3. [The Search](story/the-search.qmd) — meet the particle filter, the detective
+   of this story.
+4. [Into the Plane](story/where-to-put-the-clocks.qmd) — the same code, one
+   dimension up.
+5. [Point or Blob?](story/point-or-blob.qmd) — inferring a continuous mass
+   distribution.
+6. [Two Hidden Masses](story/two-hidden-masses.qmd) — label switching and
    what honesty about degeneracies looks like.
-6. [How Many Masses?](story/how-many-masses.qmd) — Bayesian model comparison
+7. [How Many Masses?](story/how-many-masses.qmd) — Bayesian model comparison
    as automatic Occam's razor.
-7. [Beyond Point Masses](story/beyond-point-masses.qmd) — inferring a
-   continuous mass distribution.
 8. [Gravitational Echolocation](story/gravitational-echolocation.qmd) — a
    27-clock "head" senses exterior masses, and we measure how far the sense
    reaches.

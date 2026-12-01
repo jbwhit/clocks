@@ -4,7 +4,7 @@ title: "How Many Masses?"
 
 ## The question behind the question
 
-Every page so far fixed the number of masses in advance — detection with
+In the point-mass searches so far, we supplied the number of masses in advance — detection with
 the answer key half-open. Real detection must infer the *model*, not just
 its parameters. The Bayesian answer is to run a separate particle filter
 for each candidate count $K$ and compare **evidence**: the marginal
@@ -139,3 +139,5 @@ directly atop a clock — the placement the previous page avoided for
 parameter estimation.)
 
 These runs leave the exact posterior ranking of two masses against three open.
+
+The [last page](gravitational-echolocation.qmd) turns from counting masses to a stranger question: could a head full of clocks *feel* one?

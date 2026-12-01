@@ -104,14 +104,14 @@ SITE = REPO / "site"
 PLOT_PAGES = (
     "method/the-particle-filter.qmd",
     "reproduce/reproducibility.qmd",
-    "story/beyond-point-masses.qmd",
     "story/clocks-as-gravimeters.qmd",
     "story/gravitational-echolocation.qmd",
     "story/how-many-masses.qmd",
-    "story/into-the-plane.qmd",
     "story/one-clock-is-not-enough.qmd",
-    "story/the-search-in-one-dimension.qmd",
+    "story/point-or-blob.qmd",
+    "story/the-search.qmd",
     "story/two-hidden-masses.qmd",
+    "story/where-to-put-the-clocks.qmd",
 )
 
 
@@ -135,7 +135,7 @@ REPLAY_EMBEDS: dict[str, tuple[Embed, ...]] = {
             "observation.",
         ),
     ),
-    "story/the-search-in-one-dimension.qmd": (
+    "story/the-search.qmd": (
         Embed(
             "demo_1d",
             "Animation: the search in one dimension",
@@ -145,7 +145,7 @@ REPLAY_EMBEDS: dict[str, tuple[Embed, ...]] = {
             "after each observation.",
         ),
     ),
-    "story/into-the-plane.qmd": (
+    "story/where-to-put-the-clocks.qmd": (
         Embed(
             "demo_2d",
             "Animation: the 2D search",
@@ -1142,7 +1142,7 @@ def test_the_manifest_lists_exactly_the_figure_pages() -> None:
     assert len(FIGURE_PAGES) == 11
 
 
-_PAGE = "story/into-the-plane.qmd"
+_PAGE = "story/where-to-put-the-clocks.qmd"
 _EMBED_2D = Embed("demo_2d", "Animation: the 2D search", "A caption.")
 
 
@@ -1586,12 +1586,14 @@ def test_description_numbers_are_the_archives(page: str, embed: Embed) -> None:
 def test_the_two_2d_descriptions_are_the_same() -> None:
     """Only this catches one of the two being edited alone (decision D24)."""
     landing = _descriptions((SITE / "index.qmd").read_text(encoding="utf-8"))
-    plane = _descriptions((SITE / "story/into-the-plane.qmd").read_text("utf-8"))
+    plane = _descriptions(
+        (SITE / "story/where-to-put-the-clocks.qmd").read_text("utf-8")
+    )
     assert landing["demo-2d-text"] == plane["demo-2d-text"]
 
 
 def _plane_cell() -> str:
-    (cell,) = _plot_cells(SITE / "story/into-the-plane.qmd")
+    (cell,) = _plot_cells(SITE / "story/where-to-put-the-clocks.qmd")
     return cell
 
 
@@ -1655,7 +1657,9 @@ def test_the_plane_cells_knot_is_offset_by_about_its_width() -> None:
     )
     offset = np.hypot(*(result.posterior_mean[:2] - truth.positions[0]))
     ratio = offset / np.mean(result.posterior_std[:2])
-    page = " ".join((SITE / "story/into-the-plane.qmd").read_text("utf-8").split())
+    page = " ".join(
+        (SITE / "story/where-to-put-the-clocks.qmd").read_text("utf-8").split()
+    )
 
     assert 0.5 < ratio < 1.5
     assert (
@@ -1675,9 +1679,7 @@ def test_the_model_caption_counts_the_archives_observations() -> None:
 def test_the_1d_page_says_how_many_dots_are_shown() -> None:
     """Only this catches the page claiming the clip shows the whole cloud."""
     meta = load_replay(ARCHIVES / "demo_1d.npz").meta
-    page = " ".join(
-        (SITE / "story/the-search-in-one-dimension.qmd").read_text("utf-8").split()
-    )
+    page = " ".join((SITE / "story/the-search.qmd").read_text("utf-8").split())
     assert meta["n_particles"] == 1000
     assert meta["cloud_size"] == 500
     assert (
