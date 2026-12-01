@@ -8,7 +8,10 @@ Run after ``quarto render``. It reads Quarto 1.11.9's markup in
   nested ``ul`` or ``ol``), of the landing list and of the previous and next
   links between story pages; every checked destination is the page itself:
   an href or redirect value holding ``#`` or ``?`` fails before its path is
-  normalized;
+  normalized, and every checked href or redirect value must end in the
+  page's ``.html`` file name, which refuses an empty href, a trailing ``/``,
+  ``/.`` and ``/..``; the landing list must not start at a number other
+  than 1;
 - the page titles;
 - each hand-off: some link whose text and target match sits in a
   ``callout-note`` of the named title (which must occur exactly once on its
@@ -19,7 +22,8 @@ Run after ``quarto render``. It reads Quarto 1.11.9's markup in
 - that How Many Masses opens with the opening sentence, exact and
   whitespace-folded, at the start of a ``p`` that is the first block of body
   content after the title block, with at most one leading ``h2`` (which may
-  be absent) before it; any other heading (``h1``, ``h3`` or deeper, a
+  be absent) before it; an ``img`` before the opening sentence's first text
+  fails; any other heading (``h1``, ``h3`` or deeper, a
   second ``h2``, a nested section's heading) or any other block before it
   fails, while the paragraph may sit above that ``h2`` or stand without it;
 - that each redirect map holds only the plain-URL entry, pointing at the new
@@ -292,6 +296,9 @@ def check_landing(root: Node, errors: list[str]) -> None:
     if not lists:
         errors.append(f"landing: no list (ol) follows the {LANDING_HEADING!r} heading")
         return
+    start = lists[0].attrs.get("start")
+    if start is not None and start != "1":
+        errors.append(f"landing: the list starts at {start}, not 1")
     entries = [li for li in lists[0].elements if li.tag == "li"]
     if len(entries) != len(STORY):
         errors.append(f"landing: {len(entries)} entries, expected {len(STORY)}")

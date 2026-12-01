@@ -474,7 +474,21 @@ CASES: list[tuple[str, Callable[[Path], None], str]] = [
             'clocks-as-gravimeters.html"',
             'clocks-as-gravimeters.html/.."',
         ),
-        "index.html: sidebar",
+        "does not end in a .html file name",
+    ),
+    (
+        "sidebar-link-empty",
+        _edit(
+            "index.html",
+            _FIRST_LINK,
+            _FIRST_LINK.replace("./story/clocks-as-gravimeters.html", ""),
+        ),
+        "does not end in a .html file name",
+    ),
+    (
+        "landing-list-start-not-one",
+        _edit("index.html", '<ol type="1">', '<ol type="1" start="2">'),
+        "landing: the list starts at 2, not 1",
     ),
     (
         "opening-with-an-image-before-the-sentence",
@@ -645,6 +659,14 @@ def test_check_fails_when_the_rendered_structure_breaks(
     captured = capsys.readouterr()
     assert message in captured.err
     assert "Story contract OK" not in captured.out
+
+
+def test_landing_list_start_one_is_fine(
+    out: Path, capsys: pytest.CaptureFixture
+) -> None:
+    _edit("index.html", '<ol type="1">', '<ol type="1" start="1">')(out)
+    assert check.main(out) == 0
+    assert OK_LINE in capsys.readouterr().out
 
 
 def test_check_accepts_an_emphasised_link(out: Path) -> None:
