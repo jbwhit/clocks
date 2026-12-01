@@ -204,7 +204,11 @@ STRAY = re.compile(r"[0-9₀-₉¹²³⁰⁴-⁹]")
 _EXCLUDED_DIRS = {"_output", ".quarto"}
 # A CommonMark fence line: up to three spaces, then three or more backticks or
 # tildes, then the rest of the line (an opener's info string).
-_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+_FENCE = re.compile(r"^( {0,3})(`{3,}|~{3,})(.*)$")
+# One block-quote marker, with the space after it that belongs to the marker.
+_QUOTE_MARKER = re.compile(r" {0,3}> ?")
+# A line of text, with its newline when it has one.
+_LINE = re.compile(r"[^\n]*\n|[^\n]+")
 _LIST_ENTRY = re.compile(r'^#\|\s{2,}-\s*"(.*)"\s*$')
 _COLOUR_KEYWORDS = frozenset(
     {
@@ -248,42 +252,87 @@ class Fence(NamedTuple):
 def _fenced_blocks(text: str) -> list[Fence]:
     """Return the top-level fenced blocks of a page, in source order.
 
-    The CommonMark rules: a fence opens on three or more backticks or tildes
-    (a backtick opener's info string may not hold a backtick), and closes only
-    on a line of the same character, at least as long, with nothing after it
-    but whitespace. Everything in between is content, a shorter or other fence
-    included, and a fence never closed runs to the end of the text.
+    The CommonMark rules: a fence opens on three or more backticks or tildes,
+    indented at most three spaces (a backtick opener's info string may not hold
+    a backtick), and closes only on a line of the same character, at least as
+    long, with nothing after it but whitespace. Everything in between is
+    content, a shorter or other fence included, with up to the opener's own
+    indent removed from each line; a fence never closed runs to the end of the
+    text. Fences inside block quotes are ``_quoted_fences``.
     """
-    blocks = []
-    lines = list(re.finditer(r"^.*$", text, re.MULTILINE))
+    return [block for depth, block in _fences(text) if depth == 0]
+
+
+def _quoted_fences(text: str) -> list[Fence]:
+    """Return the fenced blocks inside block quotes, at any depth, in order.
+
+    A quoted fence's lines carry its quote's markers, which its body leaves
+    out, and it ends where that quote ends if no closing fence comes first.
+    """
+    return [block for depth, block in _fences(text) if depth > 0]
+
+
+def _fences(text: str) -> list[tuple[int, Fence]]:
+    """Return every fenced block with its block-quote depth, in source order.
+
+    List items are not parsed: a fence in one is found only when it is indented
+    at most three spaces, and an indented code block is not a fence.
+    """
+    lines = [
+        (match.start(), match.group(0).removesuffix("\n"), match.group(0)[-1] == "\n")
+        for match in _LINE.finditer(text)
+    ]
+    found = []
     index = 0
     while index < len(lines):
-        opener = _FENCE.match(lines[index].group(0))
+        start, line, _ = lines[index]
         index += 1
+        depth = _quote_depth(line)
+        opener = _FENCE.match(_unquoted(line, depth) or "")
         if opener is None:
             continue
-        fence, info = opener.groups()
+        indent, fence, info = opener.groups()
         if fence[0] == "`" and "`" in info:
             continue
-        start = lines[index - 1].start()
-        body_start = min(lines[index - 1].end() + 1, len(text))
-        close = None
-        while index < len(lines) and close is None:
-            closer = _FENCE.match(lines[index].group(0))
+        body, end = [], len(text)
+        while index < len(lines):
+            inner = _unquoted(lines[index][1], depth)
+            if inner is None:
+                end = lines[index - 1][0] + len(lines[index - 1][1])
+                break
+            index += 1
+            closer = _FENCE.match(inner)
             if (
                 closer is not None
-                and closer.group(1)[0] == fence[0]
-                and len(closer.group(1)) >= len(fence)
-                and not closer.group(2).strip()
+                and closer.group(2)[0] == fence[0]
+                and len(closer.group(2)) >= len(fence)
+                and not closer.group(3).strip()
             ):
-                close = lines[index]
-            index += 1
-        if close is None:
-            blocks.append(Fence(info.strip(), text[body_start:], start, len(text)))
-        else:
-            body = text[body_start : close.start()]
-            blocks.append(Fence(info.strip(), body, start, close.end()))
-    return blocks
+                end = lines[index - 1][0] + len(lines[index - 1][1])
+                break
+            spaces = len(inner) - len(inner.lstrip(" "))
+            newline = "\n" if lines[index - 1][2] else ""
+            body.append(inner[min(spaces, len(indent)) :] + newline)
+        found.append((depth, Fence(info.strip(), "".join(body), start, end)))
+    return found
+
+
+def _quote_depth(line: str) -> int:
+    depth = 0
+    while (marker := _QUOTE_MARKER.match(line)) is not None:
+        line = line[marker.end() :]
+        depth += 1
+    return depth
+
+
+def _unquoted(line: str, depth: int) -> str | None:
+    """The line without its first *depth* quote markers; None if it has fewer."""
+    for _ in range(depth):
+        marker = _QUOTE_MARKER.match(line)
+        if marker is None:
+            return None
+        line = line[marker.end() :]
+    return line
 
 
 def _python_blocks(text: str) -> list[Fence]:
@@ -305,10 +354,10 @@ def _masked_fences(text: str) -> str:
     """The text with every fenced block blanked, of any language.
 
     Every scan that collects a page's inline expressions reads this, so an
-    expression shown inside an example fence cannot count as one the page
-    runs. The prose checks read ``_masked_cells`` instead.
+    expression shown inside an example fence, a quoted one included, cannot
+    count as one the page runs. The prose checks read ``_masked_cells`` instead.
     """
-    return _masked(text, _fenced_blocks(text))
+    return _masked(text, [block for _, block in _fences(text)])
 
 
 def _masked(text: str, blocks: Sequence[Fence]) -> str:
@@ -2792,15 +2841,26 @@ def test_population_imports_bind_each_name_to_itself() -> None:
 
 
 def test_population_loads_the_study_before_using_it() -> None:
+    _assert_population_order((SITE / POPULATION_PAGE).read_text(encoding="utf-8"))
+
+
+def test_population_order_ignores_an_expression_shown_in_a_fence() -> None:
     text = (SITE / POPULATION_PAGE).read_text(encoding="utf-8")
+    example = "\n```markdown\nIt is `{python} bands_sentence(study)` here.\n```\n"
+    end = text.index("\n## Locked Python dependencies")
+    _assert_population_order(text[:end] + example + text[end:])
+
+
+def _assert_population_order(text: str) -> None:
     cells = [(block.start, block.body) for block in _python_blocks(text)]
     inline = [
         (match.start(), match.group(1))
         for match in _INLINE.finditer(_masked_fences(text))
     ]
     assert [expression for _, expression in inline] == POPULATION_EXPRESSIONS
+    masked = _masked_fences(text)
     for expression in POPULATION_EXPRESSIONS:
-        assert text.count(f"`{{python}} {expression}`") == 1
+        assert masked.count(f"`{{python}} {expression}`") == 1
 
     homes: dict[str, list[int]] = {name: [] for name in POPULATION_ASSIGNMENTS}
     for index, (_, cell) in enumerate(cells):
@@ -3060,10 +3120,56 @@ _NESTED = "Shown, not run:\n\n````markdown\n```{python}\nx = 1\n```\n````\n"
             [Fence("", "x\n", 0, 14)],
             id="up_to_three_spaces_of_indent",
         ),
+        pytest.param(
+            "  ```{python}\n  x = 1\n  ```\n",
+            [Fence("{python}", "x = 1\n", 0, 27)],
+            id="an_indented_opener_strips_its_indent_from_the_body",
+        ),
+        pytest.param(
+            "  ```\n y\n    z\n```\n",
+            [Fence("", "y\n  z\n", 0, 18)],
+            id="at_most_the_openers_indent_is_stripped",
+        ),
+        pytest.param("> ```\n> x\n> ```\n", [], id="a_quoted_fence_is_not_top_level"),
     ],
 )
 def test_fenced_blocks_follow_commonmark(text: str, expected: list[Fence]) -> None:
     assert _fenced_blocks(text) == expected
+
+
+def test_an_indented_cell_parses() -> None:
+    (block,) = _python_blocks("  ```{python}\n  if True:\n      x = 1\n  ```\n")
+    assert ast.dump(ast.parse(block.body)) == ast.dump(ast.parse("if True:\n x = 1"))
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        pytest.param(
+            "> ```markdown\n> a\n> ```\n",
+            [Fence("markdown", "a\n", 0, 23)],
+            id="quoted",
+        ),
+        pytest.param(
+            "> ```\n> a\nb `{python} f(x)`\n",
+            [Fence("", "a\n", 0, 9)],
+            id="ends_with_its_quote",
+        ),
+        pytest.param(
+            "> ```\n> > ```\n> b\n> ```\n",
+            [Fence("", "> ```\nb\n", 0, 23)],
+            id="a_deeper_quote_line_is_content",
+        ),
+        pytest.param(
+            "> > ~~~\n> > a\n> b\n",
+            [Fence("", "a\n", 0, 13)],
+            id="nested_quotes",
+        ),
+        pytest.param("```\n> ```\n```\n", [], id="a_top_level_fence_is_not_quoted"),
+    ],
+)
+def test_quoted_fences(text: str, expected: list[Fence]) -> None:
+    assert _quoted_fences(text) == expected
 
 
 def test_a_cell_shown_inside_a_longer_fence_is_not_a_cell(tmp_path: Path) -> None:
@@ -3163,7 +3269,9 @@ def _expression_violations(text: str, expected: Sequence[str]) -> list[str]:
     """Return how a page's inline expressions depart from the pin.
 
     The expressions are read with every fenced block blanked, in position
-    order, and each name one uses must be bound by a cell that starts before it.
+    order, and each name one uses must be bound in the page's scope by a cell
+    that starts before it (``_page_scope_names``). A builtin name needs no
+    cell: the page's scope resolves it.
     """
     found = [
         (match.start(), match.group(1))
@@ -3179,7 +3287,7 @@ def _expression_violations(text: str, expected: Sequence[str]) -> list[str]:
             name
             for block in blocks
             if block.start < start
-            for name in _bound_names(ast.parse(block.body))
+            for name in _page_scope_names(ast.parse(block.body))
         }
         used = sorted(
             (node.col_offset, node.id)
@@ -3192,6 +3300,41 @@ def _expression_violations(text: str, expected: Sequence[str]) -> list[str]:
             if name not in bound and not hasattr(builtins, name)
         ]
     return messages
+
+
+_NESTED_SCOPES = (
+    ast.FunctionDef,
+    ast.AsyncFunctionDef,
+    ast.ClassDef,
+    ast.Lambda,
+    ast.ListComp,
+    ast.SetComp,
+    ast.DictComp,
+    ast.GeneratorExp,
+)
+
+
+def _page_scope_names(tree: ast.AST) -> set[str]:
+    """The names a cell binds in the page's own scope.
+
+    Unlike ``_bound_names``, a name bound only inside a function, class, lambda
+    or comprehension does not count (a ``def`` or ``class`` binds its own
+    name). A walrus inside a comprehension, which does bind in the page's
+    scope, is not counted either: a page that relies on one is reported.
+    """
+    names: set[str] = set()
+    pending = [tree]
+    while pending:
+        for child in ast.iter_child_nodes(pending.pop()):
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                names.add(child.name)
+            elif isinstance(child, ast.Name) and isinstance(child.ctx, ast.Store):
+                names.add(child.id)
+            elif isinstance(child, ast.alias):
+                names.add(child.asname or child.name.split(".")[0])
+            if not isinstance(child, _NESTED_SCOPES):
+                pending.append(child)
+    return names
 
 
 def _prose_manifest_violations(
@@ -3324,6 +3467,32 @@ _EXPRESSION_PAGE = _TWO_CELLS + "\nIt is `{python} f(x)` here.\n"
             + "\nIt is here.\n\n````markdown\nIt is `{python} f(x)` here.\n````\n",
             ["the expressions are [], not ['f(x)']"],
             id="a_decoy_inside_a_markdown_fence",
+        ),
+        pytest.param(
+            _TWO_CELLS
+            + "\nIt is here.\n\n> ```markdown\n> It is `{python} f(x)` here.\n> ```\n",
+            ["the expressions are [], not ['f(x)']"],
+            id="a_decoy_inside_a_quoted_fence",
+        ),
+        pytest.param(
+            _EXPRESSION_PAGE.replace("x = 1\n", "def setup():\n    x = 1\n"),
+            ["'f(x)' uses 'x' before any cell binds it"],
+            id="bound_only_inside_a_function",
+        ),
+        pytest.param(
+            _EXPRESSION_PAGE.replace("x = 1\n", "y = [x for x in range(3)]\n"),
+            ["'f(x)' uses 'x' before any cell binds it"],
+            id="bound_only_inside_a_comprehension",
+        ),
+        pytest.param(
+            _EXPRESSION_PAGE.replace("x = 1\n", "class Setup:\n    x = 1\n"),
+            ["'f(x)' uses 'x' before any cell binds it"],
+            id="bound_only_inside_a_class",
+        ),
+        pytest.param(
+            _EXPRESSION_PAGE.replace("x = 1\n", "for x in range(3):\n    pass\n"),
+            [],
+            id="bound_by_a_loop_at_page_scope",
         ),
         pytest.param(
             "It is `{python} f(x)` here.\n\n" + _TWO_CELLS,
