@@ -7,6 +7,7 @@ case breaks one thing in that tree and expects the check to name it.
 """
 
 import importlib.util
+import re
 from collections.abc import Callable
 from pathlib import Path
 
@@ -41,7 +42,7 @@ def _link(page: str, text: str) -> str:
     return f'<a href="../story/{page}.html">{text}</a>'
 
 
-def _nav(path: str, previous: str | None, nxt: str | None) -> str:
+def _nav(previous: str | None, nxt: str | None) -> str:
     def side(kind: str, page: str | None, label: str) -> str:
         link = ""
         if page is not None:
@@ -66,7 +67,10 @@ def _page(index: int) -> str:
     nxt = slugs[index + 1] if index < 7 else None
     body = "<p>Some prose.</p>\n"
     if path == check.OPENING_PAGE:
-        body = f"<p>{check.OPENING} — and more.</p>\n"
+        body = (
+            "<h2>The question behind the question</h2>\n"
+            f"<p>{check.OPENING} — and more.</p>\n"
+        )
     for hand_off in check.HAND_OFFS:
         if hand_off.page != path:
             continue
@@ -81,9 +85,9 @@ def _page(index: int) -> str:
     return (
         f"<html><body>{_sidebar('../')}<div id='quarto-content'>\n"
         '<main class="content" id="quarto-document-content">\n'
-        f'<header><h1 class="title">{title}</h1></header>\n'
+        f'<header id="title-block-header"><h1 class="title">{title}</h1></header>\n'
         f"<section>\n{body}</section>\n</main>\n"
-        f"{_nav(path, previous, nxt)}</div></body></html>\n"
+        f"{_nav(previous, nxt)}</div></body></html>\n"
     )
 
 
@@ -237,6 +241,81 @@ def _opening_in_code(out: Path) -> None:
     )(out)
 
 
+_PARAGRAPH = re.compile(r"<p>Earlier prose\..*?</p>", re.S)
+_TARGET = '<a href="../story/two-hidden-masses.html">two of them</a>'
+_REAL = "First, though, back to point masses, now two of them."
+
+
+def _rewrite_paragraph(html: str) -> Callable[[Path], None]:
+    def mutate(out: Path) -> None:
+        file = out / "story/point-or-blob.html"
+        text = file.read_text("utf-8")
+        assert _PARAGRAPH.search(text)
+        file.write_text(_PARAGRAPH.sub(lambda _: html, text), "utf-8")
+
+    return mutate
+
+
+def _link_in_neighbour(out: Path) -> None:
+    _rewrite_paragraph(f"<p>{_REAL} See {_TARGET}.</p>")(out)
+
+
+def _sentence_links_elsewhere(out: Path) -> None:
+    other = '<a href="../story/the-search.html">two of them</a>'
+    _rewrite_paragraph(
+        f"<p>First, though, back to point masses, now {other}. Also {_TARGET}.</p>"
+    )(out)
+
+
+def _second_link(out: Path) -> None:
+    _rewrite_paragraph(f"<p>{_REAL.replace('two of them', _TARGET)} Or {_TARGET}.</p>")(
+        out
+    )
+
+
+def _real_sentence_in_code(out: Path) -> None:
+    _rewrite_paragraph(f"<p>False, now {_TARGET}. <code>{_REAL}</code></p>")(out)
+
+
+def _opening_after_list(out: Path) -> None:
+    _edit(
+        "story/how-many-masses.html",
+        f"<p>{check.OPENING}",
+        f"<ul><li>x</li></ul><p>{check.OPENING}",
+    )(out)
+
+
+def _opening_in_details(out: Path) -> None:
+    _edit(
+        "story/how-many-masses.html",
+        f"<p>{check.OPENING}",
+        f"<details><p>{check.OPENING}",
+    )(out)
+    _edit("story/how-many-masses.html", "and more.</p>", "and more.</p></details>")(out)
+
+
+_FIRST_LINK = (
+    '<a href="./story/clocks-as-gravimeters.html" '
+    'class="sidebar-item-text sidebar-link">'
+)
+_ITEM = (
+    '<li class="sidebar-item"><div class="sidebar-item-container">'
+    '<a href="./story/point-or-blob.html"'
+)
+
+
+def _unlinked_sidebar_item(out: Path) -> None:
+    _edit("index.html", _FIRST_LINK, "<span>")(out)
+    _edit("index.html", "</a>", "</span>")(out)
+
+
+def _nested_sidebar(out: Path) -> None:
+    _edit("index.html", _ITEM, '<li class="sidebar-item"><ul>' + _ITEM)(out)
+    _edit(
+        "index.html", "</ul></li><li", "</ul></li></ul></li><li", after="echolocation"
+    )(out)
+
+
 CASES: list[tuple[str, Callable[[Path], None], str]] = [
     ("landing-list-in-code-fence", _landing_in_code, "no list"),
     ("landing-ninth-entry", _landing_ninth, "9 entries"),
@@ -255,7 +334,51 @@ CASES: list[tuple[str, Callable[[Path], None], str]] = [
         _edit("story/point-or-blob.html", "callout-note", "callout-tip"),
         "callout-note callouts",
     ),
-    ("opening-in-code-block", _opening_in_code, "first paragraph"),
+    ("opening-in-code-block", _opening_in_code, "first block"),
+    ("opening-after-a-bullet-list", _opening_after_list, "first block"),
+    ("opening-inside-details", _opening_in_details, "first block"),
+    ("link-in-a-neighbouring-sentence", _link_in_neighbour, "not inside the sentence"),
+    ("sentence-links-elsewhere", _sentence_links_elsewhere, "2 links"),
+    ("second-link-with-same-text", _second_link, "2 links"),
+    ("false-linked-sentence-real-one-in-code", _real_sentence_in_code, "not inside"),
+    (
+        "sidebar-link-with-fragment",
+        _edit(
+            "index.html", 'clocks-as-gravimeters.html"', 'clocks-as-gravimeters.html#x"'
+        ),
+        "index.html: sidebar",
+    ),
+    (
+        "landing-link-with-fragment",
+        _edit(
+            "index.html",
+            'clocks-as-gravimeters.html"',
+            'clocks-as-gravimeters.html#x"',
+            after="<ol",
+        ),
+        "landing entry 1",
+    ),
+    (
+        "hand-off-link-with-fragment",
+        _edit(
+            "story/point-or-blob.html",
+            'two-hidden-masses.html"',
+            'two-hidden-masses.html#x"',
+            after="<main",
+        ),
+        "fragment or query",
+    ),
+    (
+        "redirect-value-with-fragment",
+        _edit(
+            "story/beyond-point-masses.html",
+            'point-or-blob.html"',
+            'point-or-blob.html#x"',
+        ),
+        "redirect goes to",
+    ),
+    ("sidebar-item-without-link", _unlinked_sidebar_item, "index.html: sidebar"),
+    ("sidebar-nested-subsection", _nested_sidebar, "index.html: sidebar"),
     (
         "page-title-changed",
         _edit(
@@ -292,12 +415,12 @@ CASES: list[tuple[str, Callable[[Path], None], str]] = [
             '<a href="../story/two-hidden-masses.html">two of them</a>',
             "<code>two of them</code>",
         ),
-        "hand-off",
+        "no link with that text",
     ),
     (
         "hand-off-link-outside-callout",
         _link_outside_callout,
-        "hand-off",
+        "no link with that text",
     ),
     (
         "last-paragraph-followed-by-another",
@@ -309,9 +432,9 @@ CASES: list[tuple[str, Callable[[Path], None], str]] = [
     (
         "stub-with-fragment-key-only",
         _edit("story/beyond-point-masses.html", '{"":', '{"#x":'),
-        "redirect",
+        "expected a '' key only",
     ),
-    ("stub-replaced-by-page", _stub_becomes_page, "redirect"),
+    ("stub-replaced-by-page", _stub_becomes_page, "rendered page"),
     ("output-file-missing", _remove_file, "missing"),
 ]
 
@@ -337,3 +460,34 @@ def test_check_fails_when_the_rendered_structure_breaks(
     captured = capsys.readouterr()
     assert message in captured.err
     assert "Story contract OK" not in captured.out
+
+
+def test_check_accepts_an_emphasised_link(out: Path) -> None:
+    _edit("story/point-or-blob.html", _TARGET, f"<em>{_TARGET}</em>")(out)
+    assert check.main(out) == 0
+
+
+def test_check_accepts_a_subtitle_in_the_title_block(out: Path) -> None:
+    _edit(
+        "story/how-many-masses.html",
+        "</h1>",
+        '</h1><p class="subtitle lead">A subtitle</p>',
+    )(out)
+    assert check.main(out) == 0
+
+
+def test_check_accepts_an_emphasised_opening(out: Path) -> None:
+    _edit(
+        "story/how-many-masses.html",
+        f"<p>{check.OPENING}",
+        f"<p><em>In the point-mass</em>{check.OPENING[len('In the point-mass') :]}",
+    )(out)
+    assert check.main(out) == 0
+
+
+def test_check_accepts_an_opening_wrapped_across_lines(out: Path) -> None:
+    wrapped = check.OPENING.replace(" so far, ", "\n  so far,\n").replace(
+        " in ", "\n in "
+    )
+    _edit("story/how-many-masses.html", check.OPENING, wrapped)(out)
+    assert check.main(out) == 0

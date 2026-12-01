@@ -38,10 +38,6 @@ OLD_SLUG_FILES = {
 OLD_SLUGS = ("the-search-in-one-dimension", "into-the-plane", "beyond-point-masses")
 
 
-def _indent(line: str) -> int:
-    return len(line) - len(line.lstrip(" "))
-
-
 def _sidebar_story_pairs(
     quarto_yml: str | None = None,
 ) -> list[tuple[str, str]]:
@@ -210,7 +206,9 @@ def test_no_current_file_names_an_old_story_slug() -> None:
                 and (name, number) not in alias_lines
             ):
                 offenders.append(f"{name}:{number}")
-    assert not offenders, f"old story slugs remain (skipped non-UTF-8: {skipped})"
+    assert not offenders, (
+        f"old story slugs remain in {offenders} (skipped non-UTF-8: {skipped})"
+    )
 
 
 def _prose(name: str) -> str:
