@@ -438,6 +438,35 @@ CASES: list[tuple[str, Callable[[Path], None], str]] = [
         "index.html: sidebar",
     ),
     (
+        "landing-link-with-trailing-slash",
+        _edit(
+            "index.html",
+            'clocks-as-gravimeters.html"',
+            'clocks-as-gravimeters.html/"',
+            after="<ol",
+        ),
+        "ends in a slash",
+    ),
+    (
+        "hand-off-link-with-trailing-slash",
+        _edit(
+            "story/point-or-blob.html",
+            'two-hidden-masses.html"',
+            'two-hidden-masses.html/"',
+            after="<main",
+        ),
+        "ends in a slash",
+    ),
+    (
+        "opening-with-an-image-before-the-sentence",
+        _edit(
+            "story/how-many-masses.html",
+            f"<p>{check.OPENING}",
+            f'<p><img src="x.png" alt="x">{check.OPENING}',
+        ),
+        "first block",
+    ),
+    (
         "landing-link-with-query",
         _edit(
             "index.html",

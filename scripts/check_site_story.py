@@ -11,7 +11,8 @@ Run after ``quarto render``. It reads Quarto 1.11.9's markup in
   normalized;
 - the page titles;
 - each hand-off: some link whose text and target match sits in a
-  ``callout-note`` of the named title (or in the page's last paragraph),
+  ``callout-note`` of the named title (which must occur exactly once on its
+  page) or in the page's last paragraph,
   is the only link with that text in its nearest ``p``, and lies inside the
   exact sentence, found in the paragraph's whitespace-folded text; other
   links with the same text and target elsewhere in the block are allowed;
@@ -246,10 +247,13 @@ def _resolve(page: str, href: str) -> str:
     An href with a ``?query`` or ``#fragment`` is refused before normalizing,
     which could otherwise fold ``a.html?r=/../b.html`` into ``b.html``; the
     result names it and never equals a page path, since every checked
-    destination must be the page itself.
+    destination must be the page itself. An href ending in ``/`` is refused the
+    same way, before normalizing would drop the slash.
     """
     if _has_query_or_fragment(href):
         return f"{href!r} (has a query or fragment)"
+    if href.endswith("/"):
+        return f"{href!r} (ends in a slash, which the server answers with 404)"
     return posixpath.normpath(posixpath.join(posixpath.dirname(page), href))
 
 
@@ -422,6 +426,12 @@ def check_hand_off(hand_off: HandOff, root: Node, errors: list[str]) -> None:
         if tagged:
             hrefs = ", ".join(repr(h) for h in tagged)
             message += f"; {hrefs} has a fragment or query"
+        slashed = [
+            a.attrs["href"] for a in anchors if a.attrs.get("href", "").endswith("/")
+        ]
+        if slashed:
+            hrefs = ", ".join(repr(h) for h in slashed)
+            message += f"; {hrefs} ends in a slash"
         errors.append(message)
         return
     # Any one candidate whose own paragraph meets the rules is the hand-off.
@@ -482,9 +492,14 @@ def check_opening(root: Node, errors: list[str]) -> None:
     block = _opening_block(main) if main is not None else None
     text = block.text() if block is not None else ""
     opens = text == OPENING or text.startswith(OPENING + " ")
+    has_image = block is not None and bool(block.find("img"))
+    opens = opens and not has_image
     if block is None or block.tag != "p" or not opens:
         found = (
-            f"<{block.tag}> reading {text[:120]!r}" if block is not None else "nothing"
+            f"<{block.tag}> reading {text[:120]!r}"
+            + (" and containing an img" if has_image else "")
+            if block is not None
+            else "nothing"
         )
         errors.append(
             f"{OPENING_PAGE}: the first block after the title block (and an "
