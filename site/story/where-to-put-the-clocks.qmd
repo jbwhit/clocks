@@ -1,5 +1,7 @@
 ---
 title: "Into the Plane"
+aliases:
+  - into-the-plane.html
 ---
 
 ## Same physics, more geometry

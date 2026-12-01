@@ -128,10 +128,15 @@ CONTRACT: list[tuple[str, str, str, str | None]] = [
     (
         "content",
         "method/notation-and-glossary.html",
-        "story/the-search-in-one-dimension.html",
+        "story/the-search.html",
         None,
     ),
-    ("content", "method/notation-and-glossary.html", "story/into-the-plane.html", None),
+    (
+        "content",
+        "method/notation-and-glossary.html",
+        "story/where-to-put-the-clocks.html",
+        None,
+    ),
     (
         "content",
         "method/notation-and-glossary.html",
@@ -147,7 +152,7 @@ CONTRACT: list[tuple[str, str, str, str | None]] = [
     (
         "content",
         "method/notation-and-glossary.html",
-        "story/beyond-point-masses.html",
+        "story/point-or-blob.html",
         None,
     ),
     (
@@ -210,13 +215,13 @@ CONTRACT: list[tuple[str, str, str, str | None]] = [
     ),
     (
         "content",
-        "story/into-the-plane.html",
+        "story/where-to-put-the-clocks.html",
         "method/notation-and-glossary.html",
         "term-prior",
     ),
     (
         "content",
-        "story/into-the-plane.html",
+        "story/where-to-put-the-clocks.html",
         "method/notation-and-glossary.html",
         "term-index-conventions",
     ),
@@ -234,13 +239,13 @@ CONTRACT: list[tuple[str, str, str, str | None]] = [
     ),
     (
         "content",
-        "story/beyond-point-masses.html",
+        "story/point-or-blob.html",
         "method/notation-and-glossary.html",
         "term-sigma-obs",
     ),
     (
         "content",
-        "story/beyond-point-masses.html",
+        "story/point-or-blob.html",
         "method/the-particle-filter.html",
         "sec-resampling",
     ),

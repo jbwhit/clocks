@@ -1,5 +1,7 @@
 ---
-title: "Beyond Point Masses"
+title: "Point or Blob?"
+aliases:
+  - beyond-point-masses.html
 ---
 
 ## From particles to fields

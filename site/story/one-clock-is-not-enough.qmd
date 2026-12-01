@@ -81,5 +81,5 @@ reading.
 That is why every demo on this site feeds the filter *many* noisy
 observations rather than one perfect one: each new reading shrinks the set
 of worlds consistent with the data. How to do that shrinking honestly is
-the subject of the [next page](the-search-in-one-dimension.qmd).
+the subject of the [next page](the-search.qmd).
 :::

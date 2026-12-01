@@ -133,11 +133,15 @@ EXPECTED_FIGURES: dict[str, tuple[Fig, ...]] = {
     "index.html": (Fig("clip", 450, "demo_2d"),),
     "story/clocks-as-gravimeters.html": (Fig("plot", 420),),
     "story/one-clock-is-not-enough.html": (Fig("plot", 420),),
-    "story/the-search-in-one-dimension.html": (
+    "story/the-search.html": (
         Fig("clip", 450, "demo_1d"),
         Fig("plot", 540),
     ),
-    "story/into-the-plane.html": (Fig("clip", 450, "demo_2d"), Fig("plot", 540)),
+    "story/where-to-put-the-clocks.html": (
+        Fig("clip", 450, "demo_2d"),
+        Fig("plot", 540),
+    ),
+    "story/point-or-blob.html": (Fig("plot", 540), Fig("plot", 420)),
     "story/two-hidden-masses.html": (
         Fig("clip", 500, "demo_multi_mass"),
         Fig("clip", 550, "demo_multi_mass_2d"),
@@ -148,7 +152,6 @@ EXPECTED_FIGURES: dict[str, tuple[Fig, ...]] = {
         Fig("clip", 420, "demo_model_comparison"),
         Fig("plot", 420),
     ),
-    "story/beyond-point-masses.html": (Fig("plot", 540), Fig("plot", 420)),
     "story/gravitational-echolocation.html": (
         Fig("plot", 420),
         Fig("clip", 550, "demo_echolocation_3d"),
