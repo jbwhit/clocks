@@ -4,6 +4,8 @@ import re
 import subprocess
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).parents[1]
 SITE = ROOT / "site"
 
@@ -25,8 +27,12 @@ RENAMED = {  # new path -> old file name its alias must redirect from
 OLD_SLUGS = ("the-search-in-one-dimension", "into-the-plane", "beyond-point-masses")
 
 
-def _sidebar_story_pairs() -> list[tuple[str, str]]:
-    lines = (SITE / "_quarto.yml").read_text("utf-8").splitlines()
+def _sidebar_story_pairs(
+    quarto_yml: str | None = None,
+) -> list[tuple[str, str]]:
+    if quarto_yml is None:
+        quarto_yml = (SITE / "_quarto.yml").read_text("utf-8")
+    lines = quarto_yml.splitlines()
     start = next(
         (
             i
@@ -45,12 +51,22 @@ def _sidebar_story_pairs() -> list[tuple[str, str]]:
         )
     i += 1
     while i < len(lines) and lines[i].strip().startswith("- text:"):
+        if i + 1 >= len(lines):
+            raise AssertionError(f"sidebar entry {lines[i]!r} has no href line")
         text = re.fullmatch(r'- text: "(.*)"', lines[i].strip())
         href = re.fullmatch(r"href: (\S+)", lines[i + 1].strip())
         if text is None or href is None:
             raise AssertionError(f"unexpected sidebar entry at {lines[i : i + 2]!r}")
         pairs.append((text.group(1), href.group(1)))
         i += 2
+    if i < len(lines):
+        indent = len(lines[start]) - len(lines[start].lstrip())
+        closer = lines[i]
+        closes = closer.strip().startswith("- section:") and (
+            len(closer) - len(closer.lstrip()) == indent
+        )
+        if not closes:
+            raise AssertionError(f"story block does not close cleanly at {closer!r}")
     return pairs
 
 
@@ -64,6 +80,38 @@ def _front_matter(path: str) -> str:
 
 def test_sidebar_lists_the_story_in_order() -> None:
     assert tuple(_sidebar_story_pairs()) == STORY
+
+
+_FIXTURE = """\
+  - section: "Part 1 — The Story"
+    contents:
+      - text: "A"
+        href: story/a.qmd
+      - text: "B"
+        href: story/b.qmd
+"""
+_CLOSER = '  - section: "Part 2 — Under the Hood"\n'
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        _FIXTURE + "      - story/extra.qmd\n" + _CLOSER,
+        _FIXTURE + '      - href: story/extra.qmd\n        text: "X"\n' + _CLOSER,
+        _FIXTURE + '      - section: "Nested"\n' + _CLOSER,
+        _FIXTURE + '      - text: "X"',
+    ],
+    ids=["bare-entry", "href-first", "nested-section", "trailing-text"],
+)
+def test_sidebar_parser_rejects_a_malformed_story_block(text: str) -> None:
+    with pytest.raises(AssertionError):
+        _sidebar_story_pairs(text)
+
+
+def test_sidebar_parser_accepts_a_well_formed_block() -> None:
+    expected = [("A", "story/a.qmd"), ("B", "story/b.qmd")]
+    assert _sidebar_story_pairs(_FIXTURE + _CLOSER) == expected
+    assert _sidebar_story_pairs(_FIXTURE) == expected
 
 
 def test_each_story_page_title_matches_its_sidebar_entry() -> None:
