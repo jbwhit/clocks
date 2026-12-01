@@ -401,6 +401,8 @@ CASES: list[tuple[str, Callable[[Path], None], str]] = [
             'two-hidden-masses.html#x"',
             after="<main",
         ),
+        "no link with that text to story/two-hidden-masses.html in "
+        "'Where this could go'; '../story/two-hidden-masses.html#x' has a "
         "fragment or query",
     ),
     (
@@ -412,7 +414,11 @@ CASES: list[tuple[str, Callable[[Path], None], str]] = [
         ),
         "redirect goes to",
     ),
-    ("sidebar-item-without-link", _unlinked_sidebar_item, "index.html: sidebar"),
+    (
+        "sidebar-item-without-link",
+        _unlinked_sidebar_item,
+        "index.html: sidebar: item 1 must hold one link",
+    ),
     ("sidebar-nested-ul", _nested_sidebar_list("ul"), _NESTED),
     ("sidebar-nested-ol", _nested_sidebar_list("ol"), _NESTED),
     (
@@ -501,6 +507,15 @@ CASES: list[tuple[str, Callable[[Path], None], str]] = [
     ),
     ("opening-after-a-nested-subheading", _opening_after_subheading, "first block"),
     ("opening-sentence-tail-changed", _opening_tail_changed, "first block"),
+    (
+        "opening-under-a-leading-h3",
+        _edit(
+            "story/how-many-masses.html",
+            "<h2>The question behind the question</h2>",
+            "<h3>The question behind the question</h3>",
+        ),
+        "first block",
+    ),
     (
         "page-title-changed",
         _edit(
@@ -600,6 +615,20 @@ def test_check_accepts_an_earlier_paragraph_with_the_same_link(out: Path) -> Non
         earlier + "<p>Earlier prose.",
         after="The question behind the question",
     )(out)
+    assert check.main(out) == 0
+
+
+def test_check_accepts_an_opening_with_no_heading(out: Path) -> None:
+    _edit(
+        "story/how-many-masses.html", "<h2>The question behind the question</h2>", ""
+    )(out)
+    assert check.main(out) == 0
+
+
+def test_check_accepts_an_opening_above_the_heading(out: Path) -> None:
+    paragraph = f"<p>{_OPENING_PARAGRAPH}</p>\n"
+    _edit("story/how-many-masses.html", paragraph, "")(out)
+    _edit("story/how-many-masses.html", "<section>", paragraph + "<section>")(out)
     assert check.main(out) == 0
 
 

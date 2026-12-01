@@ -16,14 +16,18 @@ Run after ``quarto render``. It reads Quarto 1.11.9's markup in
   exact sentence, found in the paragraph's whitespace-folded text; other
   links with the same text and target elsewhere in the block are allowed;
 - that How Many Masses opens with the opening sentence, exact and
-  whitespace-folded, at the start of the first ``p`` under the title block
-  and the first section heading, with no other heading or block before it;
+  whitespace-folded, at the start of a ``p`` that is the first block of body
+  content after the title block, with at most one leading ``h2`` (which may
+  be absent) before it; any other heading (``h1``, ``h3`` or deeper, a
+  second ``h2``, a nested section's heading) or any other block before it
+  fails, while the paragraph may sit above that ``h2`` or stand without it;
 - that each redirect map holds only the plain-URL entry, pointing at the new
   page.
 
 It does not establish: visibility through CSS or scripts, or native HTML
-hiding (``details``, ``hidden``); inline formatting inside a hand-off
-sentence, such as ``code`` or ``del``; the ``<head><title>``; the landing
+hiding (``details``, ``hidden``); inline formatting, such as ``code`` or
+``del``, inside a hand-off sentence or the opening sentence; the
+``<head><title>``; the landing
 descriptions; the text of pagination labels; extra lists elsewhere on the
 landing page; or whether the redirect script runs, since it reads the map
 and does not execute it. The last-paragraph check assumes nothing follows
@@ -403,13 +407,19 @@ def check_hand_off(hand_off: HandOff, root: Node, errors: list[str]) -> None:
         if _resolve(hand_off.page, a.attrs.get("href", "")) == hand_off.target
     ]
     if not links:
-        tagged = [a for a in anchors if _has_query_or_fragment(a.attrs.get("href", ""))]
-        reason = (
-            "its href has a fragment or query"
-            if tagged
-            else f"no link with that text to {hand_off.target}"
+        message = (
+            f"{where}: no link with that text to {hand_off.target} "
+            f"in {hand_off.block!r}"
         )
-        errors.append(f"{where}: {reason} in {hand_off.block!r}")
+        tagged = [
+            a.attrs["href"]
+            for a in anchors
+            if _has_query_or_fragment(a.attrs.get("href", ""))
+        ]
+        if tagged:
+            hrefs = ", ".join(repr(h) for h in tagged)
+            message += f"; {hrefs} has a fragment or query"
+        errors.append(message)
         return
     # Any one candidate whose own paragraph meets the rules is the hand-off.
     problems = [_hand_off_problem(hand_off, a, scope) for a in links]
@@ -445,14 +455,11 @@ def _hand_off_problem(hand_off: HandOff, anchor: Node, scope: Node) -> str | Non
     return f"the link is not inside the sentence {sentence!r}"
 
 
-_HEADINGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
-
-
 def _opening_block(main: Node) -> Node | None:
-    """The first block after the title block and the first section heading.
+    """The first block of body content after the title block.
 
-    Only that one heading is skipped: a later heading, such as a nested
-    section's, is returned as the first block.
+    At most one leading ``h2`` is skipped; any other heading, such as an
+    ``h3`` or a nested section's, is returned as the first block.
     """
     kids = [k for k in main.elements if k.attrs.get("id") != "title-block-header"]
     heading_skipped = False
@@ -461,7 +468,7 @@ def _opening_block(main: Node) -> Node | None:
         if node.tag != "section":
             return node
         kids = node.elements
-        if not heading_skipped and kids and kids[0].tag in _HEADINGS:
+        if not heading_skipped and kids and kids[0].tag == "h2":
             kids = kids[1:]
             heading_skipped = True
     return None
