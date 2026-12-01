@@ -5,16 +5,19 @@ Run after ``quarto render``. It reads Quarto 1.11.9's markup in
 
 - the order and destinations of the Part 1 sidebar (on the landing page and
   on all eight story pages: exactly eight direct ``li``, one link each, no
-  nested list), of the landing list and of the previous and next links
-  between story pages; every checked destination is the page itself, with no
-  ``#fragment`` or ``?query``;
+  nested ``ul`` or ``ol``), of the landing list and of the previous and next
+  links between story pages; every checked destination is the page itself:
+  an href or redirect value holding ``#`` or ``?`` fails before its path is
+  normalized;
 - the page titles;
-- each hand-off: the link whose text and target match sits in a
+- each hand-off: some link whose text and target match sits in a
   ``callout-note`` of the named title (or in the page's last paragraph),
   is the only link with that text in its nearest ``p``, and lies inside the
-  exact sentence, found in the paragraph's whitespace-folded text;
-- that How Many Masses opens with its sentence as the first ``p`` under the
-  title block and the first section heading;
+  exact sentence, found in the paragraph's whitespace-folded text; other
+  links with the same text and target elsewhere in the block are allowed;
+- that How Many Masses opens with the opening sentence, exact and
+  whitespace-folded, at the start of the first ``p`` under the title block
+  and the first section heading, with no other heading or block before it;
 - that each redirect map holds only the plain-URL entry, pointing at the new
   page.
 
@@ -99,7 +102,8 @@ HAND_OFFS: tuple[HandOff, ...] = (
 )
 OPENING_PAGE = "story/how-many-masses.html"
 OPENING = (
-    "In the point-mass searches so far, we supplied the number of masses in advance"
+    "In the point-mass searches so far, we supplied the number of masses in "
+    "advance — detection with the answer key half-open."
 )
 
 LANDING_HEADING = "Read the idea in eight pages"
@@ -225,12 +229,20 @@ def parse(path: Path) -> Node:
     return builder.root
 
 
+def _has_query_or_fragment(href: str) -> bool:
+    return "?" in href or "#" in href
+
+
 def _resolve(page: str, href: str) -> str:
     """The output path an href on ``page`` points to.
 
-    A ``#fragment`` or ``?query`` is kept, so it never equals a page path: every
-    checked destination must be the page itself.
+    An href with a ``?query`` or ``#fragment`` is refused before normalizing,
+    which could otherwise fold ``a.html?r=/../b.html`` into ``b.html``; the
+    result names it and never equals a page path, since every checked
+    destination must be the page itself.
     """
+    if _has_query_or_fragment(href):
+        return f"{href!r} (has a query or fragment)"
     return posixpath.normpath(posixpath.join(posixpath.dirname(page), href))
 
 
@@ -297,9 +309,9 @@ def check_sidebar(page: str, root: Node, errors: list[str]) -> None:
         )
         return
     for number, item in enumerate(items, 1):
-        if item.find("ul") or len(item.find("a")) != 1:
+        if item.find("ul") or item.find("ol") or len(item.find("a")) != 1:
             errors.append(
-                f"{page}: sidebar: item {number} must hold one link and no nested ul"
+                f"{page}: sidebar: item {number} must hold one link and no nested list"
             )
             return
     got = [
@@ -391,70 +403,82 @@ def check_hand_off(hand_off: HandOff, root: Node, errors: list[str]) -> None:
         if _resolve(hand_off.page, a.attrs.get("href", "")) == hand_off.target
     ]
     if not links:
-        loose = [
-            a
-            for a in anchors
-            if a.attrs.get("href", "")
-            .split("#")[0]
-            .split("?")[0]
-            .endswith(posixpath.basename(hand_off.target))
-        ]
+        tagged = [a for a in anchors if _has_query_or_fragment(a.attrs.get("href", ""))]
         reason = (
             "its href has a fragment or query"
-            if loose
+            if tagged
             else f"no link with that text to {hand_off.target}"
         )
         errors.append(f"{where}: {reason} in {hand_off.block!r}")
         return
-    anchor = links[0]
+    # Any one candidate whose own paragraph meets the rules is the hand-off.
+    problems = [_hand_off_problem(hand_off, a, scope) for a in links]
+    if all(problems):
+        if len(problems) > 1:
+            errors.append(
+                f"{where}: none of {len(problems)} matching links is the hand-off: "
+                + "; ".join(str(p) for p in problems)
+            )
+        else:
+            errors.append(f"{where}: {problems[0]}")
+
+
+def _hand_off_problem(hand_off: HandOff, anchor: Node, scope: Node) -> str | None:
+    """Why ``anchor``'s paragraph does not carry the hand-off, or None."""
     paragraph: Node | None = anchor.parent
     while paragraph is not None and paragraph.tag != "p":
         paragraph = paragraph.parent
     if paragraph is None or not paragraph.within(scope):
-        errors.append(f"{where}: the link is not inside a paragraph of the block")
-        return
+        return "the link is not inside a paragraph of the block"
     same = [a for a in paragraph.find("a") if a.text() == hand_off.link_text]
     if len(same) != 1:
-        errors.append(
-            f"{where}: {len(same)} links with that text in its paragraph, expected 1"
-        )
-        return
+        return f"{len(same)} links with that text in its paragraph, expected 1"
     text, (start, end) = paragraph.text_and_span(anchor)
     sentence = hand_off.sentence
-    at = text.find(sentence)
-    inside = False
-    while at != -1:
-        inside = inside or (at <= start and end <= at + len(sentence))
-        at = text.find(sentence, at + 1)
     if sentence not in text:
-        errors.append(
-            f"{where}: its paragraph lacks the sentence {sentence!r}; it reads {text!r}"
-        )
-    elif not inside:
-        errors.append(f"{where}: the link is not inside the sentence {sentence!r}")
+        return f"its paragraph lacks the sentence {sentence!r}; it reads {text!r}"
+    at = text.find(sentence)
+    while at != -1:
+        if at <= start and end <= at + len(sentence):
+            return None
+        at = text.find(sentence, at + 1)
+    return f"the link is not inside the sentence {sentence!r}"
+
+
+_HEADINGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
 
 
 def _opening_block(main: Node) -> Node | None:
-    """The first block after the title block and the first section heading."""
+    """The first block after the title block and the first section heading.
+
+    Only that one heading is skipped: a later heading, such as a nested
+    section's, is returned as the first block.
+    """
     kids = [k for k in main.elements if k.attrs.get("id") != "title-block-header"]
+    heading_skipped = False
     while kids:
         node = kids[0]
         if node.tag != "section":
             return node
         kids = node.elements
-        if kids and kids[0].tag in {"h1", "h2", "h3", "h4", "h5", "h6"}:
+        if not heading_skipped and kids and kids[0].tag in _HEADINGS:
             kids = kids[1:]
+            heading_skipped = True
     return None
 
 
 def check_opening(root: Node, errors: list[str]) -> None:
     main = _content(root)
     block = _opening_block(main) if main is not None else None
-    if block is None or block.tag != "p" or not block.text().startswith(OPENING):
-        found = f"<{block.tag}>" if block is not None else "nothing"
+    text = block.text() if block is not None else ""
+    opens = text == OPENING or text.startswith(OPENING + " ")
+    if block is None or block.tag != "p" or not opens:
+        found = (
+            f"<{block.tag}> reading {text[:120]!r}" if block is not None else "nothing"
+        )
         errors.append(
             f"{OPENING_PAGE}: the first block under the title and heading is "
-            f"{found}, not a paragraph beginning {OPENING!r}"
+            f"{found}, not a paragraph opening with the sentence {OPENING!r}"
         )
 
 

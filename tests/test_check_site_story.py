@@ -19,6 +19,13 @@ assert _SPEC is not None and _SPEC.loader is not None
 check = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(check)
 
+# The real render's opening paragraph, written out rather than built from
+# check.OPENING, so that a weaker OPENING would let the tail mutation pass.
+_OPENING_PARAGRAPH = (
+    "In the point-mass searches so far, we supplied the number of masses in "
+    "advance — detection with the answer key half-open. Real detection must "
+    "infer the model, not just its parameters."
+)
 OK_LINE = "Story contract OK: 8 pages, 7 transitions, 4 hand-offs, 3 redirects."
 STUB = """<html><head><title>Redirect</title><script type="text/javascript">
     var redirects = {redirects};
@@ -68,8 +75,7 @@ def _page(index: int) -> str:
     body = "<p>Some prose.</p>\n"
     if path == check.OPENING_PAGE:
         body = (
-            "<h2>The question behind the question</h2>\n"
-            f"<p>{check.OPENING} — and more.</p>\n"
+            f"<h2>The question behind the question</h2>\n<p>{_OPENING_PARAGRAPH}</p>\n"
         )
     for hand_off in check.HAND_OFFS:
         if hand_off.page != path:
@@ -291,7 +297,11 @@ def _opening_in_details(out: Path) -> None:
         f"<p>{check.OPENING}",
         f"<details><p>{check.OPENING}",
     )(out)
-    _edit("story/how-many-masses.html", "and more.</p>", "and more.</p></details>")(out)
+    _edit(
+        "story/how-many-masses.html",
+        "its parameters.</p>",
+        "its parameters.</p></details>",
+    )(out)
 
 
 _FIRST_LINK = (
@@ -304,16 +314,41 @@ _ITEM = (
 )
 
 
+def _opening_after_subheading(out: Path) -> None:
+    _edit(
+        "story/how-many-masses.html",
+        f"<p>{check.OPENING}",
+        f"<section><h3>An aside</h3>\n<p>{check.OPENING}",
+    )(out)
+    _edit(
+        "story/how-many-masses.html",
+        "its parameters.</p>",
+        "its parameters.</p></section>",
+    )(out)
+
+
+def _opening_tail_changed(out: Path) -> None:
+    _edit(
+        "story/how-many-masses.html",
+        " — detection with the answer key half-open.",
+        " only in the two-mass examples.",
+    )(out)
+
+
 def _unlinked_sidebar_item(out: Path) -> None:
     _edit("index.html", _FIRST_LINK, "<span>")(out)
     _edit("index.html", "</a>", "</span>")(out)
 
 
-def _nested_sidebar(out: Path) -> None:
-    _edit("index.html", _ITEM, '<li class="sidebar-item"><ul>' + _ITEM)(out)
-    _edit(
-        "index.html", "</ul></li><li", "</ul></li></ul></li><li", after="echolocation"
-    )(out)
+def _nested_sidebar_list(tag: str) -> Callable[[Path], None]:
+    """Item 5 keeps its one link and gains a nested list; still 8 direct li."""
+    end = '<span class="menu-text">Point or Blob?</span></a></div>'
+    return _edit(
+        "index.html", end, f"{end}<{tag}><li>An aside</li></{tag}>", after=_ITEM
+    )
+
+
+_NESTED = "index.html: sidebar: item 5 must hold one link and no nested list"
 
 
 CASES: list[tuple[str, Callable[[Path], None], str]] = [
@@ -378,7 +413,94 @@ CASES: list[tuple[str, Callable[[Path], None], str]] = [
         "redirect goes to",
     ),
     ("sidebar-item-without-link", _unlinked_sidebar_item, "index.html: sidebar"),
-    ("sidebar-nested-subsection", _nested_sidebar, "index.html: sidebar"),
+    ("sidebar-nested-ul", _nested_sidebar_list("ul"), _NESTED),
+    ("sidebar-nested-ol", _nested_sidebar_list("ol"), _NESTED),
+    (
+        "sidebar-link-with-query",
+        _edit(
+            "index.html", 'clocks-as-gravimeters.html"', 'clocks-as-gravimeters.html?x"'
+        ),
+        "index.html: sidebar",
+    ),
+    (
+        "sidebar-query-normalizes-to-target",
+        _edit(
+            "index.html",
+            'clocks-as-gravimeters.html"',
+            'clocks-as-gravimeters.html?r=/../clocks-as-gravimeters.html"',
+        ),
+        "index.html: sidebar",
+    ),
+    (
+        "landing-link-with-query",
+        _edit(
+            "index.html",
+            'clocks-as-gravimeters.html"',
+            'clocks-as-gravimeters.html?x"',
+            after="<ol",
+        ),
+        "landing entry 1",
+    ),
+    (
+        "next-link-with-query",
+        _edit(
+            "story/the-search.html",
+            'where-to-put-the-clocks.html"',
+            'where-to-put-the-clocks.html?x"',
+            after='<nav class="page-navigation"',
+        ),
+        "next link",
+    ),
+    (
+        "hand-off-link-with-query",
+        _edit(
+            "story/point-or-blob.html",
+            'two-hidden-masses.html"',
+            'two-hidden-masses.html?x"',
+            after="<main",
+        ),
+        "fragment or query",
+    ),
+    (
+        "hand-off-query-normalizes-to-target",
+        _edit(
+            "story/point-or-blob.html",
+            'href="../story/two-hidden-masses.html"',
+            'href="../story/point-or-blob.html?r=/../two-hidden-masses.html"',
+            after="<main",
+        ),
+        "fragment or query",
+    ),
+    (
+        "hand-off-link-in-wrong-directory",
+        _edit(
+            "story/point-or-blob.html",
+            'href="../story/two-hidden-masses.html"',
+            'href="../method/two-hidden-masses.html"',
+            after="<main",
+        ),
+        "no link with that text to story/two-hidden-masses.html",
+    ),
+    (
+        "redirect-value-with-query",
+        _edit(
+            "story/beyond-point-masses.html",
+            'point-or-blob.html"',
+            'point-or-blob.html?x"',
+        ),
+        "redirect goes to",
+    ),
+    (
+        "redirect-query-normalizes-to-target",
+        _edit(
+            "story/beyond-point-masses.html",
+            'point-or-blob.html"',
+            'point-or-blob.html?r=/../point-or-blob.html"',
+        ),
+        "redirect goes to",
+    ),
+    ("opening-after-a-nested-subheading", _opening_after_subheading, "first block"),
+    ("opening-sentence-tail-changed", _opening_tail_changed, "first block"),
     (
         "page-title-changed",
         _edit(
@@ -464,6 +586,20 @@ def test_check_fails_when_the_rendered_structure_breaks(
 
 def test_check_accepts_an_emphasised_link(out: Path) -> None:
     _edit("story/point-or-blob.html", _TARGET, f"<em>{_TARGET}</em>")(out)
+    assert check.main(out) == 0
+
+
+def test_check_accepts_an_earlier_paragraph_with_the_same_link(out: Path) -> None:
+    earlier = (
+        '<p>For the comparison, see the <a href="../story/how-many-masses.html">'
+        "next page</a>.</p>\n"
+    )
+    _edit(
+        "story/two-hidden-masses.html",
+        "<p>Earlier prose.",
+        earlier + "<p>Earlier prose.",
+        after="The question behind the question",
+    )(out)
     assert check.main(out) == 0
 
 
