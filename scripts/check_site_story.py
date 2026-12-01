@@ -1,14 +1,22 @@
 """Check the story pages on the rendered site, which is what readers get.
 
 Run after ``quarto render``. It reads Quarto 1.11.9's markup in
-``site/_output`` and checks structure and links: the landing list under its
-heading, the Part 1 sidebar entries, each page's title, the previous and
-next links between story pages, four hand-off links in named callouts or in
-the closing paragraph, and the three redirect stubs for renamed pages.
+``site/_output`` and establishes:
 
-Its limit: it parses the HTML text. It does not judge visibility through CSS
-or scripts, and it does not run the redirect script; it reads the stub's
-redirect map. The source tests in ``tests/test_story_structure.py`` are
+- the order and destinations of the Part 1 sidebar (on the landing page and
+  on all eight story pages), of the landing list and of the previous and next
+  links between story pages;
+- the page titles;
+- the exact hand-off sentences, each in the same paragraph as its link and
+  inside its named ``callout-note`` or as the page's last paragraph;
+- the opening of How Many Masses as prose in a ``p``, not in code;
+- that each redirect map holds only the plain-URL entry, pointing at the new
+  page.
+
+It does not establish: visibility through CSS or scripts; prose elsewhere on
+the pages; the landing descriptions after each link; the text of pagination
+labels; or whether the redirect script runs, since it reads the map and does
+not execute it. The source tests in ``tests/test_story_structure.py`` are
 only fast smoke checks of the ``.qmd`` files; this script is the authority.
 """
 
@@ -44,6 +52,7 @@ class HandOff(NamedTuple):
     block: str  # a callout title, or "last paragraph"
     link_text: str
     target: str
+    sentence: str  # the rendered text of the paragraph's sentence, folded
 
 
 LAST_PARAGRAPH = "last paragraph"
@@ -53,25 +62,34 @@ HAND_OFFS: tuple[HandOff, ...] = (
         "Where this could go",
         "two of them",
         "story/two-hidden-masses.html",
+        "First, though, back to point masses, now two of them.",
     ),
     HandOff(
         "story/where-to-put-the-clocks.html",
         "2D costs particles",
         "next page",
         "story/point-or-blob.html",
+        "Before that, the next page asks whether the mass is a point at all.",
     ),
     HandOff(
         "story/two-hidden-masses.html",
         "The question behind the question",
         "next page",
         "story/how-many-masses.html",
+        "The next page stops cheating.",
     ),
     HandOff(
         "story/how-many-masses.html",
         LAST_PARAGRAPH,
         "last page",
         "story/gravitational-echolocation.html",
+        "The last page turns from counting masses to a stranger question: "
+        "could a head full of clocks feel one?",
     ),
+)
+OPENING_PAGE = "story/how-many-masses.html"
+OPENING = (
+    "In the point-mass searches so far, we supplied the number of masses in advance"
 )
 
 LANDING_HEADING = "Read the idea in eight pages"
@@ -208,7 +226,7 @@ def check_landing(root: Node, errors: list[str]) -> None:
             errors.append(f"landing entry {i + 1} is {got}, expected {(title, path)}")
 
 
-def check_sidebar(root: Node, errors: list[str]) -> None:
+def check_sidebar(page: str, root: Node, errors: list[str]) -> None:
     navs = root.find("nav", id_="quarto-sidebar")
     sections = [
         li
@@ -217,15 +235,20 @@ def check_sidebar(root: Node, errors: list[str]) -> None:
         if any(m.text() == SIDEBAR_SECTION for m in li.find(cls="menu-text")[:1])
     ]
     if not sections:
-        errors.append(f"sidebar: no {SIDEBAR_SECTION!r} section in nav#quarto-sidebar")
+        errors.append(
+            f"{page}: sidebar: no {SIDEBAR_SECTION!r} section in nav#quarto-sidebar"
+        )
         return
-    inner = sections[0].find("ul")[0]
+    lists = sections[0].find("ul")
+    if not lists:
+        errors.append(f"{page}: sidebar: the {SIDEBAR_SECTION!r} section has no ul")
+        return
     got = [
-        (a.text(), _resolve("index.html", a.attrs.get("href", "")))
-        for a in inner.find("a", cls="sidebar-link")
+        (a.text(), _resolve(page, a.attrs.get("href", "")))
+        for a in lists[0].find("a", cls="sidebar-link")
     ]
     if got != list(STORY):
-        errors.append(f"sidebar: Part 1 lists {got}, expected {list(STORY)}")
+        errors.append(f"{page}: sidebar: Part 1 lists {got}, expected {list(STORY)}")
 
 
 def _nav_link(root: Node, side: str) -> str | None:
@@ -291,11 +314,14 @@ def check_hand_off(hand_off: HandOff, root: Node, errors: list[str]) -> None:
         scope = block
     else:
         callouts = [
-            c for c in main.find(cls="callout") if _callout_title(c) == hand_off.block
+            c
+            for c in main.find(cls="callout")
+            if "callout-note" in c.classes and _callout_title(c) == hand_off.block
         ]
         if len(callouts) != 1:
             errors.append(
-                f"{where}: {len(callouts)} callouts titled {hand_off.block!r}"
+                f"{where}: {len(callouts)} callout-note callouts titled "
+                f"{hand_off.block!r}"
             )
             return
         scope = callouts[0]
@@ -310,6 +336,30 @@ def check_hand_off(hand_off: HandOff, root: Node, errors: list[str]) -> None:
             f"{where}: no link with that text to {hand_off.target} in "
             f"{hand_off.block!r}"
         )
+        return
+    paragraph = links[0].parent
+    if paragraph is None or paragraph.tag != "p" or not paragraph.within(scope):
+        errors.append(f"{where}: the link is not inside a paragraph of the block")
+    elif hand_off.sentence not in paragraph.text():
+        errors.append(
+            f"{where}: its paragraph lacks the sentence {hand_off.sentence!r}; "
+            f"it reads {paragraph.text()!r}"
+        )
+
+
+def check_opening(root: Node, errors: list[str]) -> None:
+    main = _content(root)
+    first = None
+    if main is not None:
+        first = next((n for n in main.walk() if n.tag in {"p", "pre", "code"}), None)
+    text = first.children[0] if first is not None and first.children else ""
+    if (
+        first is None
+        or first.tag != "p"
+        or not isinstance(text, str)
+        or not text.startswith(OPENING)
+    ):
+        errors.append(f"{OPENING_PAGE}: the first paragraph does not begin {OPENING!r}")
 
 
 def check_redirect(old: str, new: str, root: Node, errors: list[str]) -> None:
@@ -341,13 +391,16 @@ def main(output: Path = OUTPUT) -> int:
             pages[name] = parse(output / name)
     if "index.html" in pages:
         check_landing(pages["index.html"], errors)
-        check_sidebar(pages["index.html"], errors)
+        check_sidebar("index.html", pages["index.html"], errors)
     for index, (_, path) in enumerate(STORY):
         if path in pages:
             check_page(index, pages[path], errors)
+            check_sidebar(path, pages[path], errors)
     for hand_off in HAND_OFFS:
         if hand_off.page in pages:
             check_hand_off(hand_off, pages[hand_off.page], errors)
+    if OPENING_PAGE in pages:
+        check_opening(pages[OPENING_PAGE], errors)
     for old, new in REDIRECTS.items():
         if old in pages:
             check_redirect(old, new, pages[old], errors)

@@ -65,17 +65,21 @@ def _page(index: int) -> str:
     previous = slugs[index - 1] if index > 0 else None
     nxt = slugs[index + 1] if index < 7 else None
     body = "<p>Some prose.</p>\n"
+    if path == check.OPENING_PAGE:
+        body = f"<p>{check.OPENING} — and more.</p>\n"
     for hand_off in check.HAND_OFFS:
         if hand_off.page != path:
             continue
         target = hand_off.target.removeprefix("story/").removesuffix(".html")
         anchor = _link(target, hand_off.link_text)
+        sentence = hand_off.sentence.replace(hand_off.link_text, anchor, 1)
+        paragraph = f"<p>Earlier prose. {sentence}</p>"
         if hand_off.block == "last paragraph":
-            body += f"<p>The {anchor} turns on.</p>\n"
+            body += paragraph + "\n"
         else:
-            body += _callout(hand_off.block, f"<p>Go to the {anchor}.</p>")
+            body += _callout(hand_off.block, paragraph)
     return (
-        "<html><body><div id='quarto-content'>\n"
+        f"<html><body>{_sidebar('../')}<div id='quarto-content'>\n"
         '<main class="content" id="quarto-document-content">\n'
         f'<header><h1 class="title">{title}</h1></header>\n'
         f"<section>\n{body}</section>\n</main>\n"
@@ -83,19 +87,15 @@ def _page(index: int) -> str:
     )
 
 
-def _index() -> str:
+def _sidebar(prefix: str) -> str:
     side = "".join(
         f'<li class="sidebar-item"><div class="sidebar-item-container">'
-        f'<a href="./{path}" class="sidebar-item-text sidebar-link">'
+        f'<a href="{prefix}{path}" class="sidebar-item-text sidebar-link">'
         f'<span class="menu-text">{title}</span></a></div></li>\n'
         for title, path in check.STORY
     )
-    items = "".join(
-        f'<li><a href="./{path}">{title}</a> — blurb.</li>\n'
-        for title, path in check.STORY
-    )
     return (
-        '<html><body><nav id="quarto-sidebar" class="sidebar">'
+        '<nav id="quarto-sidebar" class="sidebar">'
         '<ul class="list-unstyled mt-1">'
         '<li class="sidebar-item sidebar-item-section"><div>'
         '<button class="sidebar-item-toggle"><span class="menu-text" '
@@ -106,9 +106,19 @@ def _index() -> str:
         '<li class="sidebar-item sidebar-item-section"><div>'
         '<span class="menu-text">Part 2 — Under the Hood</span></div>'
         '<ul class="sidebar-section"><li class="sidebar-item"><div>'
-        '<a href="./method/the-particle-filter.html" class="sidebar-link">'
+        f'<a href="{prefix}method/the-particle-filter.html" class="sidebar-link">'
         '<span class="menu-text">The Particle Filter</span></a></div></li></ul>'
         "</li></ul></nav>\n"
+    )
+
+
+def _index() -> str:
+    items = "".join(
+        f'<li><a href="./{path}">{title}</a> — blurb.</li>\n'
+        for title, path in check.STORY
+    )
+    return (
+        f"<html><body>{_sidebar('./')}"
         '<main class="content" id="quarto-document-content">\n'
         '<header><h1 class="title">GPS in Reverse</h1></header>\n'
         '<section id="read-the-idea-in-eight-pages" class="level2">\n'
@@ -131,12 +141,18 @@ def out(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def _edit(path: str, old: str, new: str, count: int = 1) -> Callable[[Path], None]:
+def _edit(path: str, old: str, new: str, after: str = "") -> Callable[[Path], None]:
+    """Replace the first ``old`` that follows the marker ``after``."""
+
     def mutate(out: Path) -> None:
         file = out / path
         text = file.read_text("utf-8")
-        assert old in text, f"fixture lacks {old!r}"
-        file.write_text(text.replace(old, new, count), "utf-8")
+        start = text.index(after)
+        assert old in text[start:], f"fixture lacks {old!r}"
+        file.write_text(
+            text[:start] + text[start:].replace(old, new, 1),
+            "utf-8",
+        )
 
     return mutate
 
@@ -196,12 +212,50 @@ def _link_outside_callout(out: Path) -> None:
     _edit("story/point-or-blob.html", "</section>", f"<p>{anchor}</p></section>")(out)
 
 
+def _reorder_story_sidebar(out: Path) -> None:
+    file = out / "story/the-search.html"
+    text = file.read_text("utf-8")
+    a = text.index('<li class="sidebar-item"><div class="sidebar-item-container">')
+    b = text.index("</li>\n", a) + len("</li>\n")
+    c = text.index("</li>\n", b) + len("</li>\n")
+    file.write_text(text[:a] + text[b:c] + text[a:b] + text[c:], "utf-8")
+
+
+def _no_story_sidebar(out: Path) -> None:
+    _edit("story/the-search.html", 'id="quarto-sidebar"', 'id="other"')(out)
+
+
+def _alter_sentence(out: Path) -> None:
+    _edit("story/point-or-blob.html", "back to point masses", "back to blobs")(out)
+
+
+def _opening_in_code(out: Path) -> None:
+    _edit(
+        "story/how-many-masses.html",
+        f"<p>{check.OPENING}",
+        f"<pre><code>{check.OPENING}</code></pre><p>x",
+    )(out)
+
+
 CASES: list[tuple[str, Callable[[Path], None], str]] = [
     ("landing-list-in-code-fence", _landing_in_code, "no list"),
     ("landing-ninth-entry", _landing_ninth, "9 entries"),
     ("landing-entries-swapped", _swap_landing, "landing entry 1"),
-    ("sidebar-entry-missing", _drop_sidebar_entry, "sidebar"),
-    ("sidebar-entries-reordered", _reorder_sidebar, "sidebar"),
+    ("sidebar-entry-missing", _drop_sidebar_entry, "index.html: sidebar"),
+    ("sidebar-entries-reordered", _reorder_sidebar, "index.html: sidebar"),
+    (
+        "story-page-sidebar-reordered",
+        _reorder_story_sidebar,
+        "the-search.html: sidebar",
+    ),
+    ("story-page-has-no-sidebar", _no_story_sidebar, "the-search.html: sidebar: no"),
+    ("hand-off-sentence-altered", _alter_sentence, "lacks the sentence"),
+    (
+        "hand-off-callout-is-a-tip",
+        _edit("story/point-or-blob.html", "callout-note", "callout-tip"),
+        "callout-note callouts",
+    ),
+    ("opening-in-code-block", _opening_in_code, "first paragraph"),
     (
         "page-title-changed",
         _edit(
@@ -217,6 +271,7 @@ CASES: list[tuple[str, Callable[[Path], None], str]] = [
             "story/the-search.html",
             'href="../story/where-to-put-the-clocks.html"',
             'href="../story/point-or-blob.html"',
+            after='<nav class="page-navigation"',
         ),
         "next link",
     ),
@@ -226,6 +281,7 @@ CASES: list[tuple[str, Callable[[Path], None], str]] = [
             "story/one-clock-is-not-enough.html",
             'href="../story/clocks-as-gravimeters.html"',
             'data-x="1"',
+            after='<nav class="page-navigation"',
         ),
         "previous link",
     ),
