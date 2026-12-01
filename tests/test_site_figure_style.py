@@ -95,6 +95,7 @@ from clocks._population_study import (
     overall_sentence,
 )
 from clocks._replay import Replay, load_replay
+from clocks._scale import scale_sentence
 
 _SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "check_site_figures.py"
 _SPEC = importlib.util.spec_from_file_location("check_site_figures", _SCRIPT)
@@ -3022,10 +3023,30 @@ def test_population_bands_pattern_requires_exactly_six_bands(
     assert not pattern.fullmatch(f"{first_five}; {last_band}; {last}")
 
 
+# --- page 1: the scale sentence -----------------------------------------------
+
+
+def test_scale_pattern_fits_the_sentence() -> None:
+    assert check_site_figures._SCALE.fullmatch(scale_sentence())
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [("about 1.4 ×", "about 1.40 ×"), ("about 7 ×", "about 70 ×")],
+    ids=["surface_term_to_two_decimals", "ceiling_to_two_figures"],
+)
+def test_scale_pattern_refuses_a_wider_number(old: str, new: str) -> None:
+    sentence = scale_sentence()
+    widened = sentence.replace(old, new)
+    assert widened != sentence
+    assert not check_site_figures._SCALE.fullmatch(widened)
+
+
 # --- every plot of a story page carries its alt text -------------------------
 
 # The pages whose every plot cell carries a fig-alt pair that EXPECTED_ALT pins.
 STORY_ALT_PAGES: tuple[str, ...] = (
+    "story/clocks-as-gravimeters.qmd",
     "story/how-many-masses.qmd",
     "reproduce/reproducibility.qmd",
 )
@@ -3253,18 +3274,68 @@ def _until(task: int, page: str) -> object:
 # missing pin fails instead of going uncollected.
 REWRITTEN_PAGES = (
     _until(11, "index.qmd"),
-    _until(7, "story/clocks-as-gravimeters.qmd"),
+    "story/clocks-as-gravimeters.qmd",
     _until(8, "story/one-clock-is-not-enough.qmd"),
     _until(9, "story/the-search.qmd"),
     _until(10, "story/where-to-put-the-clocks.qmd"),
 )
+_PAGE_1_CURVES = """\
+import matplotlib.pyplot as plt
+import numpy as np
+from clocks import ClockArray, MassConfig, clock_rates
+from clocks.viz import THEMES, show, style
+
+# start far enough away that every curve satisfies |2 Phi| <= 0.1
+distances = np.linspace(2.2, 10, 200)
+masses = (0.02, 0.05, 0.10)
+curves = [
+    np.array([
+        clock_rates(
+            MassConfig(positions=np.array([[0.0]]), masses=np.array([mass])),
+            ClockArray(positions=np.array([[d]])),
+        )[0]
+        for d in distances
+    ])
+    for mass in masses
+]
+rate_span = max(c.max() for c in curves) - min(c.min() for c in curves)
+
+for theme in THEMES:
+    with style(theme) as colors:
+        fig, ax = plt.subplots()
+        for mass, rates, color in zip(masses, curves, colors.ordered):
+            ax.plot(distances, rates, color=color)
+            ax.annotate(
+                f"M = {mass}", xy=(distances[-1], rates[-1]),
+                xytext=(6, 0), textcoords="offset points",
+                ha="left", va="center", color=color,
+                bbox={"facecolor": colors.background, "linewidth": 0, "pad": 1.5},
+            )
+        lower, _ = ax.get_ylim()
+        ax.set_ylim(lower, 1 + 0.05 * rate_span)
+        ax.axhline(1.0, color=colors.rule)
+        ax.set_xlim(distances[0], 10.85)
+        ax.set_xlabel("distance from mass")
+        ax.set_ylabel(r"tick rate $d\\tau/dt$")
+        show(fig)
+"""
+
 # Page -> its whole inventory of executable cells, in source order.
-PAGE_CELLS: dict[str, tuple[PinnedCell, ...]] = {}
+PAGE_CELLS: dict[str, tuple[PinnedCell, ...]] = {
+    "story/clocks-as-gravimeters.qmd": (
+        PinnedCell("#| code-fold: true", "from clocks._scale import scale_sentence\n"),
+        PinnedCell(None, _PAGE_1_CURVES),
+    ),
+}
 # Page -> its inline ``{python}`` expressions, in source order.
-PAGE_EXPRESSIONS: dict[str, list[str]] = {}
+PAGE_EXPRESSIONS: dict[str, list[str]] = {
+    "story/clocks-as-gravimeters.qmd": ["scale_sentence()"],
+}
 # Page -> the sentences its inline expressions produce, as the library makes
 # them, in rendered order.
-PAGE_SENTENCES: dict[str, Callable[[], list[str]]] = {}
+PAGE_SENTENCES: dict[str, Callable[[], list[str]]] = {
+    "story/clocks-as-gravimeters.qmd": lambda: [scale_sentence()],
+}
 
 
 def _pinned_cells_violations(text: str, pinned: Sequence[PinnedCell]) -> list[str]:

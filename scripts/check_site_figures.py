@@ -163,6 +163,12 @@ EXPECTED_FIGURES: dict[str, tuple[Fig, ...]] = {
 
 # Page -> the alt text of each of its plots, in plot order; clips are skipped.
 EXPECTED_ALT: dict[str, tuple[str, ...]] = {
+    "story/clocks-as-gravimeters.html": (
+        "Line chart of tick rate against distance from a point mass, in "
+        "simulation units. Three curves, one per mass, labeled M = 0.02, "
+        "M = 0.05 and M = 0.1, each rise toward a horizontal line at a rate of 1 "
+        "as the distance grows. The heavier the mass, the lower its curve.",
+    ),
     "story/how-many-masses.html": (
         "Strip chart for the one-mass case. For each candidate count, one, two "
         "and three masses, it shows the estimated posterior probability from "
@@ -223,8 +229,17 @@ _OVERALL_RATE = re.compile(
     rf"stratified-bootstrap interval for it is not computed\."
 )
 
+# Page 1's scale sentence (`clocks._scale`): Earth's surface term to one decimal,
+# and the ratio of the model's ceiling to it to one significant figure.
+_SCALE = re.compile(
+    r"At Earth’s surface, \|2Φ/c²\| is about [1-9]\.\d × 10⁻⁹\. This model "
+    r"allows \|2Φ\| up to 0\.1, a ceiling about [1-9] × 10⁷ times Earth’s "
+    r"surface value\."
+)
+
 # Page -> patterns for its computed sentences, in rendered order.
 EXPECTED_PROSE: dict[str, tuple[re.Pattern[str], ...]] = {
+    "story/clocks-as-gravimeters.html": (_SCALE,),
     "story/how-many-masses.html": (
         _SPREAD,
         _RANKING,

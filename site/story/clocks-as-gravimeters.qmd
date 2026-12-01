@@ -2,57 +2,90 @@
 title: "Clocks as Gravimeters"
 ---
 
+This site rests on one claim: a clock deeper in a gravitational well ticks
+more slowly than a clock higher up, so comparing clocks says something about
+the mass around them. Every later page builds on that claim. So the first
+question is the plain one. Is this real?
+
+## Measured, not assumed
+
+It is, and the effect has been measured.
+
+GPS is the everyday case (see the [landing page](../index.qmd)). Its
+satellites orbit about 20,000 kilometers up, much higher in Earth's
+gravitational well than any clock on the ground. Their clocks gain on
+ground clocks every day, even after a smaller loss from their orbital
+speed. The system corrects for the difference. Without that correction, the
+positions it gives would drift by kilometers within hours.
+
+A sharper test came in 2020. A team led by Hidetoshi Katori took two
+transportable optical lattice clocks, among the most precise clocks ever
+built, to the Tokyo Skytree. One clock sat at the base of the tower and the
+other on its observation deck, about 450 meters higher. The upper clock ran
+faster. The height difference between the two clocks had been surveyed
+independently, without clocks, so the team could set the measured
+redshift beside the one general relativity predicts for that height. The
+two agreed within the experiment's uncertainty.
+
+Turned around, the same comparison could survey heights with clocks, an idea
+called chronometric leveling. At the Skytree the height came first, and the
+clocks were checked against it.
+
+What a pair of clocks measures, then, is a difference in gravitational
+potential between the places they sit. What that difference can say about
+where a mass is depends on where the clocks are and on a model of what
+might be causing it. Those two things are the subject of every later page.
+
 ## Time runs slower downhill
 
-Everything on this site rests on one
+The gravitational part of both measurements is described by a
 [weak-field result](../method/notation-and-glossary.qmd#term-weak-field)
-from general relativity: a clock sitting at Newtonian potential $\Phi$
+from general relativity. A clock sitting at Newtonian potential $\Phi$
 (which is negative near a mass) ticks at a rate
 
 $$\frac{d\tau}{dt} = \sqrt{1 + \frac{2\Phi}{c^2}}$$
 
-relative to a clock far from everything. This is the rate map used by the
-site's pedagogical weak-field surrogate. For an isolated static spherical
-source it agrees with the Schwarzschild time-time factor when
-$\Phi=-GM/r$, but summing Newtonian potentials for arbitrary sources is not
-an exact solution of general relativity. Within this stationary weak-field
-setup, deeper in a gravitational well means more negative $\Phi$, a smaller
-rate factor, and a slower clock relative to the chosen coordinate time.
+relative to a clock far from everything. Deeper in a gravitational well,
+$\Phi$ is more negative, the rate is smaller, and the clock runs slow.
 
-## This is measured, not theoretical
-
-Two anchors from the real world:
-
-- **GPS** (see the [landing page](../index.qmd)): the net relativistic
-  drift is engineered out of the system; without the correction,
-  positioning would fail within hours.
-- **Optical lattice clocks.** Modern clocks reach fractional stabilities
-  near $10^{-18}$ — good enough to resolve the gravitational redshift from
-  a *one-centimeter* height change. In 2020, Katori's group operated two
-  transportable lattice clocks at the base and observatory deck of the
-  Tokyo Skytree and read the 450-meter height difference directly from the
-  difference in tick rates. That experiment is chronometric leveling:
-  surveying with clocks.
-
-A sufficiently precise clock, then, is a gravimeter. An array of them is a
-gravity *camera*. The rest of this site asks how sharp a picture that camera
-can take.
+This is the rate map the site uses. For a clock at rest outside one isolated,
+static, spherical mass, with $\Phi = -GM/r$, it matches general relativity
+exactly. Adding up the
+potentials of several masses, as later pages do, is not an exact solution of
+general relativity. It is an approximation that holds while gravity is weak,
+and the site uses it as a teaching model.
 
 ## The toy model
 
 To experiment freely we drop to simulation units with $G = c = 1$ (see
 [Units and Scales](../method/units-and-scales.qmd) for what that means
-physically). The forward surrogate is two lines: a point mass $M$ at
-distance $r$ contributes $\Phi = -M/r$, and the clock's rate is
-$\sqrt{1 + 2\Phi}$. The library wraps this in `clocks.physics.clock_rates`
-and rejects any state outside $|2\Phi|\le0.1$.
+physically). A point mass $M$ at distance $r$ contributes $\Phi = -M/r$,
+and the clock's rate is $\sqrt{1 + 2\Phi}$. The library wraps this in
+`clocks.physics.clock_rates` and refuses any configuration whose potential
+is too deep for the weak-field picture.
+
+```{python}
+#| code-fold: true
+from clocks._scale import scale_sentence
+```
+
+`{python} scale_sentence()`
+
+So the model's gravity is turned up, far past anything on Earth, to make the
+effect visible to the eye. On Earth the effect is parts per billion, and the
+difference between two nearby clocks is far smaller still.
+[Units and Scales](../method/units-and-scales.qmd) says what carries over to
+those scales and what does not.
 
 ```{python}
 #| code-fold: true
 #| renderings: [light, dark]
 #| fig-cap:
-#|   - "Tick rate vs distance from a point mass. Heavier masses dig deeper wells; every curve approaches 1 (far-away time) at large distance."
-#|   - "Tick rate vs distance from a point mass. Heavier masses dig deeper wells; every curve approaches 1 (far-away time) at large distance."
+#|   - "The model's curves: tick rate against distance from a point mass, one curve per mass."
+#|   - "The model's curves: tick rate against distance from a point mass, one curve per mass."
+#| fig-alt:
+#|   - "Line chart of tick rate against distance from a point mass, in simulation units. Three curves, one per mass, labeled M = 0.02, M = 0.05 and M = 0.1, each rise toward a horizontal line at a rate of 1 as the distance grows. The heavier the mass, the lower its curve."
+#|   - "Line chart of tick rate against distance from a point mass, in simulation units. Three curves, one per mass, labeled M = 0.02, M = 0.05 and M = 0.1, each rise toward a horizontal line at a rate of 1 as the distance grows. The heavier the mass, the lower its curve."
 import matplotlib.pyplot as plt
 import numpy as np
 from clocks import ClockArray, MassConfig, clock_rates
@@ -93,9 +126,13 @@ for theme in THEMES:
         show(fig)
 ```
 
-::: {.callout-note title="The whole game"}
-That is the whole game: precise timekeeping is gravity sensing. But a
-camera with one pixel
-takes a poor picture — and that is exactly the obstacle the
-[next page](one-clock-is-not-enough.qmd) runs into.
+Each curve is one mass. Close to the mass, a clock runs slow; farther away,
+its rate climbs back toward 1, the rate of a clock far from everything. At
+every distance, the heavier mass slows the clock more.
+
+::: {.callout-note title="One number per clock"}
+A clock measures the potential where it sits, and that one number is all it
+measures. A light mass nearby and a heavy mass farther away can give it
+exactly the same reading. The [next page](one-clock-is-not-enough.qmd) sets
+those two worlds side by side and asks what it takes to tell them apart.
 :::
