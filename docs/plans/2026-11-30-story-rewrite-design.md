@@ -4,7 +4,9 @@ Status: draft, revision 3 (2026-11-30). Revision 2 takes in Codex xhigh
 spec round 1, which returned NOT YET SOUND with one Critical, six Important
 and two Minor findings, all accepted, and the builder check's questions.
 Revision 3 takes in round 2: no Critical findings, and three Important and
-four Minor findings, all accepted.
+four Minor findings, all accepted. Revision 4 takes in round 3: no
+Critical findings, and two Important and four Minor findings, all
+accepted.
 
 This is track 4 of the work that followed the 2026-11-17 audit
 (`docs/audits/2026-11-17/README.md`, findings S2-S4, C1, and V1 in part).
@@ -89,8 +91,10 @@ curves are cited as illustrations of the model.
    selected numbers. Qualitative claims beside them, such as "each of
    the next few tightens it" or "the predicted slowing closes on the
    measured one", can change without any test failing. Each pull request
-   audits every clip description on its pages. Each qualitative claim is
-   either made structural or checked against the archive by a test.
+   audits every clip description and clip caption on its pages. For
+   example, the 2D two-mass caption says "ten randomly placed clocks".
+   Each qualitative claim is either made structural or checked against
+   the archive by a test.
    - PR B: the 2D description (landing page and page 4) and the 1D
      description (page 3).
    - PR C: the two clips on page 6, the model-comparison clip on page 7
@@ -99,7 +103,12 @@ curves are cited as illustrations of the model.
 
    **Generated text:** a source-only vocabulary test cannot establish
    what a sentence function will print. So each sentence function used
-   on a story page gets a test on the text it actually returns. Comparisons that are only visual are
+   on a story page gets a test on the text it actually returns.
+
+   That test alone cannot catch a page that never calls the function,
+   because the rendered checker skips pages with no `EXPECTED_PROSE`
+   entry. So each pull request that adds a generated sentence to a page
+   also adds that sentence's `EXPECTED_PROSE` entry. Comparisons that are only visual are
    not asserted. For example, nothing may claim that the cloud agrees
    with the exact posterior unless a sentence function measures it.
 5. Give every figure a cell draws anywhere on the site alt text
@@ -117,16 +126,16 @@ curves are cited as illustrations of the model.
 - **The landing-page hero visual (V6).**
 - **Re-recording any demo or changing a demo's settings.** The replay
   archives in `assets/replays/` are used as they are.
-- **New studies, or new filter runs at build time.** Six cells run a
+- **New studies, or new filter runs at build time.** Seven cells run a
   filter while the site builds today:
   - the landing page;
   - pages 3 and 4;
-  - two cells on page 7;
+  - two cells on page 7 (one study per case);
   - the method page;
   - Getting Started.
 
   This rewrite removes the cells on pages 3 and 4 (F2 and F3 replace
-  them), which leaves four.
+  them), which leaves five.
 - **An "in pictures" section for the method page.**
 - **Redirects beyond Quarto `aliases:`.**
 
@@ -167,10 +176,10 @@ The rewrite has failed, even if it renders, if any of these happen:
   framing rule), the formula second.
 - **Scale reveal:**
   - At Earth's surface, |2Φ/c²| is about 1.4×10⁻⁹. The toy allows |2Φ|
-    up to 0.1, a ceiling about 7×10⁷ times larger. So the demos turn
-    gravity up by tens of millions.
-  - The sentence names the comparison exactly: the toy's allowed
-    ceiling against the magnitude of Earth's surface potential term.
+    up to 0.1, a ceiling about 7×10⁷ times larger.
+  - The sentence ends on that comparison, between the model's allowed
+    potential term and Earth's surface value. It does not describe the
+    factor as a multiplier applied to the demos.
   - The factor is computed in a cell from the two constants, and the
     sentence links to Units and Scales.
 - **Figure:** the existing curve, captioned as the model's curve.
@@ -372,9 +381,8 @@ coda). This callout's "one last question" hand-off is fixed in PR A.
   described as true of the illustrated case.
 - **Toss-up:** the two-mass scenario stays but is not called a toss-up
   (my call). The page asserts no odds. The existing sentence function
-  that counts which model leads (`_model_study.py`) states the lead
-  count instead. The 28-of-30 figure from #31's local build does not
-  appear anywhere in fixed text.
+  that counts which model leads (`ranking_sentence` in
+  `_model_study.py`) states the lead count instead.
 - **The clip's 40/60 description:** it falls under goal 4(b). It is
   already archive-checked; the plan confirms that.
 
@@ -493,20 +501,25 @@ change that needs it.
   `aliases:` go on each renamed page.
 - **Landing contents list:** only the order, links and titles change.
   Today's one-line descriptions stay.
-- **Hand-offs:** every hand-off sentence the new order makes false is
-  fixed:
+- **Hand-offs:** every hand-off sentence or opening the new order makes
+  false is fixed:
   - The density page's "one last question … could you feel gravity?"
     now leads to Two Hidden Masses.
   - Page 4's closing link (the "2D costs particles" callout, which
     links to Two Hidden Masses) now leads to Point or Blob?.
   - How Many Masses now hands off to Echolocation.
+  - How Many Masses' opening, "Every page so far fixed the number of
+    masses", is qualified, because Point or Blob? now comes before it.
+    PR C may reword it again.
   - Two Hidden Masses' hand-off is checked.
 - **Cross-links:** every link to a renamed page is fixed (see the
   appendix).
 - **Checks that change with it:**
   - `EXPECTED_FIGURES` (paths, heights, counts, order);
   - the link contract rows;
-  - `tests/test_generated_assets.py`'s density-link pin;
+  - in `tests/test_generated_assets.py`, every read of a renamed path
+    (it reads those files apart from the density-link pin), and the
+    density-link pin itself;
   - the paths in `tests/test_site_figure_style.py` and
     `tests/test_check_site_figures.py`.
 - **Verified in the rendered site:** that each alias redirects, and the
@@ -537,6 +550,9 @@ change that needs it.
   pin in `tests/test_site_figure_style.py` with it.
 - **`test_generated_assets.py`:** its literal echolocation counts are
   updated or replaced.
+- **`EXPECTED_PROSE`:** gains entries for every generated sentence on
+  pages 5-8, including those for F4, F5 and F7, the pass counts by band,
+  the mass-tolerance facts and the verdict.
 - **Alt text, site-wide:** every remaining cell-drawn figure gets alt
   text, including Part 2 and Part 3. `check_site_figures.py` then
   switches from checking only the pages that have entries to requiring
