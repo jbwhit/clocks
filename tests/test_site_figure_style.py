@@ -319,6 +319,7 @@ def _fences(text: str) -> list[tuple[int, Fence]]:
 
 def _quote_depth(line: str) -> int:
     depth = 0
+    line = _expanded_prefix(line)
     while (marker := _QUOTE_MARKER.match(line)) is not None:
         line = line[marker.end() :]
         depth += 1
@@ -326,13 +327,27 @@ def _quote_depth(line: str) -> int:
 
 
 def _unquoted(line: str, depth: int) -> str | None:
-    """The line without its first *depth* quote markers; None if it has fewer."""
+    """The line without its first *depth* quote markers; None if it has fewer.
+
+    Inside a quote, tabs in the markers and the indent after them count as
+    columns, to the next multiple of four, as CommonMark counts them: ``>``
+    and a tab leave two columns of indent before the content.
+    """
+    if depth == 0:
+        return line
+    line = _expanded_prefix(line)
     for _ in range(depth):
         marker = _QUOTE_MARKER.match(line)
         if marker is None:
             return None
         line = line[marker.end() :]
     return line
+
+
+def _expanded_prefix(line: str) -> str:
+    """The line with the tabs among its leading spaces and ``>`` expanded."""
+    prefix = re.match(r"[ \t>]*", line).group(0)
+    return prefix.expandtabs(4) + line[len(prefix) :]
 
 
 def _python_blocks(text: str) -> list[Fence]:
@@ -3165,6 +3180,22 @@ def test_an_indented_cell_parses() -> None:
             [Fence("", "a\n", 0, 13)],
             id="nested_quotes",
         ),
+        pytest.param(
+            ">\t```markdown\n>\ta\n>\t```\n",
+            [Fence("markdown", "a\n", 0, 23)],
+            id="a_tab_after_the_marker",
+        ),
+        pytest.param(
+            "> \t```\n> \ta\n> \t```\n",
+            [Fence("", "a\n", 0, 18)],
+            id="a_space_and_a_tab_after_the_marker",
+        ),
+        pytest.param(
+            ">\t>\t```\n>\t>\ta\n>\t>\t```\n",
+            [Fence("", "a\n", 0, 21)],
+            id="a_tab_between_two_markers",
+        ),
+        pytest.param(">\t\t```\n>\t\ta\n", [], id="a_tab_too_many_is_indented_code"),
         pytest.param("```\n> ```\n```\n", [], id="a_top_level_fence_is_not_quoted"),
     ],
 )
@@ -3302,39 +3333,53 @@ def _expression_violations(text: str, expected: Sequence[str]) -> list[str]:
     return messages
 
 
-_NESTED_SCOPES = (
-    ast.FunctionDef,
-    ast.AsyncFunctionDef,
-    ast.ClassDef,
-    ast.Lambda,
-    ast.ListComp,
-    ast.SetComp,
-    ast.DictComp,
-    ast.GeneratorExp,
-)
+# Scopes of their own: a definition's body, and a comprehension's loop.
+_DEFINITIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
+_COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 
 
 def _page_scope_names(tree: ast.AST) -> set[str]:
     """The names a cell binds in the page's own scope.
 
-    Unlike ``_bound_names``, a name bound only inside a function, class, lambda
-    or comprehension does not count (a ``def`` or ``class`` binds its own
-    name). A walrus inside a comprehension, which does bind in the page's
-    scope, is not counted either: a page that relies on one is reported.
+    Unlike ``_bound_names``, a name bound only inside the body of a function,
+    class or lambda, or by a comprehension's own loop, does not count. What
+    runs at definition time does: a ``def`` or ``class`` binds its own name,
+    and a walrus in its decorators, defaults, bases or keywords binds in the
+    page's scope, as does a walrus inside a comprehension. A ``global``
+    statement inside a function is not followed: a page relying on one is
+    reported.
     """
     names: set[str] = set()
-    pending = [tree]
-    while pending:
-        for child in ast.iter_child_nodes(pending.pop()):
-            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                names.add(child.name)
-            elif isinstance(child, ast.Name) and isinstance(child.ctx, ast.Store):
-                names.add(child.id)
-            elif isinstance(child, ast.alias):
-                names.add(child.asname or child.name.split(".")[0])
-            if not isinstance(child, _NESTED_SCOPES):
-                pending.append(child)
+    _visit_page_scope(tree, names, in_comprehension=False)
     return names
+
+
+def _visit_page_scope(node: ast.AST, names: set[str], in_comprehension: bool) -> None:
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        names.add(node.name)
+    if isinstance(node, _DEFINITIONS):
+        for part in _definition_time_parts(node):
+            _visit_page_scope(part, names, in_comprehension)
+        return
+    if isinstance(node, ast.NamedExpr):
+        names.add(node.target.id)
+    elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+        if not in_comprehension:
+            names.add(node.id)
+    elif isinstance(node, ast.alias):
+        names.add(node.asname or node.name.split(".")[0])
+    inner = in_comprehension or isinstance(node, _COMPREHENSIONS)
+    for child in ast.iter_child_nodes(node):
+        _visit_page_scope(child, names, inner)
+
+
+def _definition_time_parts(node: ast.AST) -> list[ast.expr]:
+    """The parts of a def, class or lambda evaluated where it is defined."""
+    parts: list[ast.expr] = list(getattr(node, "decorator_list", []))
+    if isinstance(node, ast.ClassDef):
+        return parts + node.bases + [keyword.value for keyword in node.keywords]
+    arguments = node.args
+    return parts + arguments.defaults + [d for d in arguments.kw_defaults if d]
 
 
 def _prose_manifest_violations(
@@ -3475,6 +3520,13 @@ _EXPRESSION_PAGE = _TWO_CELLS + "\nIt is `{python} f(x)` here.\n"
             id="a_decoy_inside_a_quoted_fence",
         ),
         pytest.param(
+            _TWO_CELLS
+            + "\nIt is here.\n\n>\t```markdown\n"
+            + ">\tIt is `{python} f(x)` here.\n>\t```\n",
+            ["the expressions are [], not ['f(x)']"],
+            id="a_decoy_inside_a_quoted_fence_after_a_tab",
+        ),
+        pytest.param(
             _EXPRESSION_PAGE.replace("x = 1\n", "def setup():\n    x = 1\n"),
             ["'f(x)' uses 'x' before any cell binds it"],
             id="bound_only_inside_a_function",
@@ -3501,6 +3553,20 @@ _EXPRESSION_PAGE = _TWO_CELLS + "\nIt is `{python} f(x)` here.\n"
             [],
             id="bound_by_a_def_at_page_scope",
         ),
+        *[
+            pytest.param(
+                _EXPRESSION_PAGE.replace("x = 1\n", binding), [], id=f"bound_by_{name}"
+            )
+            for name, binding in [
+                ("a_default", "def setup(value=(x := 1)):\n    return value\n"),
+                ("a_keyword_default", "def setup(*, v=(x := 1)):\n    return v\n"),
+                ("a_decorator", "@decorate(x := 1)\ndef setup():\n    pass\n"),
+                ("a_class_base", "class Setup(make(x := 1)):\n    pass\n"),
+                ("a_class_keyword", "class Setup(meta=(x := 1)):\n    pass\n"),
+                ("a_lambda_default", "setup = lambda v=(x := 1): v\n"),
+                ("a_walrus_in_a_comprehension", "y = [(x := v) for v in range(3)]\n"),
+            ]
+        ],
         pytest.param(
             "It is `{python} f(x)` here.\n\n" + _TWO_CELLS,
             [
