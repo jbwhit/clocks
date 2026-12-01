@@ -15,8 +15,8 @@ def test_the_constants_are_the_cited_values() -> None:
 
 def test_earth_surface_term_is_two_gm_over_r_c_squared() -> None:
     independent = 2 * 3.986004418e14 / (6.371e6 * 299_792_458.0**2)
-    assert earth_surface_term() == pytest.approx(independent, rel=1e-12)
-    assert earth_surface_term() == pytest.approx(1.392254917e-9, rel=1e-9)
+    assert earth_surface_term() == pytest.approx(independent, rel=1e-12, abs=0)
+    assert earth_surface_term() == pytest.approx(1.392254917e-9, rel=1e-9, abs=0)
 
 
 def test_the_ceiling_is_about_seven_times_ten_to_the_seven() -> None:

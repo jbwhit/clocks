@@ -13,19 +13,19 @@ It is, and the effect has been measured.
 
 GPS is the everyday case (see the [landing page](../index.qmd)). Its
 satellites orbit about 20,000 kilometers up, much higher in Earth's
-gravitational well than any clock on the ground. Their clocks gain on
-ground clocks every day, even after a smaller loss from their orbital
-speed. The system corrects for the difference. Without that correction, the
-positions it gives would drift by kilometers within hours.
+gravitational well than any clock on the ground. Left to run freely, their
+clocks would gain about 38 microseconds a day on ground clocks: the gain from
+sitting higher outweighs a smaller loss from their orbital speed. The system
+is built to correct for that offset.
 
-A sharper test came in 2020. A team led by Hidetoshi Katori took two
-transportable optical lattice clocks, among the most precise clocks ever
+A sharper test was published in 2020. A team led by Hidetoshi Katori took
+two transportable optical lattice clocks, among the most precise clocks ever
 built, to the Tokyo Skytree. One clock sat at the base of the tower and the
 other on its observation deck, about 450 meters higher. The upper clock ran
 faster. The height difference between the two clocks had been surveyed
-independently, without clocks, so the team could set the measured
-redshift beside the one general relativity predicts for that height. The
-two agreed within the experiment's uncertainty.
+independently of the optical-clock comparison, so the team could set the
+measured redshift beside the one general relativity predicts for that
+height. The two agreed within the experiment's uncertainty.
 
 Turned around, the same comparison could survey heights with clocks, an idea
 called chronometric leveling. At the Skytree the height came first, and the
@@ -131,8 +131,10 @@ its rate climbs back toward 1, the rate of a clock far from everything. At
 every distance, the heavier mass slows the clock more.
 
 ::: {.callout-note title="One number per clock"}
-A clock measures the potential where it sits, and that one number is all it
-measures. A light mass nearby and a heavy mass farther away can give it
-exactly the same reading. The [next page](one-clock-is-not-enough.qmd) sets
-those two worlds side by side and asks what it takes to tell them apart.
+Compared with a reference clock far from everything, a clock at rest gives
+one number: how much slower it runs, which in the model fixes the potential
+where it sits. A light mass nearby and a heavy mass farther away can give
+exactly the same comparison. The [next page](one-clock-is-not-enough.qmd)
+sets those two worlds side by side and asks what it takes to tell them
+apart.
 :::

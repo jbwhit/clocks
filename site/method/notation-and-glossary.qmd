@@ -73,8 +73,10 @@ averaging for time $\tau$.
   effect this whole site is built on
   ([Clocks as Gravimeters](../story/clocks-as-gravimeters.qmd)).
 - [**Chronometric leveling**]{#term-chronometric-leveling} — surveying
-  height differences by comparing clock rates, as in the Tokyo Skytree
-  experiment ([Clocks as Gravimeters](../story/clocks-as-gravimeters.qmd)).
+  height differences by comparing clock rates. The Tokyo Skytree experiment
+  ran the comparison the other way: it measured the redshift across a height
+  difference that had been surveyed independently
+  ([Clocks as Gravimeters](../story/clocks-as-gravimeters.qmd)).
 - [**Forward model**]{#term-forward-model} — the physics direction:
   from a mass configuration to the clock rates it produces
   ([Clocks as Gravimeters](../story/clocks-as-gravimeters.qmd)).
