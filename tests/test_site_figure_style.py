@@ -3495,6 +3495,13 @@ _EXPRESSION_PAGE = _TWO_CELLS + "\nIt is `{python} f(x)` here.\n"
             id="bound_by_a_loop_at_page_scope",
         ),
         pytest.param(
+            _EXPRESSION_PAGE.replace(
+                "from mod import f\n", "def f(value):\n    return value\n"
+            ),
+            [],
+            id="bound_by_a_def_at_page_scope",
+        ),
+        pytest.param(
             "It is `{python} f(x)` here.\n\n" + _TWO_CELLS,
             [
                 "'f(x)' uses 'f' before any cell binds it",
