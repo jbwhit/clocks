@@ -23,6 +23,15 @@ follow them, and the live site must stay coherent.
 "Delivery: three pull requests", PR A. It was approved by Codex at
 f954c7a.
 
+**Plan status:** revision 2. It takes in Codex xhigh plan round 1 on
+f5557c5, which returned NOT YET SOUND with three Important and two Minor
+findings, all accepted. The rendered check now reads Quarto 1.11.9's
+JavaScript redirects and the scoped page-navigation links. The hand-off
+copy is narrower. The hand-off tests read visible text in the intended
+block. The slug scan has a defined scope and also checks that the old
+files are gone. The README's description of the story's order follows
+the new order.
+
 ## Global Constraints
 
 - The three renames are:
@@ -88,6 +97,7 @@ f954c7a.
   - `site/story/beyond-point-masses.qmd` → `site/story/point-or-blob.qmd`
 - Create: `tests/test_story_structure.py`
 - Modify:
+  - `README.md:5`
   - `site/_quarto.yml` (sidebar, lines 25-43)
   - `site/index.qmd:72-89` (the contents list)
   - `site/story/one-clock-is-not-enough.qmd:84`
@@ -149,13 +159,20 @@ OLD_SLUGS = ("the-search-in-one-dimension", "into-the-plane", "beyond-point-mass
   - Its item numbers run 1-8.
 - **`test_renamed_pages_redirect_from_their_old_urls`:** each page in
   `RENAMED` has front matter of exactly the form
-  `aliases:\n  - <old>`.
+  `aliases:\n  - <old>`. The old source file
+  `site/story/<old stem>.qmd` does not exist. A rendered page at the old
+  URL would block Quarto's alias there.
 - **`test_no_current_file_names_an_old_story_slug`:**
-  - Scan every file under `site/` (excluding `site/_output/` and
-    `site/media/`), `scripts/`, `tests/`, `src/` and `README.md`.
-  - Find every occurrence of an `OLD_SLUGS` entry. The allowed ones are
-    the alias lines and this test file's own constants.
-  - Assert the list of offending `path:line` strings is empty.
+  - **Files scanned:** the git-tracked files (`git ls-files`) under
+    `site/`, `scripts/`, `tests/` and `src/`, plus `README.md`. The scan
+    skips any file that does not decode as UTF-8, such as fonts and the
+    favicon, and names those files in an assertion message so the skip
+    is visible. Generated and ignored files are never tracked, so they
+    are not scanned.
+  - **Allowed occurrences:** each old slug in the alias line of its own
+    renamed page, and any line of this test file, which holds the
+    constants.
+  - Assert that the list of offending `path:line` strings is empty.
 
 - [ ] **Step 2: Run them and see them fail**
 
@@ -172,7 +189,7 @@ missing aliases, or the old slugs.
 - **Aliases:** each renamed page gains
   `aliases:\n  - <old file>.html`, with the old name from `RENAMED`.
 
-- [ ] **Step 4: Reorder the sidebar and the landing list**
+- [ ] **Step 4: Reorder the sidebar, the landing list and the README blurb**
 
 - **Sidebar:** reorder the `Part 1 — The Story` contents in
   `site/_quarto.yml` to `STORY`, with the new titles and hrefs.
@@ -182,13 +199,21 @@ missing aliases, or the old slugs.
 - **Descriptions:** every item's description after the em dash stays
   word for word. Item 3 keeps its description, and item 5 (Point or
   Blob?) carries "inferring a continuous mass distribution."
+- **README:** in `README.md:5`, change "from GPS corrections through
+  model comparison, continuous densities, and 3D gravitational
+  echolocation" to "from GPS corrections through continuous densities,
+  model comparison, and 3D gravitational echolocation".
 
 - [ ] **Step 5: Update every reference to a renamed path or title**
 
 - **Link targets:** each link to a renamed page takes the new path. The
-  references are listed in the Files block, and
-  `rg -n 'the-search-in-one-dimension|into-the-plane|beyond-point-masses'`
-  must then print only the alias lines and the new test's constants.
+  references are listed in the Files block. Afterwards, the command
+  below must print only the alias lines and lines of the new test:
+
+  ```
+  rg -n 'the-search-in-one-dimension|into-the-plane|beyond-point-masses' \
+    site scripts tests src README.md -g '!site/_output/**' -g '!site/media/**'
+  ```
 - **Link labels:** a label naming a retitled page takes the new title:
   - `[The Search in One Dimension]` becomes `[The Search]`;
   - `[Beyond Point Masses]` becomes `[Point or Blob?]`;
@@ -249,6 +274,8 @@ into the approved order".
     callout)
   - `site/story/how-many-masses.qmd`: its opening sentence (line 7) and
     a new closing hand-off after its last line
+  - `site/story/two-hidden-masses.qmd`: read only. Its hand-off is
+    pinned, not changed.
 - Test: `tests/test_story_structure.py`, which gains one test
 
 **Interfaces:**
@@ -257,35 +284,56 @@ into the approved order".
 
 - [ ] **Step 1: Write the failing hand-off test**
 
-`test_each_hand_off_names_the_page_that_follows`. In each listed page's
-source, the exact sentence below is present, whitespace-folded, and its
-link target is the path given:
+`test_each_hand_off_names_the_page_that_follows`.
 
-| Page | Sentence (exact) | Target |
+The test first removes HTML comments (`<!-- ... -->`) from the source,
+then folds whitespace. Each sentence below must then appear in the named
+block, exactly as written. The link target is the one in the sentence.
+
+| Page | Block | Sentence (exact) |
 |---|---|---|
-| `point-or-blob.qmd` | `First, though, back to point masses, and a harder count: [two of them](two-hidden-masses.qmd).` | `two-hidden-masses.qmd` |
-| `where-to-put-the-clocks.qmd` | `Before that, the [next page](point-or-blob.qmd) asks whether the mass is a point at all.` | `point-or-blob.qmd` |
-| `how-many-masses.qmd` | `The [last page](gravitational-echolocation.qmd) turns from counting masses to a stranger question: could a head full of clocks *feel* one?` | `gravitational-echolocation.qmd` |
+| `point-or-blob.qmd` | the `::: {.callout-note title="Where this could go"}` ... `:::` block | `First, though, back to point masses, now [two of them](two-hidden-masses.qmd).` |
+| `where-to-put-the-clocks.qmd` | the `::: {.callout-note title="2D costs particles"}` ... `:::` block | `Before that, the [next page](point-or-blob.qmd) asks whether the mass is a point at all.` |
+| `two-hidden-masses.qmd` | the `::: {.callout-note title="The question behind the question"}` ... `:::` block | `The [next page](how-many-masses.qmd) stops cheating.` |
+| `how-many-masses.qmd` | the file's last paragraph | `The [last page](gravitational-echolocation.qmd) turns from counting masses to a stranger question: could a head full of clocks *feel* one?` |
 
-The same test asserts two things about the text that goes:
-- `point-or-blob.qmd` no longer contains `one last question`;
-- `how-many-masses.qmd` begins its first paragraph with
-  `Every point-mass page so far fixed the number of masses in advance`.
+The `two-hidden-masses.qmd` sentence is unchanged. It is pinned here
+because the spec asks for that hand-off to be checked.
+
+The same test also asserts, after comments are removed:
+- `point-or-blob.qmd` no longer contains `one last question`.
+- The first paragraph of `how-many-masses.qmd` begins with
+  `In the point-mass searches so far, we supplied the number of masses
+  in advance`.
+- The callout on `where-to-put-the-clocks.qmd` contains
+  `two masses on a plane, with six parameters,` and no longer contains
+  `multi-mass pages`.
 
 Run: `uv run pytest tests/test_story_structure.py -q`
-Expected: 1 failed, 5 passed.
+Expected: 1 failed (the hand-off test), 5 passed.
+
+After Step 2, confirm that the test is not satisfied by hidden text:
+1. Wrap the `how-many-masses.qmd` closing sentence in `<!-- -->`.
+2. Check that the test fails.
+3. Remove the markers.
 
 - [ ] **Step 2: Make the edits**
 
 - **`point-or-blob.qmd`:** replace `First, though, one last question:
   [could you *feel* gravity?](gravitational-echolocation.qmd)` with the
   table's sentence. The rest of the callout stays.
-- **`where-to-put-the-clocks.qmd`:** in the callout, end the existing
-  sentence at "will feel it properly." Change `— six parameters —` to
-  `, with six parameters,` and add the table's sentence after it.
+- **`where-to-put-the-clocks.qmd`:**
+  - The callout's last sentence becomes exactly: `But this is the curse
+    of dimensionality, and two masses on a plane, with six parameters,
+    will feel it properly on [Two Hidden Masses](two-hidden-masses.qmd).`
+  - The table's sentence follows it.
+  - Why the change: six parameters belong to the planar two-mass search.
+    The same page starts with four on a line, so the copy names the
+    planar case.
 - **`how-many-masses.qmd`:**
-  - In line 7, replace `Every page so far fixed` with
-    `Every point-mass page so far fixed`.
+  - In line 7, `Every page so far fixed the number of masses in advance`
+    becomes `In the point-mass searches so far, we supplied the number
+    of masses in advance`. The rest of the sentence stays.
   - After the page's last line, add a blank line and then the table's
     sentence as its own paragraph.
 
@@ -301,32 +349,36 @@ test.
 Render and run both checks as in Task 1 Step 7. Expected: the same OK
 lines and counts.
 
-Then, from the repo root, run this verification script, saved in
-`$TMPDIR`, not in the repo:
+Then, from the repo root, run a verification script, saved in
+`$TMPDIR` and not in the repo. It uses `html.parser.HTMLParser`, not a
+regular expression over the whole page. It prints one line per check
+and exits non-zero on any mismatch.
 
-```python
-import re
-from pathlib import Path
-out = Path("site/_output/story")
-order = ["clocks-as-gravimeters", "one-clock-is-not-enough", "the-search",
-         "where-to-put-the-clocks", "point-or-blob", "two-hidden-masses",
-         "how-many-masses", "gravitational-echolocation"]
-for here, nxt in zip(order, order[1:]):
-    html = (out / f"{here}.html").read_text()
-    m = re.search(r'nav-page-next.*?href="([^"]+)"', html, re.S)
-    print(here, "->", m and m.group(1))
-for old, new in [("the-search-in-one-dimension", "the-search"),
-                 ("into-the-plane", "where-to-put-the-clocks"),
-                 ("beyond-point-masses", "point-or-blob")]:
-    html = (out / f"{old}.html").read_text()
-    print(old, "redirects:", f"{new}.html" in html and "refresh" in html)
-```
+**Reading order.** On each of the eight story pages:
+- Find the `nav` element whose class list contains `page-navigation`.
+- Inside it, read the `href` of the first `a` under the element whose
+  class list contains `nav-page-previous`, and likewise for
+  `nav-page-next`.
+- Resolve each href against the page's own output path with
+  `posixpath.normpath(posixpath.join(posixpath.dirname(page), href))`.
+  Quarto 1.11.9 writes them as `../story/<next>.html`.
+- Assert, for all seven transitions, that page k's next link resolves to
+  `story/<page k+1>.html` and that page k+1's previous link resolves to
+  `story/<page k>.html`.
 
-Expected:
-- each `here -> ./<next>.html`, in the order above;
-- all three `redirects: True`.
+**Redirects.** Quarto 1.11.9 writes each alias as a page with a
+JavaScript redirect map, not a meta refresh. For each old name:
+- Read `site/_output/story/<old>.html`.
+- Extract the destination its redirect script names: the quoted path
+  containing `.html` in the redirect map.
+- Resolve it against `story/<old>.html`, and assert that it equals
+  `story/<new>.html`.
+- Also assert that the alias page has no `page-navigation` element,
+  which shows it is a redirect stub and not a rendered page.
 
-Paste the output into the task report.
+The script prints `ORDER OK: 7 transitions` and `REDIRECTS OK: 3`.
+Paste its output into the task report.
+
 
 - [ ] **Step 5: Commit**
 
