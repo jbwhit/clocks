@@ -4,10 +4,10 @@ aliases:
   - the-search-in-one-dimension.html
 ---
 
-The last page scored each point of a grid over the demo's box of worlds
-against a reading. That works for two unknowns, but the number of grid
-points multiplies with every unknown added. How does a machine do what the last
-page did by hand? The setup here is the last page's: the same clocks, the same
+The last page reasoned its way to the twin, then scored the demo's box of
+worlds one grid point at a time against a reading. That works for two
+unknowns, but the number of grid points multiplies with every unknown added.
+How does a machine do what the last page did by hand? The setup here is the last page's: the same clocks, the same
 hidden mass, and the same two unknowns, position $x$ and mass $M$, now with a
 stream of noisy readings rather than one. Here is the machine's search,
 animated:

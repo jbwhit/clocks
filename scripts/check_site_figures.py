@@ -173,8 +173,8 @@ EXPECTED_ALT: dict[str, tuple[str, ...]] = {
     "story/one-clock-is-not-enough.html": (
         "Three panels side by side with shared axes, position x across and mass M "
         "up. Each shades how plausible every world is after the first reading, "
-        "relative to the most plausible one, and draws contours enclosing 50% and "
-        "90% of the probability. The first panel uses "
+        "relative to the most plausible one, and draws contours enclosing about 50% "
+        "and 90% of the probability. The first panel uses "
         "the centre clock, the second the centre and right clocks, the third all "
         "three clocks. In every panel a circle marks the truth and a diamond its "
         "twin.",

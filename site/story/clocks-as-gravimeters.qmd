@@ -18,7 +18,9 @@ clocks would gain about 38 microseconds a day on ground clocks: the gain from
 sitting higher outweighs a smaller loss from their orbital speed. The system
 is built to correct for that offset.
 
-A sharper test was published in 2020. A team led by Hidetoshi Katori took
+A sharper test was published in 2020
+([Takamoto et al., Nature Photonics 14, 411](https://doi.org/10.1038/s41566-020-0619-8)).
+A team led by Hidetoshi Katori took
 two transportable optical lattice clocks, among the most precise clocks ever
 built, to the Tokyo Skytree. One clock sat at the base of the tower and the
 other on its observation deck, about 450 meters higher. The upper clock ran
@@ -132,9 +134,11 @@ every distance, the heavier mass slows the clock more.
 
 ::: {.callout-note title="One number per clock"}
 Compared with a reference clock far from everything, a clock at rest gives
-one number: how much slower it runs, which in the model fixes the potential
-where it sits. A light mass nearby and a heavy mass farther away can give
-exactly the same comparison. The [next page](one-clock-is-not-enough.qmd)
-sets those two worlds side by side and asks what it takes to tell them
-apart.
+one number: how much slower it runs. That measures the difference in
+potential between the clock and the reference. The model sets the potential
+to zero far from everything, at the reference, so a noise-free reading would
+fix the potential where the clock sits. A light mass nearby and a heavy mass
+farther away can give exactly the same comparison. The
+[next page](one-clock-is-not-enough.qmd) sets those two worlds side by side
+and asks what it takes to tell them apart.
 :::

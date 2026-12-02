@@ -21,7 +21,8 @@ No number of readings from that row can tell the two worlds apart.
 
 Each reading compares a clock's rate $s$ with a clock far from everything. In
 the model that comparison gives the potential difference between the two
-places, and far from everything the potential is zero. With
+places, and the model sets the potential to zero far from everything. Set
+noise aside for now and take each rate to be noise-free. With
 $s = \sqrt{1 + 2\Phi}$, the potential at the clock is
 
 $$\Phi = \frac{s^2 - 1}{2} = -\frac{M}{d},$$

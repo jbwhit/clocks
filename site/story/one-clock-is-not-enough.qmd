@@ -3,8 +3,10 @@ title: "One Clock Is Not Enough"
 ---
 
 The last page ended with one number per clock. Compared with a reference far
-from everything, a clock says how much slower it runs. Without noise, that
-comparison would fix the potential where the clock sits. Suppose, then, that
+from everything, a clock says how much slower it runs, which measures the
+difference in potential between the two. The model sets the potential to zero
+far from everything, at the reference. Without noise, that comparison would
+then fix the potential where the clock sits. Suppose, then, that
 one clock runs slow by an exactly known amount, and a single hidden mass is
 the cause. Near and light, or far and heavy?
 
@@ -14,7 +16,8 @@ In the model, a point mass $M$ at distance $r$ contributes $\Phi = -M/r$ to the
 potential at a clock, and the clock's rate depends only on $\Phi$. Double the
 mass and double the distance, and the clock ticks exactly as before. Every
 mass and distance with the same ratio gives the same rate, so one clock cannot
-say which of them it is looking at.
+say which of them it is looking at. This trade-off is the
+[mass–distance degeneracy](../method/notation-and-glossary.qmd#term-degeneracy).
 
 A similar trade-off ran through the search for Neptune in the 1840s. The pull
 that disturbed the orbit of Uranus could be matched, approximately rather than
@@ -77,19 +80,20 @@ positions and masses, except those that would push any of the three clocks
 past the [weak-field limit](../method/notation-and-glossary.qmd#term-weak-field).
 That rule holds in every panel, even the first, which uses only the centre
 clock. Each panel then weighs every world by how well it predicts the reading
-at the clocks that panel uses. The shading shows that weight, relative to the
-panel's highest. The outer contour encloses the 90% region, the most probable
-worlds that together hold 90% of the probability; the inner one encloses 50%.
+at the clocks that panel uses. The shading shows how plausible each world is
+relative to the panel's most plausible one. The outer contour encloses the 90%
+region, the most plausible worlds, which together hold about 90% of the
+probability; the inner one encloses about 50%.
 
 ```{python}
 #| code-fold: true
 #| renderings: [light, dark]
 #| fig-cap:
-#|   - "How plausible each world is, position x and mass M, after the first reading, computed on a grid from the model. The panels use the centre clock, the centre and right clocks, and all three clocks. Shading is relative to each panel's most plausible world; the contours enclose 50% and 90% of the probability. The circle is the truth, the diamond its twin."
-#|   - "How plausible each world is, position x and mass M, after the first reading, computed on a grid from the model. The panels use the centre clock, the centre and right clocks, and all three clocks. Shading is relative to each panel's most plausible world; the contours enclose 50% and 90% of the probability. The circle is the truth, the diamond its twin."
+#|   - "How plausible each world is, position x and mass M, after the first reading, computed on a grid from the model. The panels use the centre clock, the centre and right clocks, and all three clocks. Shading shows how plausible each world is relative to the panel's most plausible one; the contours enclose about 50% and 90% of the probability. The circle is the truth, the diamond its twin."
+#|   - "How plausible each world is, position x and mass M, after the first reading, computed on a grid from the model. The panels use the centre clock, the centre and right clocks, and all three clocks. Shading shows how plausible each world is relative to the panel's most plausible one; the contours enclose about 50% and 90% of the probability. The circle is the truth, the diamond its twin."
 #| fig-alt:
-#|   - "Three panels side by side with shared axes, position x across and mass M up. Each shades how plausible every world is after the first reading, relative to the most plausible one, and draws contours enclosing 50% and 90% of the probability. The first panel uses the centre clock, the second the centre and right clocks, the third all three clocks. In every panel a circle marks the truth and a diamond its twin."
-#|   - "Three panels side by side with shared axes, position x across and mass M up. Each shades how plausible every world is after the first reading, relative to the most plausible one, and draws contours enclosing 50% and 90% of the probability. The first panel uses the centre clock, the second the centre and right clocks, the third all three clocks. In every panel a circle marks the truth and a diamond its twin."
+#|   - "Three panels side by side with shared axes, position x across and mass M up. Each shades how plausible every world is after the first reading, relative to the most plausible one, and draws contours enclosing about 50% and 90% of the probability. The first panel uses the centre clock, the second the centre and right clocks, the third all three clocks. In every panel a circle marks the truth and a diamond its twin."
+#|   - "Three panels side by side with shared axes, position x across and mass M up. Each shades how plausible every world is after the first reading, relative to the most plausible one, and draws contours enclosing about 50% and 90% of the probability. The first panel uses the centre clock, the second the centre and right clocks, the third all three clocks. In every panel a circle marks the truth and a diamond its twin."
 for theme in THEMES:
     with style(theme) as colors:
         fig = surviving_worlds_figure(replay, colors)
