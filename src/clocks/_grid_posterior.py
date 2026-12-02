@@ -126,7 +126,7 @@ def grid_posterior(
     n_readings: int,
     channels: Sequence[int],
     *,
-    shape: tuple[int, int] = (581, 801),
+    shape: tuple[int, int],
 ) -> GridPosterior:
     """Normalize a posterior on a regular grid covering the entire prior box."""
     if len(shape) != 2 or any(

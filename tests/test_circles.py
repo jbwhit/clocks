@@ -129,6 +129,32 @@ def test_truth_lies_on_every_drawn_left_circle(replay: Replay) -> None:
     assert area >= 0.5
 
 
+def test_left_circles_cross_again_only_outside_the_box(replay: Replay) -> None:
+    """Only this catches two left circles crossing a second time inside the
+    prior box, which would break page 4's claim that the left three meet
+    nowhere but the truth. Two circles through the truth cross again at its
+    reflection across the line of their centres."""
+    truth = replay.arrays["true_params"][:2]
+    circles = _loci(
+        replay,
+        replay.arrays["clock_positions"],
+        replay.arrays["true_rates"],
+        LEFT_PAIRS,
+    )
+    (x_min, x_max), (y_min, y_max) = replay.meta["prior_ranges"][:2]
+    for first, second in combinations(circles, 2):
+        a, b = np.asarray(first.centre), np.asarray(second.centre)
+        along = (b - a) / np.linalg.norm(b - a)
+        offset = truth - a
+        crossing = a + 2 * (offset @ along) * along - offset
+        for circle in (first, second):
+            assert math.dist(crossing, circle.centre) == pytest.approx(
+                circle.radius, abs=1e-9
+            )
+        assert math.dist(crossing, truth) > 1e-6  # the circles are not tangent
+        assert not (x_min <= crossing[0] <= x_max and y_min <= crossing[1] <= y_max)
+
+
 def test_row_cannot_tell_the_truth_from_its_mirror(replay: Replay) -> None:
     x, y = replay.arrays["true_params"][:2]
     points = np.array([[x, y], [x, -y]])

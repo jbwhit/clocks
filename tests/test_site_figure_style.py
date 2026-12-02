@@ -90,6 +90,7 @@ from clocks._replay import Replay, load_replay
 from clocks._scale import scale_sentence
 from clocks._style import style
 from clocks._worlds_figures import (
+    CONTOUR_MASSES,
     F1_PANELS,
     moves_sentence,
     relative_spread_sentence,
@@ -1921,7 +1922,11 @@ def test_the_1d_caption_is_the_archives() -> None:
 
 
 def test_the_two_2d_descriptions_are_the_same() -> None:
-    """Only this catches one of the two being edited alone (decision D24)."""
+    """Decision D24, stated directly: the landing and page 4 show one 2D
+    description. ``test_description_numbers_are_the_archives`` also catches
+    either being edited alone, since both must equal the archive's sentences;
+    this test keeps the two tied even if that whole-description rule is
+    relaxed."""
     landing = _descriptions((SITE / "index.qmd").read_text(encoding="utf-8"))
     plane = _descriptions(
         (SITE / "story/where-to-put-the-clocks.qmd").read_text("utf-8")
@@ -3217,9 +3222,10 @@ def _page_4_circles() -> tuple[list[_Locus], list[_Locus]]:
 def test_page_4_counts_and_named_clocks_are_the_figures() -> None:
     """Page 4's counts, and the clocks it names for the row's small circle,
     checked against the archive and the figure they describe. The circles'
-    geometry (the left three meet only at the truth; every right circle is
-    centred on the row and passes through the truth and its mirror) is checked
-    in tests/test_circles.py."""
+    geometry is checked in tests/test_circles.py: the left three meet only at
+    the truth within the box (``test_left_circles_cross_again_only_outside_the_box``),
+    and every right circle is centred on the row and passes through the truth
+    and its mirror (``test_row_cannot_tell_the_truth_from_its_mirror``)."""
     replay = load_replay(ARCHIVES / "demo_2d.npz")
     scattered = COUNT[replay.arrays["clock_positions"].shape[0]]
     row = COUNT[len(ROW_X)]
@@ -3365,6 +3371,22 @@ def test_f2_caption_and_alt_leave_the_reading_counts_to_the_titles() -> None:
 
 
 @pytest.mark.parametrize(
+    "page", ["story/one-clock-is-not-enough.qmd", "story/the-search.qmd"]
+)
+def test_f1_and_f2_name_the_contour_levels_the_builders_draw(page: str) -> None:
+    """Only this catches ``CONTOUR_MASSES`` changing while F1's or F2's caption
+    and alt text still name the old percentages: the builders' own tests check
+    the drawn contours against that constant, not against these words."""
+    inner, outer = (f"{round(100 * mass)}%" for mass in sorted(CONTOUR_MASSES))
+    cell = _plot_cells(SITE / page)[0]
+    texts = _option_entries(cell, "fig-cap") + _option_entries(cell, "fig-alt")
+    assert len(texts) == 4
+    for text in texts:
+        assert f"about {inner} and {outer} of the" in text, text
+        assert re.findall(r"\d+%", text) == [inner, outer], text
+
+
+@pytest.mark.parametrize(
     "text", ["after three readings", "the first reading", "after ten noisy readings"]
 )
 def test_reading_counts_in_words_are_found(text: str) -> None:
@@ -3395,6 +3417,33 @@ def test_alt_manifest_is_each_pages_fig_alt(page: str) -> None:
         alts.append(entries[0])
     assert alts, f"{page} has no plot cell"
     assert REAL_ALT[_manifest_page(page)] == tuple(alts)
+
+
+def _assigned_literal(cell: str, name: str) -> object:
+    """The literal value a cell's one top-level assignment to ``name`` binds."""
+    (value,) = [
+        node.value
+        for node in ast.parse(cell).body
+        if isinstance(node, ast.Assign)
+        and [ast.unparse(target) for target in node.targets] == [name]
+    ]
+    return ast.literal_eval(value)
+
+
+def test_page_1_alt_labels_are_the_cells_masses() -> None:
+    """Only this catches page 1's ``masses`` tuple and the curve labels its alt
+    text names drifting apart: each is pinned on its own, the tuple in
+    ``_PAGE_1_CURVES`` and the alt in ``EXPECTED_ALT``. The labels are built
+    the way the cell annotates each curve, ``f"M = {mass}"``."""
+    (cell,) = _plot_cells(SITE / "story/clocks-as-gravimeters.qmd")
+    masses = _assigned_literal(cell, "masses")
+    assert isinstance(masses, tuple) and masses
+    labels = _listing([f"M = {mass}" for mass in masses])
+    expected = (
+        f"{COUNT[len(masses)].capitalize()} curves, one per mass, labeled {labels},"
+    )
+    for alt in _option_entries(cell, "fig-alt"):
+        assert expected in alt, alt
 
 
 # --- private builders: the height a cell's figure is drawn at ---------------
@@ -3439,10 +3488,6 @@ def test_a_private_builder_that_no_module_defines_is_reported() -> None:
 
 @pytest.mark.parametrize("name", sorted(PRIVATE_FIGURE_HEIGHTS))
 def test_private_figure_heights_are_the_drawn_ones(name: str) -> None:
-    import matplotlib.pyplot as plt
-
-    from clocks._style import style
-
     replay = load_replay(ARCHIVES / f"{PRIVATE_FIGURE_ARCHIVES[name]}.npz")
     with style("light") as colors:
         fig = _private_builder(name)(replay, colors)

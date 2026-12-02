@@ -247,7 +247,7 @@ def test_surviving_worlds_figure_draws_three_panels(replay: Replay) -> None:
             np.testing.assert_allclose(ax.get_ylim(), m_range, rtol=1e-12, atol=0)
             post = worlds.panel_grid(replay, channels)
             (cs,) = [child for child in ax.collections if isinstance(child, ContourSet)]
-            levels = contour_levels(post)
+            levels = contour_levels(post, worlds.CONTOUR_MASSES)
             assert len(cs.levels) == 2
             np.testing.assert_allclose(cs.levels, levels, rtol=1e-12, atol=0)
             np.testing.assert_allclose(
@@ -381,7 +381,10 @@ def test_frames_figure_draws_the_archive_and_the_grids(replay: Replay) -> None:
                 post = worlds.frame_grid(replay, row)
                 assert len(cs.levels) == 2
                 np.testing.assert_allclose(
-                    cs.levels, contour_levels(post), rtol=1e-12, atol=0
+                    cs.levels,
+                    contour_levels(post, worlds.CONTOUR_MASSES),
+                    rtol=1e-12,
+                    atol=0,
                 )
                 np.testing.assert_allclose(
                     cs.get_edgecolors(),

@@ -11,6 +11,7 @@ from matplotlib.colors import to_rgba
 from matplotlib.figure import Figure
 from numpy.typing import NDArray
 
+from clocks._clip_parts import standard_deviations
 from clocks._grid_posterior import (
     CENTRE,
     GridPosterior,
@@ -34,6 +35,9 @@ F2_ROWS = (0, 1, 3, 10)
 F2_SIZE = (7.5, 5.4)
 CONVERGENCE_SIZE = (7.5, 5.4)
 GRID_SHAPE = (581, 801)
+# The probability each contour encloses, inner to outer; the captions and alt
+# text of F1 and F2 name these as percentages.
+CONTOUR_MASSES = (0.5, 0.9)
 
 _PANEL_TITLES = ("centre clock", "centre and right clocks", "all three clocks")
 
@@ -69,7 +73,7 @@ def _draw_posterior(ax: Axes, post: GridPosterior, colors: Palette) -> None:
         post.x,
         post.m,
         post.probability,
-        levels=contour_levels(post),
+        levels=contour_levels(post, CONTOUR_MASSES),
         colors=colors.belief,
         linewidths=1,
     )
@@ -195,10 +199,6 @@ def frame_grid(replay: Replay, row: int) -> GridPosterior:
     return grid_posterior(replay, row, (0, 1, 2), shape=GRID_SHAPE)
 
 
-def _standard_deviations(replay: Replay) -> NDArray[np.float64]:
-    return np.sqrt(replay.arrays["cov"].diagonal(axis1=1, axis2=2))
-
-
 def frame_view(
     replay: Replay, row: int
 ) -> tuple[tuple[float, float], tuple[float, float]]:
@@ -207,7 +207,7 @@ def frame_view(
     if row == 0:
         return x_range, m_range
     x, m = replay.arrays["mean"][row]
-    dx, dm = 8 * _standard_deviations(replay)[row]
+    dx, dm = 8 * standard_deviations(replay)[row]
     return (
         (max(x_range[0], float(x - dx)), min(x_range[1], float(x + dx))),
         (max(m_range[0], float(m - dm)), min(m_range[1], float(m + dm))),
@@ -256,7 +256,7 @@ def search_frames_figure(replay: Replay, colors: Palette) -> Figure:
 def convergence_figure(replay: Replay, colors: Palette) -> Figure:
     """Draw the weighted means and one-standard-deviation bands after each reading."""
     mean = replay.arrays["mean"][1:]
-    sd = _standard_deviations(replay)[1:]
+    sd = standard_deviations(replay)[1:]
     steps = np.arange(1, len(replay.arrays["observations"]) + 1)
     fig, axes = plt.subplots(2, 1, sharex=True, figsize=CONVERGENCE_SIZE)
     for j, (ax, label, truth) in enumerate(
@@ -295,7 +295,7 @@ def relative_spread_sentence(replay: Replay) -> str:
     if np.any(truth == 0):
         raise ValueError("relative spread requires nonzero true parameters")
     total = len(replay.arrays["observations"])
-    first, last = _standard_deviations(replay)[[1, total]]
+    first, last = standard_deviations(replay)[[1, total]]
     a, b = 100 * first / truth
     c, d = 100 * last / truth
     fx, fm = first / last
