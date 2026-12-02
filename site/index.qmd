@@ -12,11 +12,11 @@ tolerate, so the system is built to correct for that offset.
 
 GPS treats gravity's effect on time as an error to subtract. This site
 runs the idea backwards. If gravity changes how fast a clock ticks, then a
-clock is a gravity sensor. Comparing two clocks measures the difference in
-gravitational potential between the places they sit, and clocks that
-disagree say something about where the mass is. How much they say depends
-on where the clocks are and on a model of what might be causing the
-difference.
+clock is a gravity sensor. In the model this site builds, comparing two
+clocks' rates constrains the difference in gravitational potential between
+the places they sit, and clocks that disagree say something about where the
+mass is. How much they say depends on where the clocks are and on a model
+of what might be causing the difference.
 
 The site builds such a model and puts it to work: a
 [forward model](method/notation-and-glossary.qmd#term-forward-model) that
@@ -48,7 +48,7 @@ about two of those from the truth.
 :::
 
 Here is the whole round trip — simulate noisy clock readings near a hidden
-mass, then recover it:
+mass, then estimate its position and mass:
 
 ```{python}
 #| code-fold: true
