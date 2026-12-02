@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 from _figure_artists import one
 from matplotlib.collections import PathCollection
+from matplotlib.colors import to_hex
 from matplotlib.lines import Line2D
 from matplotlib.patches import Circle as CirclePatch
 from numpy.typing import NDArray
@@ -199,5 +200,59 @@ def test_equal_ratio_figure_draws_the_loci(replay: Replay) -> None:
         assert isinstance(mirror, Line2D)
         assert mirror.get_visible()
         np.testing.assert_array_equal(mirror.get_xydata(), [[truth[0], -truth[1]]])
+    finally:
+        plt.close(fig)
+
+
+def _ring_style(ring: PathCollection) -> object:
+    """The ring's line style as its circle declares it, undoing the dash scaling."""
+    ((offset, dashes),) = ring.get_linestyle()
+    if dashes is None:
+        return "solid"
+    (width,) = ring.get_linewidth()
+    return (offset, tuple(round(dash / width, 9) for dash in dashes))
+
+
+def test_each_pairs_rings_sit_on_its_clocks_in_its_circles_colour(
+    replay: Replay,
+) -> None:
+    """Only this catches a ring on the wrong clock, or in another circle's colour
+    or line style: the rings are how a reader tells which two clocks each circle
+    belongs to."""
+    truth = replay.arrays["true_params"][:2]
+    row = _row()
+    (row_rates,) = _rates(replay, row, truth[None, :])
+    expected = (
+        (replay.arrays["clock_positions"], replay.arrays["true_rates"], LEFT_PAIRS),
+        (row, row_rates, RIGHT_PAIRS),
+    )
+    with style("light") as colors:
+        fig = equal_ratio_figure(replay, colors)
+    try:
+        for ax, (clocks, rates, pairs) in zip(fig.axes, expected, strict=True):
+            loci = [patch for patch in ax.patches if patch.get_gid() == "locus"]
+            rings = [item for item in ax.collections if item.get_gid() == "pair"]
+            circles = _loci(replay, clocks, rates, pairs)
+            assert len(loci) == len(rings) == 3
+            for (i, j), circle, locus, ring in zip(
+                pairs, circles, loci, rings, strict=True
+            ):
+                np.testing.assert_allclose(
+                    (*locus.center, locus.radius),
+                    (*circle.centre, circle.radius),
+                    rtol=0,
+                    atol=1e-9,
+                )
+                assert ring.get_visible()
+                np.testing.assert_array_equal(ring.get_offsets(), clocks[[i, j]])
+                (edge,) = ring.get_edgecolor()
+                assert to_hex(edge) == to_hex(locus.get_edgecolor())
+                assert len(ring.get_facecolor()) == 0  # a hollow ring
+                assert _ring_style(ring) == locus.get_linestyle()
+            # The three pairs differ in colour, line style and ring size, so a
+            # clock shared by two pairs carries two distinct rings.
+            assert len({to_hex(locus.get_edgecolor()) for locus in loci}) == 3
+            assert len({str(locus.get_linestyle()) for locus in loci}) == 3
+            assert len({ring.get_sizes()[0] for ring in rings}) == 3
     finally:
         plt.close(fig)

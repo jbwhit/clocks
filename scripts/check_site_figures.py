@@ -139,8 +139,8 @@ EXPECTED_FIGURES: dict[str, tuple[Fig, ...]] = {
         Fig("plot", 540),
     ),
     "story/where-to-put-the-clocks.html": (
+        Fig("plot", 400),
         Fig("clip", 450, "demo_2d"),
-        Fig("plot", 540),
     ),
     "story/point-or-blob.html": (Fig("plot", 540), Fig("plot", 420)),
     "story/two-hidden-masses.html": (
@@ -172,8 +172,9 @@ EXPECTED_ALT: dict[str, tuple[str, ...]] = {
     ),
     "story/one-clock-is-not-enough.html": (
         "Three panels side by side with shared axes, position x across and mass M "
-        "up. Each shades the probability of every world after the first reading "
-        "and outlines its 50% and 90% regions with contours. The first panel uses "
+        "up. Each shades how plausible every world is after the first reading, "
+        "relative to the most plausible one, and draws contours enclosing 50% and "
+        "90% of the probability. The first panel uses "
         "the centre clock, the second the centre and right clocks, the third all "
         "three clocks. In every panel a circle marks the truth and a diamond its "
         "twin.",
@@ -191,6 +192,18 @@ EXPECTED_ALT: dict[str, tuple[str, ...]] = {
         "M below. Each shows the weighted mean of the cloud after every reading, "
         "inside a shaded band one standard deviation either side, and a "
         "horizontal line labeled truth at the true value.",
+    ),
+    "story/where-to-put-the-clocks.html": (
+        "Two square panels side by side, position x across and position y up, "
+        "each showing eight clocks as squares, a dot at the true mass position "
+        "and three circles. Each circle holds every mass position that gives "
+        "one pair of clocks the same ratio of potentials as the true mass, and "
+        "rings round two clocks, in the colour and line style of that circle, "
+        "mark its pair. On the left the clocks are scattered, and the three "
+        "circles meet only at the true position. On the right the clocks stand "
+        "in a row along the x axis, every circle is centred on the row, and "
+        "each passes through both the true position and a diamond at its mirror "
+        "image across the row.",
     ),
     "story/how-many-masses.html": (
         "Strip chart for the one-mass case. For each candidate count, one, two "

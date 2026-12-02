@@ -1,125 +1,141 @@
 ---
-title: "Into the Plane"
+title: "Where to Put the Clocks"
 aliases:
   - into-the-plane.html
 ---
 
-## Same physics, more geometry
+On the last page the mass hid on a line, beside a short row of clocks. Now it
+can hide anywhere on a plane, and the demo's eight clocks stand at irregular
+places across it. Why not a neat row?
 
-Nothing in the forward model or the filter knows about dimensions. The
-potential sums [$-M_j/r_{ij}$](../method/notation-and-glossary.qmd#term-index-conventions) over whatever coordinates you hand it; only
-the [prior](../method/notation-and-glossary.qmd#term-prior) gains a column when the mass can hide in a plane instead of on a
-line. The interesting changes are *geometric*:
+## Two worlds a row cannot tell apart
 
-- The eight clocks are scattered **asymmetrically** across the region.
-  Reflection of a source around a symmetric layout permutes that layout's
-  readings. Because clock channels are labeled, the permuted vector is
-  generally distinguishable from the original; a true degeneracy appears
-  only if channel identity is discarded or the data vector itself respects
-  the permutation. Asymmetry still helps by removing those special cases.
-- The clocks sit at a perpendicular offset (`track_offset=3.0`) from the
-  mass plane. Without it, a hypothesis that drifts right on top of a clock
-  could explain that clock's reading with an arbitrarily small mass — the
-  offset keeps the geometry informative.
+Put the clocks in a row and draw the line through them. A mass on one side of
+that line has a mirror image on the other side, reflected across it. The
+reflection leaves every clock where it is, so each clock is exactly as far from
+the mirror image as from the mass. Give the mirror image the same mass, and
+every clock in the row gives the same reading in both worlds, clock by clock.
+No number of readings from that row can tell the two worlds apart.
 
-```{=html}
-<figure class="replay">
-<video class="light-content" aria-label="Animation: the 2D search" aria-describedby="demo-2d-text" src="../media/demo_2d.light.mp4" poster="../media/demo_2d.light.png" width="750" height="450" controls playsinline preload="none"></video>
-<video class="dark-content" aria-label="Animation: the 2D search" aria-describedby="demo-2d-text" src="../media/demo_2d.dark.mp4" poster="../media/demo_2d.dark.png" width="750" height="450" controls playsinline preload="none"></video>
-<figcaption>The 2D search, one simulated run: 8 clocks, one hidden mass, three unknowns (x, y, M). Left: the cloud and the clocks, each given a stronger fill the slower it runs. Right: the three estimates after each observation.</figcaption>
-</figure>
+## What a pair of clocks fixes
+
+Each reading compares a clock's rate $s$ with a clock far from everything. In
+the model that comparison gives the potential difference between the two
+places, and far from everything the potential is zero. With
+$s = \sqrt{1 + 2\Phi}$, the potential at the clock is
+
+$$\Phi = \frac{s^2 - 1}{2} = -\frac{M}{d},$$
+
+where $d$ is the clock's
+[distance from the mass](../method/notation-and-glossary.qmd#term-index-conventions).
+One clock alone gives only $M/d$: near and light, or far and heavy. Two clocks
+give two such values, and dividing one by the other cancels the unknown mass:
+
+$$\frac{\Phi_1}{\Phi_2} = \frac{d_2}{d_1}.$$
+
+So a pair of clocks, read without noise, fixes the ratio of the mass's
+distances from them, $k = d_1/d_2$, whatever the mass is.
+
+The clocks sit at a height $h$ above the plane the mass hides in. A clock
+standing over the point $c$ of that plane is at a distance $d$ from a mass at
+the point $p$, with
+
+$$d^2 = |p - c|^2 + h^2.$$
+
+Every position $p$ that gives a pair of clocks, standing over $c_1$ and $c_2$,
+the ratio $k$ lies on a circle in the plane, with
+
+$$\text{centre} = \frac{c_1 - k^2 c_2}{1 - k^2}, \qquad
+r^2 = \frac{k^2 \, |c_1 - c_2|^2}{(1 - k^2)^2} - h^2.$$
+
+The $-h^2$ is the height at work. A ratio that makes $r^2$ zero shrinks the
+circle to a single point, and one that makes it negative leaves no position in
+the plane at all, as a pair of noisy readings can. When $k = 1$ the mass is as
+far from one clock as from the other, and the circle opens into a straight
+line, the perpendicular bisector of the two clocks.
+
+GPS offers an analogy. A receiver works out its distance to each satellite from
+the signal's travel time, but its own clock is far less accurate than the
+satellites' clocks, so every such distance, a pseudorange, carries the same
+unknown error from the receiver's clock bias. A fourth satellite adds one more
+measurement than the three coordinates of position need, and the receiver
+solves for the bias as well. Here the unknown mass plays the part of the bias:
+it scales every clock's potential alike, and taking ratios removes it.
+
+## Circles for two layouts
+
+The figure draws three such circles for each of two layouts of clocks, on the
+demo's [prior](../method/notation-and-glossary.qmd#term-prior) box, the square
+the mass may hide in. Each circle uses one pair of clocks and their noise-free
+rates for the true mass. Rings round two clocks, in a circle's colour and line
+style, mark the pair that circle belongs to.
+
+```{python}
+#| code-fold: true
+from pathlib import Path
+
+from clocks._circles import equal_ratio_figure
+from clocks.viz import THEMES, load_replay, show, style
+
+# A cell runs in its page's directory: the archive is two levels up.
+replay = load_replay(Path("../../assets/replays/demo_2d.npz"))
 ```
-
-::: {#demo-2d-text}
-Before any reading the dots cover the whole square. The first readings pull
-them toward the mass, and by the eighth they are a small cloud around it; the
-three traces at the right narrow at the same time. After 50 readings the run
-ends at x = 1.42 ± 0.11, y = -1.22 ± 0.11 and M = 0.100 ± 0.001, against a true
-x = 1.50, y = -1.00 and M = 0.100. Each ± is one standard deviation of the
-final cloud. In this run the y estimate sits about two of those from the
-truth.
-:::
-
-## The surviving hypotheses
-
-Scaled down and executed on this page, here is what the particle cloud looks like after 25
-observations:
 
 ```{python}
 #| code-fold: true
 #| renderings: [light, dark]
 #| fig-cap:
-#|   - "The surviving hypotheses after 25 observations. Dots are particles; the ring and crosshair mark the true mass position."
-#|   - "The surviving hypotheses after 25 observations. Dots are particles; the ring and crosshair mark the true mass position."
-import matplotlib.pyplot as plt
-import numpy as np
-from clocks import (
-    ClockArray, InferenceConfig, MassConfig, NoiseConfig,
-    PriorConfig, SimulationConfig, infer, simulate,
-)
-from clocks.viz import THEMES, show, style
-
-clock_positions = np.array([
-    [-4.0, 0.0], [-2.0, 3.0], [1.0, 4.0], [4.0, 2.0],
-    [5.0, -1.0], [2.0, -4.0], [-1.0, -3.0], [-3.0, -1.5],
-])
-clock_array = ClockArray(positions=clock_positions, track_offset=3.0)
-truth = MassConfig(positions=np.array([[1.5, -1.0]]), masses=np.array([0.10]))
-sim = simulate(SimulationConfig(
-    clock_array=clock_array, ground_truth=truth,
-    noise=NoiseConfig(observation_std=0.005), n_observations=25, seed=42,
-))
-result = infer(sim.observations, InferenceConfig(
-    clock_array=clock_array, noise=NoiseConfig(observation_std=0.005),
-    prior=PriorConfig(position_range=(-8.0, 8.0), mass_range=(0.005, 0.15)),
-    n_particles=500, n_masses=1,
-    ess_target=0.8, rejuvenation_steps=2, proposal_scale=2.38, seed=42,
-))
-
-particles = result.particle_state.particles
-true_x, true_y = truth.positions[0]
-
+#|   - "Circles of equal ratio for three pairs of clocks, from noise-free rates, on the demo's prior box. Each circle holds every mass position that gives its two clocks the true mass's ratio of potentials; rings in the circle's colour and line style mark the two clocks. Left: the demo's eight scattered clocks. Right: a row of eight clocks. The dot is the true position, the diamond its mirror image across the row."
+#|   - "Circles of equal ratio for three pairs of clocks, from noise-free rates, on the demo's prior box. Each circle holds every mass position that gives its two clocks the true mass's ratio of potentials; rings in the circle's colour and line style mark the two clocks. Left: the demo's eight scattered clocks. Right: a row of eight clocks. The dot is the true position, the diamond its mirror image across the row."
+#| fig-alt:
+#|   - "Two square panels side by side, position x across and position y up, each showing eight clocks as squares, a dot at the true mass position and three circles. Each circle holds every mass position that gives one pair of clocks the same ratio of potentials as the true mass, and rings round two clocks, in the colour and line style of that circle, mark its pair. On the left the clocks are scattered, and the three circles meet only at the true position. On the right the clocks stand in a row along the x axis, every circle is centred on the row, and each passes through both the true position and a diamond at its mirror image across the row."
+#|   - "Two square panels side by side, position x across and position y up, each showing eight clocks as squares, a dot at the true mass position and three circles. Each circle holds every mass position that gives one pair of clocks the same ratio of potentials as the true mass, and rings round two clocks, in the colour and line style of that circle, mark its pair. On the left the clocks are scattered, and the three circles meet only at the true position. On the right the clocks stand in a row along the x axis, every circle is centred on the row, and each passes through both the true position and a diamond at its mirror image across the row."
 for theme in THEMES:
     with style(theme) as colors:
-        fig, ax = plt.subplots(figsize=(7.5, 5.4))
-        cloud = ax.scatter(
-            particles[:, 0], particles[:, 1],
-            s=10, alpha=0.35, linewidths=0, color=colors.belief,
-        )
-        ring = ax.scatter(
-            true_x, true_y, marker="o", s=300,
-            facecolors="none", edgecolors=colors.truth, linewidths=1.3,
-        )
-        crosshair = ax.scatter(
-            true_x, true_y, marker="+", s=300,
-            color=colors.truth, linewidths=1.3,
-        )
-        clock_marks = ax.scatter(
-            clock_positions[:, 0], clock_positions[:, 1],
-            marker="s", s=50, color=colors.ink,
-        )
-        ax.set_xlabel("x")
-        ax.set_ylabel("y")
-        ax.set_aspect("equal")
-        legend = ax.legend(
-            [cloud, (ring, crosshair), clock_marks],
-            ["particles", "true position", "clocks"],
-        )
-        # The cloud's own dots are too small and faint to read as a key.
-        legend.legend_handles[0].set_sizes([40])
-        legend.legend_handles[0].set_alpha(0.8)
+        fig = equal_ratio_figure(replay, colors)
         show(fig)
 ```
 
-The cloud has collapsed from a uniform smear over a 16×16 box to a small
-knot beside the true position, offset from it by about its own width — three
-parameters recovered from nothing but tick rates.
+On the left are the demo's own scattered clocks. Each circle passes through the
+true position, as it must, and the three circles meet nowhere else. On the
+right the same mass lies near a row of eight clocks. The rings matter here:
+the smallest circle belongs to the clocks at x = 3 and x = 7, not to the clock
+inside it. Every circle is centred on the row, so each one passes
+through the true position and through its mirror image too. Another pair from
+the row would only add another circle of the same kind. The row's readings
+leave the mass on one side of the line or the other, and nothing in them says
+which.
 
-::: {.callout-note title="2D costs particles"}
-The same posterior precision needs a larger cloud as the parameter count
-grows: candidates must cover a volume, not an interval. Three parameters is
-still cheap. But this is the curse of dimensionality, and two masses on a plane, with six
-parameters, will feel it properly on [Two Hidden Masses](two-hidden-masses.qmd).
-Before that, the [next page](point-or-blob.qmd) asks whether the mass is a
-point at all.
+## The search on the plane
+
+The demo's filter runs the last page's search with one more unknown: position
+x and y, and mass M. It does not intersect circles. After each reading it
+scores every guess by how well the rates that guess predicts at all eight
+clocks match the noisy readings, as on the last page. The circles describe the
+noise-free geometry that scoring works within: a guess off a pair's circle
+predicts the wrong ratio for that pair, whatever its mass, so it cannot match
+both clocks' noise-free rates at once.
+
+```{=html}
+<figure class="replay">
+<video class="light-content" aria-label="Animation: the 2D search" aria-describedby="demo-2d-text" src="../media/demo_2d.light.mp4" poster="../media/demo_2d.light.png" width="750" height="450" controls playsinline preload="none"></video>
+<video class="dark-content" aria-label="Animation: the 2D search" aria-describedby="demo-2d-text" src="../media/demo_2d.dark.mp4" poster="../media/demo_2d.dark.png" width="750" height="450" controls playsinline preload="none"></video>
+<figcaption>The 2D search, one simulated run: 8 clocks, one hidden mass, three unknowns (x, y, M). Left: the cloud and the clocks, each clock filled by how slowly it has run on average so far. Right: the three estimates after each observation.</figcaption>
+</figure>
+```
+
+::: {#demo-2d-text}
+Before any reading the dots cover the whole square. As readings arrive, the
+line at the top counts them, the dots and their covariance ellipse are redrawn
+after each one, and each of the three traces on the right grows by one point
+per reading. Each clock is filled by how slowly it has run on average so far,
+and the inset at the top left is a fixed zoom on the area around the truth.
+After 50 readings the run ends at x = 1.42 ± 0.11, y = -1.22 ± 0.11 and
+M = 0.100 ± 0.001, against a true x = 1.50, y = -1.00 and M = 0.100. Each ± is
+one standard deviation of the final cloud. In this run the y estimate sits
+about two of those from the truth.
 :::
+
+So far the hidden mass has been a single point, with a position and a mass
+and nothing more. The [next page](point-or-blob.qmd) asks
+whether the mass is a point at all.

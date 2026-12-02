@@ -20,6 +20,12 @@ ROW_X = (-7.0, -5.0, -3.0, -1.0, 1.0, 3.0, 5.0, 7.0)
 LEFT_PAIRS = ((0, 5), (0, 7), (6, 7))
 RIGHT_PAIRS = ((4, 6), (5, 7), (3, 4))
 F3_SIZE = (7.5, 4.0)
+# Marker areas (points squared) of the rings round each pair's clocks, one
+# size per pair, so the rings of a clock shared by two pairs stay apart.
+PAIR_RINGS = (80.0, 150.0, 240.0)
+# One line style per pair, shared by its circle and its rings: two of the three
+# ``ordered`` blues are close in hue, so the style tells the pairs apart too.
+PAIR_STYLES = ("solid", (0, (5, 2)), (0, (1, 1.5)))
 
 
 class Circle(NamedTuple):
@@ -85,7 +91,8 @@ def _draw_loci(
     colors: Palette,
 ) -> None:
     potentials = potential_from_rate(rates)
-    for (i, j), color in zip(pairs, colors.ordered, strict=True):
+    pair_marks = zip(colors.ordered, PAIR_RINGS, PAIR_STYLES, strict=True)
+    for (i, j), (color, ring, line) in zip(pairs, pair_marks, strict=True):
         locus = equal_ratio_locus(
             tuple(clocks[i]), tuple(clocks[j]), potentials[i], potentials[j], offset
         )
@@ -98,8 +105,22 @@ def _draw_loci(
                 fill=False,
                 edgecolor=color,
                 linewidth=1.4,
+                linestyle=line,
                 gid="locus",
             )
+        )
+        # A ring round each of the pair's two clocks, in its circle's colour,
+        # ties the circle to its clocks; a clock in two pairs gets two rings.
+        ax.scatter(
+            *clocks[[i, j]].T,
+            marker="o",
+            s=ring,
+            facecolors="none",
+            edgecolors=color,
+            linewidths=1.2,
+            linestyles=[line],
+            gid="pair",
+            zorder=2,
         )
 
 

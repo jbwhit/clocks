@@ -30,13 +30,15 @@ and a series of increasingly hard detection puzzles.
 ```
 
 ::: {#demo-2d-text}
-Before any reading the dots cover the whole square. The first readings pull
-them toward the mass, and by the eighth they are a small cloud around it; the
-three traces at the right narrow at the same time. After 50 readings the run
-ends at x = 1.42 ± 0.11, y = -1.22 ± 0.11 and M = 0.100 ± 0.001, against a true
-x = 1.50, y = -1.00 and M = 0.100. Each ± is one standard deviation of the
-final cloud. In this run the y estimate sits about two of those from the
-truth.
+Before any reading the dots cover the whole square. As readings arrive, the
+line at the top counts them, the dots and their covariance ellipse are redrawn
+after each one, and each of the three traces on the right grows by one point
+per reading. Each clock is filled by how slowly it has run on average so far,
+and the inset at the top left is a fixed zoom on the area around the truth.
+After 50 readings the run ends at x = 1.42 ± 0.11, y = -1.22 ± 0.11 and
+M = 0.100 ± 0.001, against a true x = 1.50, y = -1.00 and M = 0.100. Each ± is
+one standard deviation of the final cloud. In this run the y estimate sits
+about two of those from the truth.
 :::
 
 Here is the whole round trip — simulate noisy clock readings near a hidden
@@ -76,8 +78,8 @@ print(f"             M = {m:.3f} ± {sm:.3f} (true 0.100)")
    mass–distance degeneracy, and how an array breaks it.
 3. [The Search](story/the-search.qmd) — meet the particle filter, the detective
    of this story.
-4. [Into the Plane](story/where-to-put-the-clocks.qmd) — the same code, one
-   dimension up.
+4. [Where to Put the Clocks](story/where-to-put-the-clocks.qmd) — the same
+   code, one dimension up.
 5. [Point or Blob?](story/point-or-blob.qmd) — inferring a continuous mass
    distribution.
 6. [Two Hidden Masses](story/two-hidden-masses.qmd) — label switching and

@@ -629,6 +629,15 @@ CASES: list[tuple[str, Callable[[Path], None], str]] = [
         "last paragraph",
     ),
     (
+        "page-4-last-paragraph-followed-by-another",
+        _edit(
+            "story/where-to-put-the-clocks.html",
+            "</section>",
+            "<p>Afterword.</p></section>",
+        ),
+        "last paragraph",
+    ),
+    (
         "stub-with-fragment-key-only",
         _edit("story/beyond-point-masses.html", '{"":', '{"#x":'),
         "expected a '' key only",

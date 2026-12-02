@@ -59,7 +59,7 @@ STORY: tuple[tuple[str, str], ...] = (
     ("Clocks as Gravimeters", "story/clocks-as-gravimeters.html"),
     ("One Clock Is Not Enough", "story/one-clock-is-not-enough.html"),
     ("The Search", "story/the-search.html"),
-    ("Into the Plane", "story/where-to-put-the-clocks.html"),
+    ("Where to Put the Clocks", "story/where-to-put-the-clocks.html"),
     ("Point or Blob?", "story/point-or-blob.html"),
     ("Two Hidden Masses", "story/two-hidden-masses.html"),
     ("How Many Masses?", "story/how-many-masses.html"),
@@ -91,10 +91,10 @@ HAND_OFFS: tuple[HandOff, ...] = (
     ),
     HandOff(
         "story/where-to-put-the-clocks.html",
-        "2D costs particles",
+        LAST_PARAGRAPH,
         "next page",
         "story/point-or-blob.html",
-        "Before that, the next page asks whether the mass is a point at all.",
+        "The next page asks whether the mass is a point at all.",
     ),
     HandOff(
         "story/two-hidden-masses.html",

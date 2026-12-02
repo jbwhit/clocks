@@ -228,12 +228,10 @@ def test_each_hand_off_sentence_is_present() -> None:
         "[two of them](two-hidden-masses.qmd)." in blob
     )
     assert "one last question" not in blob
-    assert (
-        "Before that, the [next page](point-or-blob.qmd) asks whether the mass "
-        "is a point at all." in clocks
+    # The page ends on its hand-off, so the sentence is in its last paragraph.
+    assert clocks.endswith(
+        "The [next page](point-or-blob.qmd) asks whether the mass is a point at all."
     )
-    assert "two masses on a plane, with six parameters," in clocks
-    assert "multi-mass pages" not in clocks
     assert "The [next page](how-many-masses.qmd) stops cheating." in hidden
     assert (
         "In the point-mass searches so far, we supplied the number of masses "
@@ -243,3 +241,16 @@ def test_each_hand_off_sentence_is_present() -> None:
         "The [last page](gravitational-echolocation.qmd) turns from counting "
         "masses to a stranger question: could a head full of clocks *feel* one?"
     )
+
+
+def test_page_8_makes_no_claim_about_every_earlier_page() -> None:
+    """Page 8 once opened this paragraph with a claim about every earlier
+    page, which a rewrite of any of them could make false; the paragraph now
+    opens on its own claim."""
+    echo = _prose("gravitational-echolocation.qmd")
+    heading = "## What an exterior mass shows the head "
+    assert "Every previous page" not in echo
+    assert "every previous page" not in echo
+    assert heading in echo
+    after = echo.split(heading, 1)[1]
+    assert after.startswith("An exterior mass is a harder target")

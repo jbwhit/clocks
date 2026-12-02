@@ -61,6 +61,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 from _page_7_sentences import (
@@ -75,19 +76,9 @@ from _page_7_sentences import (
 from _population_fixtures import MANIFEST, encode, release_document, stratum_passes
 
 import clocks.viz
-from clocks import (
-    ClockArray,
-    InferenceConfig,
-    MassConfig,
-    NoiseConfig,
-    PriorConfig,
-    SimulationConfig,
-    infer,
-    simulate,
-)
+from clocks._circles import LEFT_PAIRS, RIGHT_PAIRS, ROW_X, equal_ratio_figure
 from clocks._clip_parts import standard_deviations
 from clocks._clips import CLIP_HEIGHTS
-from clocks._demos import demo_2d
 from clocks._figures import trace_decimals
 from clocks._grid_posterior import clock_array_of, twin_of_truth
 from clocks._population_study import (
@@ -97,6 +88,7 @@ from clocks._population_study import (
 )
 from clocks._replay import Replay, load_replay
 from clocks._scale import scale_sentence
+from clocks._style import style
 from clocks._worlds_figures import (
     F1_PANELS,
     moves_sentence,
@@ -168,9 +160,9 @@ REPLAY_EMBEDS: dict[str, tuple[Embed, ...]] = {
             "demo_2d",
             "Animation: the 2D search",
             "The 2D search, one simulated run: 8 clocks, one hidden mass, three "
-            "unknowns (x, y, M). Left: the cloud and the clocks, each given a "
-            "stronger fill the slower it runs. Right: the three estimates after "
-            "each observation.",
+            "unknowns (x, y, M). Left: the cloud and the clocks, each clock filled "
+            "by how slowly it has run on average so far. Right: the three "
+            "estimates after each observation.",
         ),
     ),
     "story/two-hidden-masses.qmd": (
@@ -1716,11 +1708,37 @@ def _sentences_1d(replay: Replay) -> list[str]:
 
 
 def _sentences_2d(replay: Replay) -> list[str]:
+    """Every sentence of the 2D description, in order (a whole description)."""
+    cloud = replay.arrays["cloud"][0]
+    ranges = replay.meta["prior_ranges"]
+    assert ranges[0] == ranges[1]  # the box is a "square"
+    for j, (lo, hi) in enumerate(ranges[:2]):
+        # "cover the whole square": the dots reach within 5% of each end
+        assert cloud[:, j].min() - lo < 0.05 * (hi - lo)
+        assert hi - cloud[:, j].max() < 0.05 * (hi - lo)
     sd = standard_deviations(replay)
     mean, truth = replay.arrays["mean"][-1], replay.arrays["true_params"]
-    assert sd[8, :2].max() < 0.1 * sd[0, :2].min()  # "by the eighth"
+    assert replay.meta["param_names"][1] == "y"
     assert 1.5 < abs(mean[1] - truth[1]) / sd[-1, 1] < 2.5  # "about two of those"
-    return [_run_ends(replay) + _against_a_true(replay)]
+    traces = COUNT[len(replay.meta["param_names"])]
+    return [
+        # checked: the x and y span assertions above
+        "Before any reading the dots cover the whole square.",
+        # structural: what the clip redraws as readings arrive; the trace count
+        # is one per parameter
+        "As readings arrive, the line at the top counts them, the dots and their "
+        "covariance ellipse are redrawn after each one, and each of the "
+        f"{traces} traces on the right grows by one point per reading.",
+        # structural: the clock fill and the fixed inset
+        "Each clock is filled by how slowly it has run on average so far, and "
+        "the inset at the top left is a fixed zoom on the area around the truth.",
+        # checked: built from the archive's last row and its truth
+        _run_ends(replay) + _against_a_true(replay),
+        # checked: _run_ends prints the final row's standard deviations
+        "Each ± is one standard deviation of the final cloud.",
+        # checked: the "about two of those" assertion above
+        "In this run the y estimate sits about two of those from the truth.",
+    ]
 
 
 def _sentences_multi_mass(replay: Replay) -> list[str]:
@@ -1808,7 +1826,7 @@ EMBED_CASES = [
 
 # The clips whose description must be exactly its pinned sentences. The rest
 # keep the older rule: their numeric sentences are pinned and no other digit is.
-WHOLE_DESCRIPTION_CLIPS = frozenset({"demo_1d"})
+WHOLE_DESCRIPTION_CLIPS = frozenset({"demo_1d", "demo_2d"})
 
 
 def _description_text_violations(
@@ -1911,81 +1929,31 @@ def test_the_two_2d_descriptions_are_the_same() -> None:
     assert landing["demo-2d-text"] == plane["demo-2d-text"]
 
 
-def _plane_cell() -> str:
-    (cell,) = _plot_cells(SITE / "story/where-to-put-the-clocks.qmd")
-    return cell
-
-
-def test_the_plane_cell_uses_the_demos_truth() -> None:
-    """Only this catches the page's cell left at the old truth."""
-    cell = _plane_cell()
-
-    assert f"masses=np.array([{demo_2d.TRUE_M:.2f}])" in cell
-    assert f"positions=np.array([[{demo_2d.TRUE_X}, {demo_2d.TRUE_Y}]])" in cell
-    assert "mass_range=(0.005, 0.15)" in cell
-    assert "n_observations=25, seed=42" in cell
-    assert "n_particles=500" in cell
-
-
-def test_the_plane_cells_knot_is_offset_by_about_its_width() -> None:
-    """The cell's run, from its literals with the demo's mass: the cloud's
-    centre lies about one spread from the true position (0.94 at M = 0.10), and
-    the page says so rather than calling it a knot at the truth."""
-    clock_array = ClockArray(
-        positions=np.array(
-            [
-                [-4.0, 0.0],
-                [-2.0, 3.0],
-                [1.0, 4.0],
-                [4.0, 2.0],
-                [5.0, -1.0],
-                [2.0, -4.0],
-                [-1.0, -3.0],
-                [-3.0, -1.5],
-            ]
-        ),
-        track_offset=3.0,
+def test_the_2d_captions_are_the_archives() -> None:
+    """Only this catches either 2D caption naming the wrong clock, mass or
+    unknown count, or the wrong parameters; the rest of each is structural,
+    describing what the clip draws."""
+    replay = load_replay(ARCHIVES / "demo_2d.npz")
+    clocks = replay.arrays["clock_positions"].shape[0]
+    names = replay.meta["param_names"]
+    assert replay.arrays["clock_positions"].shape[1] == 2  # "2D", "on a plane"
+    assert names == ["x", "y", "M"]  # the position and mass of "one" mass
+    page_4 = (
+        f"The 2D search, one simulated run: {clocks} clocks, one hidden mass, "
+        f"{COUNT[len(names)]} unknowns ({', '.join(names)}). Left: the cloud and "
+        "the clocks, each clock filled by how slowly it has run on average so "
+        f"far. Right: the {COUNT[len(names)]} estimates after each observation."
     )
-    noise = NoiseConfig(observation_std=0.005)
-    truth = MassConfig(
-        positions=np.array([[demo_2d.TRUE_X, demo_2d.TRUE_Y]]),
-        masses=np.array([demo_2d.TRUE_M]),
+    landing = (
+        "One simulated run: a particle filter finding a hidden mass on a plane "
+        "from clock rates alone. Left: the cloud of hypotheses, the "
+        f"{COUNT[clocks]} clocks and the true position. Right: the estimates of "
+        f"{_listing(names)} after each observation."
     )
-    sim = simulate(
-        SimulationConfig(
-            clock_array=clock_array,
-            ground_truth=truth,
-            noise=noise,
-            n_observations=25,
-            seed=42,
-        )
-    )
-    result = infer(
-        sim.observations,
-        InferenceConfig(
-            clock_array=clock_array,
-            noise=noise,
-            prior=PriorConfig(position_range=(-8.0, 8.0), mass_range=(0.005, 0.15)),
-            n_particles=500,
-            n_masses=1,
-            ess_target=0.8,
-            rejuvenation_steps=2,
-            proposal_scale=2.38,
-            seed=42,
-        ),
-    )
-    offset = np.hypot(*(result.posterior_mean[:2] - truth.positions[0]))
-    ratio = offset / np.mean(result.posterior_std[:2])
-    page = " ".join(
-        (SITE / "story/where-to-put-the-clocks.qmd").read_text("utf-8").split()
-    )
-
-    assert 0.5 < ratio < 1.5
-    assert (
-        "to a small knot beside the true position, offset from it by about its own "
-        "width"
-    ) in page
-    assert "tight knot at the truth" not in page
+    (page_embed,) = REPLAY_EMBEDS["story/where-to-put-the-clocks.qmd"]
+    (landing_embed,) = REPLAY_EMBEDS["index.qmd"]
+    assert page_embed.caption == page_4
+    assert landing_embed.caption == landing
 
 
 def test_the_model_caption_counts_the_archives_observations() -> None:
@@ -3222,6 +3190,63 @@ def test_page_2_fixed_geometry_is_the_archives() -> None:
     assert x_truth == pytest.approx((centre + right) / 2, rel=1e-12)
 
 
+def _page_4_right_circles() -> list[tuple[tuple[int, int], float, float]]:
+    """The right panel's circles as F3 draws them: (pair, centre x, radius)."""
+    with style("light") as colors:
+        fig = equal_ratio_figure(load_replay(ARCHIVES / "demo_2d.npz"), colors)
+    try:
+        loci = [patch for patch in fig.axes[1].patches if patch.get_gid() == "locus"]
+        return [
+            (pair, float(locus.center[0]), float(locus.radius))
+            for pair, locus in zip(RIGHT_PAIRS, loci, strict=True)
+        ]
+    finally:
+        plt.close(fig)
+
+
+def test_page_4_counts_and_named_clocks_are_the_figures() -> None:
+    """Page 4's counts, and the clocks it names for the row's small circle,
+    checked against the archive and the figure they describe. The circles'
+    geometry (the left three meet only at the truth; every right circle is
+    centred on the row and passes through the truth and its mirror) is checked
+    in tests/test_circles.py."""
+    replay = load_replay(ARCHIVES / "demo_2d.npz")
+    scattered = COUNT[replay.arrays["clock_positions"].shape[0]]
+    row = COUNT[len(ROW_X)]
+    pairs = COUNT[len(LEFT_PAIRS)]
+    assert len(RIGHT_PAIRS) == len(LEFT_PAIRS)
+    assert replay.meta["param_names"] == ["x", "y", "M"]  # "one more unknown"
+    assert load_replay(ARCHIVES / "demo_1d.npz").meta["param_names"] == ["x", "M"]
+    (pair, centre, radius), *_ = sorted(_page_4_right_circles(), key=lambda c: c[2])
+    named = tuple(ROW_X[i] for i in pair)
+    # "not to the clock inside it": exactly one row clock is inside the
+    # smallest circle, and it is not one of the circle's pair
+    (inside,) = [i for i, x in enumerate(ROW_X) if abs(x - centre) < radius]
+    assert inside not in pair
+    page = SITE / "story/where-to-put-the-clocks.qmd"
+    text = " ".join(page.read_text("utf-8").split())
+    for phrase in (
+        f"the demo's {scattered} clocks stand at irregular places",
+        f"{pairs} such circles for each of two layouts",
+        f"near a row of {row} clocks",
+        f"the smallest circle belongs to the clocks at x = {named[0]:g} and "
+        f"x = {named[1]:g}, not to the clock inside it.",
+        "with one more unknown: position x and y, and mass M.",
+        f"the rates that guess predicts at all {scattered} clocks",
+    ):
+        assert phrase in text, phrase
+    (cell,) = _plot_cells(page)
+    caption = _option_entries(cell, "fig-cap")[0]
+    alt = _option_entries(cell, "fig-alt")[0]
+    assert f"Circles of equal ratio for {pairs} pairs of clocks" in caption
+    assert f"the demo's {scattered} scattered clocks" in caption
+    assert f"a row of {row} clocks" in caption
+    assert scattered == row  # the alt counts both panels at once
+    assert f"each showing {scattered} clocks as squares" in alt
+    assert f"and {pairs} circles." in alt
+    assert f"the {pairs} circles meet only at the true position" in alt
+
+
 # What each F1 panel conditions on, by its channels, as the caption names it.
 _F1_PANEL_PHRASES: dict[tuple[int, ...], str] = {
     (1,): "the centre clock",
@@ -3333,6 +3358,7 @@ STORY_ALT_PAGES: tuple[str, ...] = (
     "story/clocks-as-gravimeters.qmd",
     "story/one-clock-is-not-enough.qmd",
     "story/the-search.qmd",
+    "story/where-to-put-the-clocks.qmd",
     "story/how-many-masses.qmd",
     "reproduce/reproducibility.qmd",
 )
@@ -3563,7 +3589,7 @@ REWRITTEN_PAGES = (
     "story/clocks-as-gravimeters.qmd",
     "story/one-clock-is-not-enough.qmd",
     "story/the-search.qmd",
-    _until(10, "story/where-to-put-the-clocks.qmd"),
+    "story/where-to-put-the-clocks.qmd",
 )
 _PAGE_1_CURVES = """\
 import matplotlib.pyplot as plt
@@ -3654,6 +3680,22 @@ for theme in THEMES:
         show(fig)
 """
 
+_PAGE_4_SETUP = """\
+from pathlib import Path
+
+from clocks._circles import equal_ratio_figure
+from clocks.viz import THEMES, load_replay, show, style
+
+# A cell runs in its page's directory: the archive is two levels up.
+replay = load_replay(Path("../../assets/replays/demo_2d.npz"))
+"""
+_PAGE_4_CIRCLES = """\
+for theme in THEMES:
+    with style(theme) as colors:
+        fig = equal_ratio_figure(replay, colors)
+        show(fig)
+"""
+
 # Page -> its whole inventory of executable cells, in source order.
 PAGE_CELLS: dict[str, tuple[PinnedCell, ...]] = {
     "story/clocks-as-gravimeters.qmd": (
@@ -3672,6 +3714,10 @@ PAGE_CELLS: dict[str, tuple[PinnedCell, ...]] = {
         PinnedCell(None, _PAGE_3_FRAMES),
         PinnedCell(None, _PAGE_3_CONVERGENCE),
     ),
+    "story/where-to-put-the-clocks.qmd": (
+        PinnedCell("#| code-fold: true", _PAGE_4_SETUP),
+        PinnedCell(None, _PAGE_4_CIRCLES),
+    ),
 }
 # Page -> its inline ``{python}`` expressions, in source order.
 PAGE_EXPRESSIONS: dict[str, list[str]] = {
@@ -3684,6 +3730,7 @@ PAGE_EXPRESSIONS: dict[str, list[str]] = {
         "moves_sentence(replay)",
         "relative_spread_sentence(replay)",
     ],
+    "story/where-to-put-the-clocks.qmd": [],
 }
 # Page -> the sentences its inline expressions produce, as the library makes
 # them, in rendered order.
@@ -3697,6 +3744,7 @@ PAGE_SENTENCES: dict[str, Callable[[], list[str]]] = {
         moves_sentence(_demo_1d()),
         relative_spread_sentence(_demo_1d()),
     ],
+    "story/where-to-put-the-clocks.qmd": lambda: [],
 }
 
 
