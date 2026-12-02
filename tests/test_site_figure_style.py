@@ -4348,6 +4348,7 @@ _SETEXT_UNDERLINE = re.compile(r" {0,3}(?:=+|-+)[ \t]*$")
 _BULLET_ITEM = re.compile(r" {0,3}[-+*](?:[ \t]|$)")
 _ORDERED_ITEM = re.compile(r" {0,3}(\d{1,9})[.)](?:[ \t]|$)")
 _BACKTICKS = re.compile(r"`+")
+_QUOTE_LINE = re.compile(r"[ \t]*>")
 # A link's destination, with an optional title; one level of parentheses
 # inside the URL is allowed. What it leaves behind is the label's ``]``.
 _LINK_DESTINATION = re.compile(
@@ -4368,10 +4369,12 @@ def _prose_number_violations(text: str, rows: Sequence[ProseNumber]) -> list[str
     is neither a link nor math, but its digits are scanned. Every row's
     source is checked by ``_source_violations``.
     """
-    paragraphs = _paragraphs(_reader_prose(text))
+    prose = _reader_prose(text)
+    paragraphs, messages = _paragraphs(prose)
+    messages = _unsupported_lines(prose) + messages
+    messages += [problem for block in paragraphs for problem in _link_problems(block)]
     visible = [_without_destinations(paragraph) for paragraph in paragraphs]
     claimed: list[list[tuple[int, int]]] = [[] for _ in visible]
-    messages: list[str] = []
     for row in rows:
         messages += _source_violations(row)
         where = [index for index, prose in enumerate(visible) if row.anchor in prose]
@@ -4443,8 +4446,23 @@ def _without_clip_descriptions(text: str) -> str:
     return "\n".join(kept)
 
 
-def _paragraphs(text: str) -> list[str]:
-    """The text's blocks, each whitespace-folded.
+def _unsupported(construct: str, text: str) -> str:
+    return f"unsupported Markdown: {construct}; rewrite {text.strip()!r}"
+
+
+def _unsupported_lines(prose: str) -> list[str]:
+    """Report each line holding an escaped backtick or opening a block quote."""
+    messages: list[str] = []
+    for line in prose.split("\n"):
+        if "\\`" in line:
+            messages.append(_unsupported("escaped backtick", line))
+        if _QUOTE_LINE.match(line):
+            messages.append(_unsupported("block quote", line))
+    return messages
+
+
+def _paragraphs(text: str) -> tuple[list[str], list[str]]:
+    """The text's blocks, each whitespace-folded, and the unsupported lines.
 
     A blank line ends a block, and so do the lines ``_HEADING_LINE`` to
     ``_ORDERED_ITEM`` describe, so a heading or a list item cannot share a
@@ -4452,9 +4470,12 @@ def _paragraphs(text: str) -> list[str]:
     heading or a list interrupt a paragraph, so a marker line inside running
     text splits it here though the page renders one paragraph: that errs
     toward reporting, never toward letting a row reach another block. A list
-    item nested four or more spaces deep is not split from its parent.
+    item nested four or more spaces deep is not split from its parent. A
+    marker line met while a ``$`` of the block is still open is reported, and
+    kept in the block, since Pandoc reads it as part of the formula.
     """
     blocks: list[list[str]] = []
+    problems: list[str] = []
     current: list[str] = []
     in_item = False
     for line in text.split("\n"):
@@ -4464,6 +4485,11 @@ def _paragraphs(text: str) -> list[str]:
             _BULLET_ITEM.match(line)
             or (ordered and (ordered.group(1) == "1" or in_item))
         )
+        marker = alone or item or _SETEXT_UNDERLINE.match(line)
+        if marker and _math_is_open(current):
+            problems.append(_unsupported("line break inside inline math", line))
+            current.append(line)
+            continue
         if not line.strip() or alone or item:
             blocks.append(current)
             current, in_item = [], item
@@ -4474,7 +4500,12 @@ def _paragraphs(text: str) -> list[str]:
             current, in_item = [], False
     blocks.append(current)
     folded = (" ".join(" ".join(lines).split()) for lines in blocks)
-    return [paragraph for paragraph in folded if paragraph]
+    return [paragraph for paragraph in folded if paragraph], problems
+
+
+def _math_is_open(lines: Sequence[str]) -> bool:
+    """True if the lines leave a ``$`` outside code that no math span closes."""
+    return "$" in _MATH.sub("", _without_code(" ".join(lines)))
 
 
 def _code_spans(prose: str) -> list[tuple[int, int]]:
@@ -4516,14 +4547,36 @@ def _links(prose: str) -> list[re.Match[str]]:
     """The link destinations in ``prose`` that touch no inline code.
 
     Code renders as code, so a link written in it is no link and cannot bind
-    an ``External`` row; its digits stay in the scan as visible text.
+    an ``External`` row; its digits stay in the scan as visible text. A link
+    with a backtick in it is kept here, so its destination is cut, and
+    reported by ``_link_problems``.
     """
     code = _code_spans(prose)
     return [
         link
         for link in _LINK_DESTINATION.finditer(prose)
-        if not any(link.start() < end and start < link.end() for start, end in code)
+        if _has_backtick(prose, link)
+        or not any(link.start() < end and start < link.end() for start, end in code)
     ]
+
+
+def _link_problems(prose: str) -> list[str]:
+    """Report each link whose label, destination or title holds a backtick."""
+    return [
+        _unsupported("backtick in a link", _link_text(prose, link))
+        for link in _LINK_DESTINATION.finditer(prose)
+        if _has_backtick(prose, link)
+    ]
+
+
+def _has_backtick(prose: str, link: re.Match[str]) -> bool:
+    return "`" in _link_text(prose, link)
+
+
+def _link_text(prose: str, link: re.Match[str]) -> str:
+    """The link from its label's ``[`` (the nearest before it) to its ``)``."""
+    opening = prose.rfind("[", 0, link.start())
+    return prose[link.start() if opening == -1 else opening : link.end()]
 
 
 def _without_destinations(prose: str) -> str:
@@ -4627,6 +4680,18 @@ def test_prose_numbers_are_bound(page: str) -> None:
     destinations are not read; a number generated by a sentence function or
     pinned by a dedicated test is bound that way, and others need a
     ``PROSE_NUMBERS`` row (see ``_prose_number_violations``).
+
+    The guard reads a Markdown subset, not Pandoc's grammar (the unit suite
+    has no Pandoc to parse with). Supported: paragraphs; ATX and setext
+    headings; fenced-div fence lines; bullet and ordered list items indented
+    at most three spaces; inline links ``[label](destination "title")``
+    with at most one level of parentheses in the destination; inline code
+    with unescaped backticks; and ``$…$`` or ``$$…$$`` math. Anything
+    outside it fails loudly: an escaped backtick, a block quote, a link with
+    a backtick in its label, destination or title, and a heading or list
+    marker line inside an open ``$`` are each reported as unsupported
+    Markdown, to be rewritten; other unparsed markup leaves its digits in
+    the scan.
 
     Limits. A spelled-out number is invisible to the digit scan: the prose
     reviewer reads for spelled numbers that carry data. The guard checks
@@ -4868,13 +4933,43 @@ _CAPTION_ROWS = (
             id="a_link_in_inline_code_is_no_link_and_its_digits_count",
         ),
         pytest.param(
+            f'Smith measured it in 2022: [the paper]({_DOI} "a `x` title").\n\n'
             "Read [the paper](`x123`) first.\n",
-            (),
+            (_SMITH,),
             [
-                f"paragraph 1: unclaimed {digit!r} in 'paper](`x123`)'"
-                for digit in "123"
+                "unsupported Markdown: backtick in a link; rewrite "
+                f"""'[the paper]({_DOI} "a `x` title")'""",
+                "unsupported Markdown: backtick in a link; rewrite "
+                "'[the paper](`x123`)'",
             ],
-            id="a_destination_holding_code_is_not_stripped",
+            id="unsupported_a_backtick_in_a_link_title_or_destination",
+        ),
+        pytest.param(
+            f"Use \\` then `[the paper]({_DOI})` for Smith in 2022.\n",
+            (_SMITH,),
+            [
+                "unsupported Markdown: escaped backtick; rewrite "
+                f"'Use \\\\` then `[the paper]({_DOI})` for Smith in 2022.'"
+            ],
+            id="unsupported_an_escaped_backtick",
+        ),
+        pytest.param(
+            f"> ## Smith measured it in 2022.\nSee [the paper]({_DOI}).\n",
+            (_SMITH,),
+            [
+                "unsupported Markdown: block quote; rewrite "
+                "'> ## Smith measured it in 2022.'"
+            ],
+            id="unsupported_a_block_quote",
+        ),
+        pytest.param(
+            "The pull is $x = a\n- 2$ here.\n",
+            (ProseNumber("The pull", "2", MODEL),),
+            [
+                "unsupported Markdown: line break inside inline math; rewrite "
+                "'- 2$ here.'"
+            ],
+            id="unsupported_a_marker_line_inside_inline_math",
         ),
         pytest.param(
             "Read ``a ` [the paper](x1)`` first.\n",
