@@ -3,44 +3,52 @@ title: "GPS in Reverse"
 subtitle: "Finding hidden masses with an array of ticking clocks"
 ---
 
-GPS only works because general relativity is wired into it. The satellite
-clocks sit higher in Earth's gravitational well than yours, so they tick
-*fast* (by about 45 microseconds a day) while their orbital speed slows
-them down by about 7. The net drift, roughly 38 microseconds a day, sounds
-like nothing; uncorrected, it would smear your position by kilometers within
-hours. Engineers treat this as a nuisance to be subtracted away.
+Your phone can find you because GPS corrects for Einstein. A GPS
+satellite's clock sits higher in Earth's gravitational well than a clock on
+the ground, so it runs fast, by about 45 microseconds a day; its orbital
+speed slows it by about 7. Left to run freely, the satellite clocks would
+gain about 38 microseconds a day on ground clocks, far more than GPS can
+tolerate, so the system is built to correct for that offset.
 
-But flip the logic around. If gravity changes how fast a clock ticks, then a
-clock's tick rate is a *measurement of gravity*. Scatter clocks through a
-region of space, watch which ones run slow, and you can infer where the
-hidden mass is and how heavy it is, a gravity detector built from nothing
-but timekeeping. This site builds that detector: a
-[forward model](method/notation-and-glossary.qmd#term-forward-model) from
-summed Newtonian potentials and a pedagogical weak-field rate map, a
-[particle filter](method/the-particle-filter.qmd#sec-intro) for the
+GPS treats gravity's effect on time as an error to subtract. This site
+runs the idea backwards. If gravity changes how fast a clock ticks, then a
+clock is a gravity sensor. In the model this site builds, comparing two
+clocks' rates constrains the difference in gravitational potential between
+the places they sit, and clocks that disagree say something about where the
+mass is. How much they say depends on where the clocks are and on a model
+of what might be causing the difference.
+
+The site builds such a model and puts it to work: a
+[forward model](method/notation-and-glossary.qmd#term-forward-model) that
+predicts every clock's rate from summed Newtonian potentials and a
+pedagogical weak-field rate map, and a
+[particle filter](method/the-particle-filter.qmd#sec-intro) that works the
 [inverse problem](method/notation-and-glossary.qmd#term-inverse-problem),
-and a series of increasingly hard detection puzzles.
+from noisy clock readings back to the mass. The physics is a toy, with
+gravity turned up so that the effect is big enough to see.
 
 ```{=html}
 <figure class="replay">
 <video class="light-content" aria-label="Animation: the 2D search" aria-describedby="demo-2d-text" src="media/demo_2d.light.mp4" poster="media/demo_2d.light.png" width="750" height="450" controls playsinline preload="none"></video>
 <video class="dark-content" aria-label="Animation: the 2D search" aria-describedby="demo-2d-text" src="media/demo_2d.dark.mp4" poster="media/demo_2d.dark.png" width="750" height="450" controls playsinline preload="none"></video>
-<figcaption>One simulated run: a particle filter finding a hidden mass on a plane from clock rates alone. Left: the cloud of hypotheses, the eight clocks and the true position. Right: the estimates of x, y and M after each observation.</figcaption>
+<figcaption>One simulated run: a particle filter estimating the position and mass of a hidden mass on a plane from clock rates alone. Left: the cloud of hypotheses, the eight clocks and the true position. Right: the estimates of x, y and M after each observation.</figcaption>
 </figure>
 ```
 
 ::: {#demo-2d-text}
-Before any reading the dots cover the whole square. The first readings pull
-them toward the mass, and by the eighth they are a small cloud around it; the
-three traces at the right narrow at the same time. After 50 readings the run
-ends at x = 1.42 ± 0.11, y = -1.22 ± 0.11 and M = 0.100 ± 0.001, against a true
-x = 1.50, y = -1.00 and M = 0.100. Each ± is one standard deviation of the
-final cloud. In this run the y estimate sits about two of those from the
-truth.
+Before any reading the dots cover the whole square. As readings arrive, the
+line at the top counts them, the dots and their covariance ellipse are redrawn
+after each one, and each of the three traces on the right grows by one point
+per reading. Each clock is filled by how slowly it has run on average so far,
+and the inset at the top left is a fixed zoom on the area around the truth.
+After 50 readings the run ends at x = 1.42 ± 0.11, y = -1.22 ± 0.11 and
+M = 0.100 ± 0.001, against a true x = 1.50, y = -1.00 and M = 0.100. Each ± is
+one standard deviation of the final cloud. In this run the y estimate sits
+about two of those from the truth.
 :::
 
 Here is the whole round trip — simulate noisy clock readings near a hidden
-mass, then recover it:
+mass, then estimate its position and mass:
 
 ```{python}
 #| code-fold: true
@@ -70,23 +78,24 @@ print(f"             M = {m:.3f} ± {sm:.3f} (true 0.100)")
 
 ## Read the idea in eight pages
 
-1. [Clocks as Gravimeters](story/clocks-as-gravimeters.qmd) — time dilation
-   is measured, not theoretical, and a precise clock is a gravity sensor.
-2. [One Clock Is Not Enough](story/one-clock-is-not-enough.qmd) — the
-   mass–distance degeneracy, and how an array breaks it.
-3. [The Search](story/the-search.qmd) — meet the particle filter, the detective
-   of this story.
-4. [Into the Plane](story/where-to-put-the-clocks.qmd) — the same code, one
-   dimension up.
-5. [Point or Blob?](story/point-or-blob.qmd) — inferring a continuous mass
-   distribution.
-6. [Two Hidden Masses](story/two-hidden-masses.qmd) — label switching and
-   what honesty about degeneracies looks like.
-7. [How Many Masses?](story/how-many-masses.qmd) — Bayesian model comparison
-   as automatic Occam's razor.
-8. [Gravitational Echolocation](story/gravitational-echolocation.qmd) — a
-   27-clock "head" senses exterior masses, and we measure how far the sense
-   reaches.
+1. [Clocks as Gravimeters](story/clocks-as-gravimeters.qmd) — Is this
+   real?
+2. [One Clock Is Not Enough](story/one-clock-is-not-enough.qmd) — Near and
+   light, or far and heavy?
+3. [The Search](story/the-search.qmd) — How does a machine do what the last
+   page did by hand?
+4. [Where to Put the Clocks](story/where-to-put-the-clocks.qmd) — Why not a
+   neat row?
+5. [Point or Blob?](story/point-or-blob.qmd) — Is it even a point?
+6. [Two Hidden Masses](story/two-hidden-masses.qmd) — Which is which?
+7. [How Many Masses?](story/how-many-masses.qmd) — Who told you there were
+   two?
+8. [Gravitational Echolocation](story/gravitational-echolocation.qmd) — How
+   far does the sense reach?
+
+The last page closes in real units rather than the toy's, with a question
+about someone who has atomic clocks in her head:
+[could she feel the Sun?](story/gravitational-echolocation.qmd)
 
 Or jump to [Getting Started](reproduce/getting-started.qmd) to run
 everything yourself. Every animation here is a single simulated run;

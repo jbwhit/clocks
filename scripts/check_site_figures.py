@@ -132,14 +132,15 @@ class Fig(NamedTuple):
 EXPECTED_FIGURES: dict[str, tuple[Fig, ...]] = {
     "index.html": (Fig("clip", 450, "demo_2d"),),
     "story/clocks-as-gravimeters.html": (Fig("plot", 420),),
-    "story/one-clock-is-not-enough.html": (Fig("plot", 420),),
+    "story/one-clock-is-not-enough.html": (Fig("plot", 300),),
     "story/the-search.html": (
         Fig("clip", 450, "demo_1d"),
         Fig("plot", 540),
+        Fig("plot", 540),
     ),
     "story/where-to-put-the-clocks.html": (
+        Fig("plot", 400),
         Fig("clip", 450, "demo_2d"),
-        Fig("plot", 540),
     ),
     "story/point-or-blob.html": (Fig("plot", 540), Fig("plot", 420)),
     "story/two-hidden-masses.html": (
@@ -163,6 +164,47 @@ EXPECTED_FIGURES: dict[str, tuple[Fig, ...]] = {
 
 # Page -> the alt text of each of its plots, in plot order; clips are skipped.
 EXPECTED_ALT: dict[str, tuple[str, ...]] = {
+    "story/clocks-as-gravimeters.html": (
+        "Line chart of tick rate against distance from a point mass, in "
+        "simulation units. Three curves, one per mass, labeled M = 0.02, "
+        "M = 0.05 and M = 0.1, each rise toward a horizontal line at a rate of 1 "
+        "as the distance grows. The heavier the mass, the lower its curve.",
+    ),
+    "story/one-clock-is-not-enough.html": (
+        "Three panels side by side with shared axes, position x across and mass M "
+        "up. Each shades how plausible every world is after the first reading, "
+        "relative to the most plausible one, and draws contours enclosing about 50% "
+        "and 90% of the probability. The first panel uses "
+        "the centre clock, the second the centre and right clocks, the third all "
+        "three clocks. In every panel a circle marks the truth and a diamond its "
+        "twin.",
+    ),
+    "story/the-search.html": (
+        "Four panels in a two by two grid, position x across and mass M up, each "
+        "titled with how many readings it follows. The top left panel shows a "
+        "sample of the cloud of hypotheses before any reading, over the whole prior "
+        "box, with an outline marking the weak-field limit. The other three, each "
+        "zoomed to its own range, show the sample over shading and contours of the "
+        "posterior computed on a grid for the same readings, enclosing about 50% "
+        "and 90% of the posterior probability. A circle marks the truth in every "
+        "panel.",
+        "Two stacked line charts sharing a reading axis, position x above and mass "
+        "M below. Each shows the weighted mean of the cloud after every reading, "
+        "inside a shaded band one standard deviation either side, and a "
+        "horizontal line labeled truth at the true value.",
+    ),
+    "story/where-to-put-the-clocks.html": (
+        "Two square panels side by side, position x across and position y up, "
+        "each showing eight clocks as squares, a dot at the true mass position "
+        "and three circles. Every mass position on a circle gives one pair of "
+        "clocks the same ratio of potentials as the true mass, and rings round "
+        "two clocks, in the colour and line style of that circle, mark its "
+        "pair. On the left the clocks are scattered, the three circles run off "
+        "the edge of the box and show only as arcs, and they meet only at the "
+        "true position. On the right the clocks stand in a row along the x "
+        "axis, every circle is centred on the row, and each passes through both "
+        "the true position and a diamond at its mirror image across the row.",
+    ),
     "story/how-many-masses.html": (
         "Strip chart for the one-mass case. For each candidate count, one, two "
         "and three masses, it shows the estimated posterior probability from "
@@ -223,8 +265,52 @@ _OVERALL_RATE = re.compile(
     rf"stratified-bootstrap interval for it is not computed\."
 )
 
+# Page 1's scale sentence (`clocks._scale`): Earth's surface term to one decimal,
+# and the ratio of the model's ceiling to it to one significant figure.
+_SCALE = re.compile(
+    r"At Earth’s surface, \|2Φ/c²\| is about [1-9]\.\d × 10⁻⁹\. This model "
+    r"allows \|2Φ\| up to 0\.1, a ceiling about [1-9] × 10⁷ times Earth’s "
+    r"surface value\."
+)
+
+# Page 2's sentences (`clocks._worlds_figures`): noise-free rates to six
+# decimals, clock positions as `:g` prints them, separations in noise standard
+# deviations to one decimal, and each world inside or outside a 90% region.
+_RATE = r"\d\.\d{6}"
+_X = r"-?\d+(?:\.\d+)?"
+_SIDE = r"(?:inside|outside)"
+_TWIN = re.compile(
+    rf"At the centre clock, both worlds give the noise-free rate {_RATE}\. "
+    rf"At the clock at x = {_X}, they give {_RATE} and {_RATE}, \d+\.\d noise "
+    rf"standard deviations apart; at x = {_X}, {_RATE} and {_RATE}, \d+\.\d "
+    r"apart\."
+)
+_SURVIVING = re.compile(
+    rf"With the centre clock alone, the truth is {_SIDE} the 90% region and its "
+    rf"twin is {_SIDE} it\. With the centre and right clocks, they are {_SIDE} "
+    rf"and {_SIDE}; with all three, {_SIDE} and {_SIDE}\."
+)
+
+# Page 3's sentences (`clocks._worlds_figures`): a count of updates out of the
+# run's readings; spreads as whole percents after the first reading and to one
+# decimal after the last; narrowing factors and √n to one decimal, with the
+# same reading count in all three places.
+_MOVES = re.compile(
+    r"In the run above, that step was taken during \d+ of the \d+ reading updates\."
+)
+_SPREAD_1D = re.compile(
+    r"After the first reading, the standard deviation of the filter’s weighted "
+    r"cloud is \d+% of the true value for x and \d+% for M; after (\d+) readings "
+    r"it is \d+\.\d% and \d+\.\d%\. That is a narrowing by factors of \d+\.\d and "
+    r"\d+\.\d, against √\1 ≈ \d+\.\d for averaging \1 independent, equally noisy "
+    r"readings\."
+)
+
 # Page -> patterns for its computed sentences, in rendered order.
 EXPECTED_PROSE: dict[str, tuple[re.Pattern[str], ...]] = {
+    "story/clocks-as-gravimeters.html": (_SCALE,),
+    "story/one-clock-is-not-enough.html": (_TWIN, _SURVIVING),
+    "story/the-search.html": (_MOVES, _SPREAD_1D),
     "story/how-many-masses.html": (
         _SPREAD,
         _RANKING,

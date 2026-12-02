@@ -22,9 +22,8 @@ already dimension-agnostic. So: how far can this sense reach?
 
 ## What an exterior mass shows the head
 
-Every previous page hid the mass *inside* the sensor array. An exterior
-mass is a harder target: it shifts all twenty-seven clocks by nearly the
-same amount (a common-mode offset, ∝ M/R), and that shared offset is
+An exterior mass is a harder target: it shifts all twenty-seven clocks by
+nearly the same amount (a common-mode offset, ∝ M/R), and that shared offset is
 exactly what the head cannot perceive. Subtract the mean and what remains
 is the *gradient* of the potential across the head — falling off as 1/R²
 — plus the still-fainter curvature that distinguishes "small mass nearby"

@@ -17,10 +17,10 @@ exists so you never have to hunt for where a definition first appeared.
 | $\tau$, $t$ | Proper time vs coordinate time; a clock's tick rate is $d\tau/dt$ | [Clocks as Gravimeters](../story/clocks-as-gravimeters.qmd) |
 | $r$ | Bare $r$ is always a *distance* on this site | [Clocks as Gravimeters](../story/clocks-as-gravimeters.qmd) |
 | $r_c$ | Tick rate of clock $c$ in the filter equations — same letter as distance, distinguished by the clock index | [The Particle Filter](the-particle-filter.qmd) |
-| $r_{ij}$ | Distance from clock $i$ to mass $j$ | [Into the Plane](../story/where-to-put-the-clocks.qmd) |
+| $r_{ij}$ | Distance from clock $i$ to mass $j$ | [Where to Put the Clocks](../story/where-to-put-the-clocks.qmd) |
 | $r_s$ | Schwarzschild radius, $r_s = 2M$ in simulation units | [Units and Scales](units-and-scales.qmd) |
 | $R$ | Range from the clock lattice to an exterior mass; the differential signal falls as $1/R^2$, the curvature term as $1/R^3$ | [Gravitational Echolocation](../story/gravitational-echolocation.qmd) |
-| $x$, $y$ | Mass position coordinates (subscripted $x_1, x_2$ with several masses) | [The Search](../story/the-search.qmd) ($x$); [Into the Plane](../story/where-to-put-the-clocks.qmd) ($y$) |
+| $x$, $y$ | Mass position coordinates (subscripted $x_1, x_2$ with several masses) | [The Search](../story/the-search.qmd) ($x$); [Where to Put the Clocks](../story/where-to-put-the-clocks.qmd) ($y$) |
 | $M$, $M_j$ | Mass (of mass $j$) | [Clocks as Gravimeters](../story/clocks-as-gravimeters.qmd) |
 | $\mu$, $\sigma_{\text{density}}$, $A$ | Center, width, and peak amplitude of a continuous Gaussian mass profile | [Point or Blob?](../story/point-or-blob.qmd) |
 
@@ -73,8 +73,10 @@ averaging for time $\tau$.
   effect this whole site is built on
   ([Clocks as Gravimeters](../story/clocks-as-gravimeters.qmd)).
 - [**Chronometric leveling**]{#term-chronometric-leveling} — surveying
-  height differences by comparing clock rates, as in the Tokyo Skytree
-  experiment ([Clocks as Gravimeters](../story/clocks-as-gravimeters.qmd)).
+  height differences by comparing clock rates. The Tokyo Skytree experiment
+  ran the comparison the other way: it measured the redshift across a height
+  difference that had been surveyed independently
+  ([Clocks as Gravimeters](../story/clocks-as-gravimeters.qmd)).
 - [**Forward model**]{#term-forward-model} — the physics direction:
   from a mass configuration to the clock rates it produces
   ([Clocks as Gravimeters](../story/clocks-as-gravimeters.qmd)).

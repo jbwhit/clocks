@@ -474,7 +474,21 @@ CASES: list[tuple[str, Callable[[Path], None], str]] = [
             'clocks-as-gravimeters.html"',
             'clocks-as-gravimeters.html/.."',
         ),
-        "index.html: sidebar",
+        "does not end in a .html file name",
+    ),
+    (
+        "sidebar-link-empty",
+        _edit(
+            "index.html",
+            _FIRST_LINK,
+            _FIRST_LINK.replace("./story/clocks-as-gravimeters.html", ""),
+        ),
+        "does not end in a .html file name",
+    ),
+    (
+        "landing-list-start-not-one",
+        _edit("index.html", '<ol type="1">', '<ol type="1" start="2">'),
+        "landing: the list starts at 2, not 1",
     ),
     (
         "opening-with-an-image-before-the-sentence",
@@ -615,6 +629,15 @@ CASES: list[tuple[str, Callable[[Path], None], str]] = [
         "last paragraph",
     ),
     (
+        "page-4-last-paragraph-followed-by-another",
+        _edit(
+            "story/where-to-put-the-clocks.html",
+            "</section>",
+            "<p>Afterword.</p></section>",
+        ),
+        "last paragraph",
+    ),
+    (
         "stub-with-fragment-key-only",
         _edit("story/beyond-point-masses.html", '{"":', '{"#x":'),
         "expected a '' key only",
@@ -645,6 +668,27 @@ def test_check_fails_when_the_rendered_structure_breaks(
     captured = capsys.readouterr()
     assert message in captured.err
     assert "Story contract OK" not in captured.out
+
+
+ACCEPTED: list[tuple[str, Callable[[Path], None]]] = [
+    (
+        "landing-list-start-one-is-fine",
+        _edit("index.html", '<ol type="1">', '<ol type="1" start="1">'),
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("mutate",),
+    [(m,) for _, m in ACCEPTED],
+    ids=[name for name, _ in ACCEPTED],
+)
+def test_check_passes_when_the_rendered_structure_stays_valid(
+    out: Path, capsys: pytest.CaptureFixture, mutate: Callable[[Path], None]
+) -> None:
+    mutate(out)
+    assert check.main(out) == 0
+    assert OK_LINE in capsys.readouterr().out
 
 
 def test_check_accepts_an_emphasised_link(out: Path) -> None:

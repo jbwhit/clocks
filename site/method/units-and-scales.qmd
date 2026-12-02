@@ -56,7 +56,7 @@ $1-\sqrt{0.9}\approx5.13\%$; the shipped ground truths are shallower.
 Detecting *anomalies* (a buried density contrast, not the whole planet)
 means resolving fractional rate differences around $10^{-18}$ to
 $10^{-17}$, which is exactly why the
-[gravimeters page](../story/clocks-as-gravimeters.qmd) leads with optical
+[gravimeters page](../story/clocks-as-gravimeters.qmd) turns to optical
 lattice clocks: that is the instrument class where this stops being a toy.
 
 The plain summary: the simulation compresses the dynamic range so the

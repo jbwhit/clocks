@@ -24,6 +24,14 @@ stylesheet, or a script could still hide one. The rendered-site check
 (``scripts/check_site_figures.py``) covers the rendered structure, and the
 contact sheets and the phone-width measurements cover what a visitor sees.
 
+The pages this pull request rewrites (``REWRITTEN_PAGES``) are pinned whole:
+every executable cell, in order, by its options and its program
+(``PAGE_CELLS``), every inline expression, in order and after the cells that
+bind its names (``PAGE_EXPRESSIONS``), and each expression's real sentence
+against its ``EXPECTED_PROSE`` pattern (``PAGE_SENTENCES``). Cells and
+expressions are found by a fence-aware scan, so a cell or expression shown
+inside an example fence does not count as one the page runs.
+
 Clip embeds are pinned whole: each is the text ``_embed_block`` builds from
 ``REPLAY_EMBEDS``, present exactly once and in the table's order, followed by
 its description, and video markup anywhere else on a page is a violation. This
@@ -42,16 +50,18 @@ changes a clip or its page.
 """
 
 import ast
+import builtins
 import html
 import importlib.util
 import re
 import string
 import sys
 import urllib.parse
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 from _page_7_sentences import (
@@ -66,26 +76,27 @@ from _page_7_sentences import (
 from _population_fixtures import MANIFEST, encode, release_document, stratum_passes
 
 import clocks.viz
-from clocks import (
-    ClockArray,
-    InferenceConfig,
-    MassConfig,
-    NoiseConfig,
-    PriorConfig,
-    SimulationConfig,
-    infer,
-    simulate,
-)
+from clocks._circles import LEFT_PAIRS, RIGHT_PAIRS, ROW_X, equal_ratio_figure
 from clocks._clip_parts import standard_deviations
 from clocks._clips import CLIP_HEIGHTS
-from clocks._demos import demo_2d
 from clocks._figures import trace_decimals
+from clocks._grid_posterior import clock_array_of, twin_of_truth
 from clocks._population_study import (
     bands_sentence,
     load_population_study,
     overall_sentence,
 )
 from clocks._replay import Replay, load_replay
+from clocks._scale import scale_sentence
+from clocks._style import style
+from clocks._worlds_figures import (
+    CONTOUR_MASSES,
+    F1_PANELS,
+    moves_sentence,
+    relative_spread_sentence,
+    surviving_sentence,
+    twin_sentence,
+)
 
 _SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "check_site_figures.py"
 _SPEC = importlib.util.spec_from_file_location("check_site_figures", _SCRIPT)
@@ -129,10 +140,10 @@ REPLAY_EMBEDS: dict[str, tuple[Embed, ...]] = {
         Embed(
             "demo_2d",
             "Animation: the 2D search",
-            "One simulated run: a particle filter finding a hidden mass on a plane "
-            "from clock rates alone. Left: the cloud of hypotheses, the eight clocks "
-            "and the true position. Right: the estimates of x, y and M after each "
-            "observation.",
+            "One simulated run: a particle filter estimating the position and mass "
+            "of a hidden mass on a plane from clock rates alone. Left: the cloud of "
+            "hypotheses, the eight clocks and the true position. Right: the "
+            "estimates of x, y and M after each observation.",
         ),
     ),
     "story/the-search.qmd": (
@@ -150,9 +161,9 @@ REPLAY_EMBEDS: dict[str, tuple[Embed, ...]] = {
             "demo_2d",
             "Animation: the 2D search",
             "The 2D search, one simulated run: 8 clocks, one hidden mass, three "
-            "unknowns (x, y, M). Left: the cloud and the clocks, each given a "
-            "stronger fill the slower it runs. Right: the three estimates after "
-            "each observation.",
+            "unknowns (x, y, M). Left: the cloud and the clocks, each clock filled "
+            "by how slowly it has run on average so far. Right: the three "
+            "estimates after each observation.",
         ),
     ),
     "story/two-hidden-masses.qmd": (
@@ -193,7 +204,13 @@ FIGURE_PAGES: tuple[str, ...] = tuple(sorted(set(PLOT_PAGES) | set(REPLAY_EMBEDS
 # may not hold.
 STRAY = re.compile(r"[0-9₀-₉¹²³⁰⁴-⁹]")
 _EXCLUDED_DIRS = {"_output", ".quarto"}
-_CELL = re.compile(r"^```\{python\}[^\n]*\n(.*?)^```[ \t]*$", re.MULTILINE | re.DOTALL)
+# A CommonMark fence line: up to three spaces, then three or more backticks or
+# tildes, then the rest of the line (an opener's info string).
+_FENCE = re.compile(r"^( {0,3})(`{3,}|~{3,})(.*)$")
+# One block-quote marker, with the space after it that belongs to the marker.
+_QUOTE_MARKER = re.compile(r" {0,3}> ?")
+# A line of text, with its newline when it has one.
+_LINE = re.compile(r"[^\n]*\n|[^\n]+")
 _LIST_ENTRY = re.compile(r'^#\|\s{2,}-\s*"(.*)"\s*$')
 _COLOUR_KEYWORDS = frozenset(
     {
@@ -219,9 +236,157 @@ _FORMAT_STRING_CALLS = frozenset(
 )
 
 
+class Fence(NamedTuple):
+    """One fenced block of a page: its info string, its content and its span.
+
+    ``body`` is the text between the opening and closing fence lines, with its
+    trailing newline; ``start`` is the offset of the opening line and ``end``
+    the offset just past the closing fence (before its newline), or the end of
+    the text for a fence that is never closed.
+    """
+
+    info: str
+    body: str
+    start: int
+    end: int
+
+
+def _fenced_blocks(text: str) -> list[Fence]:
+    """Return the top-level fenced blocks of a page, in source order.
+
+    The CommonMark rules: a fence opens on three or more backticks or tildes,
+    indented at most three spaces (a backtick opener's info string may not hold
+    a backtick), and closes only on a line of the same character, at least as
+    long, with nothing after it but whitespace. Everything in between is
+    content, a shorter or other fence included, with up to the opener's own
+    indent removed from each line; a fence never closed runs to the end of the
+    text. Fences inside block quotes are ``_quoted_fences``.
+    """
+    return [block for depth, block in _fences(text) if depth == 0]
+
+
+def _quoted_fences(text: str) -> list[Fence]:
+    """Return the fenced blocks inside block quotes, at any depth, in order.
+
+    A quoted fence's lines carry its quote's markers, which its body leaves
+    out, and it ends where that quote ends if no closing fence comes first.
+    """
+    return [block for depth, block in _fences(text) if depth > 0]
+
+
+def _fences(text: str) -> list[tuple[int, Fence]]:
+    """Return every fenced block with its block-quote depth, in source order.
+
+    List items are not parsed: a fence in one is found only when it is indented
+    at most three spaces, and an indented code block is not a fence.
+    """
+    lines = [
+        (match.start(), match.group(0).removesuffix("\n"), match.group(0)[-1] == "\n")
+        for match in _LINE.finditer(text)
+    ]
+    found = []
+    index = 0
+    while index < len(lines):
+        start, line, _ = lines[index]
+        index += 1
+        depth = _quote_depth(line)
+        opener = _FENCE.match(_unquoted(line, depth) or "")
+        if opener is None:
+            continue
+        indent, fence, info = opener.groups()
+        if fence[0] == "`" and "`" in info:
+            continue
+        body, end = [], len(text)
+        while index < len(lines):
+            inner = _unquoted(lines[index][1], depth)
+            if inner is None:
+                end = lines[index - 1][0] + len(lines[index - 1][1])
+                break
+            index += 1
+            closer = _FENCE.match(inner)
+            if (
+                closer is not None
+                and closer.group(2)[0] == fence[0]
+                and len(closer.group(2)) >= len(fence)
+                and not closer.group(3).strip()
+            ):
+                end = lines[index - 1][0] + len(lines[index - 1][1])
+                break
+            spaces = len(inner) - len(inner.lstrip(" "))
+            newline = "\n" if lines[index - 1][2] else ""
+            body.append(inner[min(spaces, len(indent)) :] + newline)
+        found.append((depth, Fence(info.strip(), "".join(body), start, end)))
+    return found
+
+
+def _quote_depth(line: str) -> int:
+    depth = 0
+    line = _expanded_prefix(line)
+    while (marker := _QUOTE_MARKER.match(line)) is not None:
+        line = line[marker.end() :]
+        depth += 1
+    return depth
+
+
+def _unquoted(line: str, depth: int) -> str | None:
+    """The line without its first *depth* quote markers; None if it has fewer.
+
+    Inside a quote, tabs in the markers and the indent after them count as
+    columns, to the next multiple of four, as CommonMark counts them: ``>``
+    and a tab leave two columns of indent before the content.
+    """
+    if depth == 0:
+        return line
+    line = _expanded_prefix(line)
+    for _ in range(depth):
+        marker = _QUOTE_MARKER.match(line)
+        if marker is None:
+            return None
+        line = line[marker.end() :]
+    return line
+
+
+def _expanded_prefix(line: str) -> str:
+    """The line with the tabs among its leading spaces and ``>`` expanded."""
+    prefix = re.match(r"[ \t>]*", line).group(0)
+    return prefix.expandtabs(4) + line[len(prefix) :]
+
+
+def _python_blocks(text: str) -> list[Fence]:
+    """Return the top-level blocks whose info string starts with ``{python}``."""
+    return [
+        block for block in _fenced_blocks(text) if block.info.startswith("{python}")
+    ]
+
+
+def _masked_cells(text: str) -> str:
+    """The text with every ``{python}`` block blanked, keeping offsets and lines.
+
+    Other fenced blocks stay: a shell example shown on a page is prose there.
+    """
+    return _masked(text, _python_blocks(text))
+
+
+def _masked_fences(text: str) -> str:
+    """The text with every fenced block blanked, of any language.
+
+    Every scan that collects a page's inline expressions reads this, so an
+    expression shown inside an example fence, a quoted one included, cannot
+    count as one the page runs. The prose checks read ``_masked_cells`` instead.
+    """
+    return _masked(text, [block for _, block in _fences(text)])
+
+
+def _masked(text: str, blocks: Sequence[Fence]) -> str:
+    for block in blocks:
+        blank = re.sub(r"[^\n]", " ", text[block.start : block.end])
+        text = text[: block.start] + blank + text[block.end :]
+    return text
+
+
 def _python_cells(path: Path) -> list[str]:
     """Return the text of each executable ```{python} cell in a page."""
-    return _CELL.findall(path.read_text(encoding="utf-8"))
+    return [block.body for block in _python_blocks(path.read_text(encoding="utf-8"))]
 
 
 def _plot_cells(path: Path) -> list[str]:
@@ -233,6 +398,22 @@ def _plot_cells(path: Path) -> list[str]:
 FIGURE_FUNCTION_HEIGHTS: dict[str, int] = {
     "density_figure": 540,
     "range_study_figure": 540,
+}
+# Heights of the figures drawn by builders a page imports from a private module
+# (CSS pixels), by name, and the replay archive each is drawn on. Only
+# ``_cell_height`` reads them: the facade-only builder pins do not.
+PRIVATE_FIGURE_MODULES: tuple[str, ...] = ("clocks._worlds_figures", "clocks._circles")
+PRIVATE_FIGURE_HEIGHTS: dict[str, int] = {
+    "surviving_worlds_figure": 300,
+    "search_frames_figure": 540,
+    "convergence_figure": 540,
+    "equal_ratio_figure": 400,
+}
+PRIVATE_FIGURE_ARCHIVES: dict[str, str] = {
+    "surviving_worlds_figure": "demo_1d",
+    "search_frames_figure": "demo_1d",
+    "convergence_figure": "demo_1d",
+    "equal_ratio_figure": "demo_2d",
 }
 
 # Retired image files and library modules that draw figures; later tasks add to
@@ -249,6 +430,8 @@ RETIRED_ASSETS: tuple[str, ...] = (
 )
 LIBRARY_DRAWING_MODULES: tuple[str, ...] = (
     "src/clocks/_figures.py",
+    "src/clocks/_worlds_figures.py",
+    "src/clocks/_circles.py",
     "src/clocks/_demos/demo_density.py",
     "src/clocks/_echo_study.py",
     "src/clocks/_model_study.py",
@@ -456,7 +639,30 @@ def _cell_height(cell: str) -> int:
     builders = _facade_builders(cell)
     if builders:
         return FIGURE_FUNCTION_HEIGHTS[builders[0]]
+    private = _private_builders(cell)
+    if private:
+        return PRIVATE_FIGURE_HEIGHTS[private[0]]
     return 540 if "figsize=(7.5, 5.4)" in cell else 420
+
+
+def _private_builders(cell: str) -> list[str]:
+    """Return the ``PRIVATE_FIGURE_HEIGHTS`` names the cell calls, in source order."""
+    calls = sorted(
+        (node.lineno, node.col_offset, name)
+        for node in ast.walk(ast.parse(cell))
+        if isinstance(node, ast.Call)
+        and (name := _call_name(node)) in PRIVATE_FIGURE_HEIGHTS
+    )
+    return [name for _, _, name in calls]
+
+
+def _call_name(call: ast.Call) -> str | None:
+    """The called name: ``f`` for ``f()`` and for ``module.f()``."""
+    if isinstance(call.func, ast.Name):
+        return call.func.id
+    if isinstance(call.func, ast.Attribute):
+        return call.func.attr
+    return None
 
 
 def _retired_asset_mentions(text: str, retired: Sequence[str]) -> list[str]:
@@ -1102,9 +1308,9 @@ def _page_figures(text: str, page: str) -> list[tuple[str, int, str | None]]:
     ``REPLAY_EMBEDS`` lists for the page is ``("clip", height, clip)``.
     """
     found: list[tuple[int, tuple[str, int, str | None]]] = [
-        (match.start(), ("plot", _cell_height(match.group(1)), None))
-        for match in _CELL.finditer(text)
-        if _is_plot_cell(match.group(1))
+        (block.start, ("plot", _cell_height(block.body), None))
+        for block in _python_blocks(text)
+        if _is_plot_cell(block.body)
     ]
     for embed in REPLAY_EMBEDS.get(page, ()):
         block = _embed_block(embed, page)
@@ -1474,22 +1680,66 @@ def _against_true_values(replay: Replay) -> str:
 
 
 def _sentences_1d(replay: Replay) -> list[str]:
-    sd = standard_deviations(replay)
+    """Every sentence of the 1D description, in order (a whole description)."""
     cloud = replay.arrays["cloud"][0]
     for j, (lo, hi) in enumerate(replay.meta["prior_ranges"]):
-        # "span the prior range": the dots reach within 5% of both ends
+        # "reaching near both ends": the dots reach within 5% of each end
         assert cloud[:, j].min() - lo < 0.05 * (hi - lo)
         assert hi - cloud[:, j].max() < 0.05 * (hi - lo)
-    assert sd[1, 0] < 0.1 * sd[0, 0]  # "a narrow band" after the first reading
-    return [_run_ends(replay) + _against_a_true(replay)]
+    assert replay.meta["param_names"] == ["x", "M"]  # "positions" and "masses"
+    return [
+        # checked: the prior-range assertions above ("near both ends")
+        "Before any reading the dots spread over the prior range, reaching near "
+        "both ends of it in position and in mass.",
+        # structural: what the clip draws as readings arrive
+        "As readings arrive, the title counts them, the cloud is redrawn after "
+        "each one, and the traces on the right grow by one point per reading.",
+        # structural: the slowing panel's marks, clock by clock; the measured
+        # one is hidden at row 0, which has no reading
+        "Under the cloud, clock by clock, marks show the true slowing, the "
+        "slowing the filter predicts and, once there is a reading, the measured "
+        "slowing, averaged over the readings so far.",
+        # checked: built from the archive's last row and its truth
+        _run_ends(replay) + _against_a_true(replay),
+        # checked: _run_ends prints the final row's standard deviations
+        "Each ± is one standard deviation of the final cloud: how far the "
+        "surviving hypotheses still disagree in this one run, not an error bar "
+        "over many runs.",
+    ]
 
 
 def _sentences_2d(replay: Replay) -> list[str]:
+    """Every sentence of the 2D description, in order (a whole description)."""
+    cloud = replay.arrays["cloud"][0]
+    ranges = replay.meta["prior_ranges"]
+    assert ranges[0] == ranges[1]  # the box is a "square"
+    for j, (lo, hi) in enumerate(ranges[:2]):
+        # "cover the whole square": the dots reach within 5% of each end
+        assert cloud[:, j].min() - lo < 0.05 * (hi - lo)
+        assert hi - cloud[:, j].max() < 0.05 * (hi - lo)
     sd = standard_deviations(replay)
     mean, truth = replay.arrays["mean"][-1], replay.arrays["true_params"]
-    assert sd[8, :2].max() < 0.1 * sd[0, :2].min()  # "by the eighth"
+    assert replay.meta["param_names"][1] == "y"
     assert 1.5 < abs(mean[1] - truth[1]) / sd[-1, 1] < 2.5  # "about two of those"
-    return [_run_ends(replay) + _against_a_true(replay)]
+    traces = COUNT[len(replay.meta["param_names"])]
+    return [
+        # checked: the x and y span assertions above
+        "Before any reading the dots cover the whole square.",
+        # structural: what the clip redraws as readings arrive; the trace count
+        # is one per parameter
+        "As readings arrive, the line at the top counts them, the dots and their "
+        "covariance ellipse are redrawn after each one, and each of the "
+        f"{traces} traces on the right grows by one point per reading.",
+        # structural: the clock fill and the fixed inset
+        "Each clock is filled by how slowly it has run on average so far, and "
+        "the inset at the top left is a fixed zoom on the area around the truth.",
+        # checked: built from the archive's last row and its truth
+        _run_ends(replay) + _against_a_true(replay),
+        # checked: _run_ends prints the final row's standard deviations
+        "Each ± is one standard deviation of the final cloud.",
+        # checked: the "about two of those" assertion above
+        "In this run the y estimate sits about two of those from the truth.",
+    ]
 
 
 def _sentences_multi_mass(replay: Replay) -> list[str]:
@@ -1555,8 +1805,11 @@ def _sentences_echolocation(replay: Replay) -> list[str]:
     ]
 
 
-# Clip -> the sentences of its description that hold a number, built from the
-# archive (with the qualitative words checked against it on the way).
+# Clip -> the sentences of its description, built from the archive (with the
+# qualitative words checked against it on the way). For a clip in
+# ``WHOLE_DESCRIPTION_CLIPS`` that is every sentence, in order: each one either
+# checked against the archive or a structural literal saying what the clip
+# draws. For the others it is only the sentences that hold a number.
 DESCRIPTION_SENTENCES = {
     "demo_1d": _sentences_1d,
     "demo_2d": _sentences_2d,
@@ -1572,19 +1825,108 @@ EMBED_CASES = [
 ]
 
 
+# The clips whose description must be exactly its pinned sentences. The rest
+# keep the older rule: their numeric sentences are pinned and no other digit is.
+WHOLE_DESCRIPTION_CLIPS = frozenset({"demo_1d", "demo_2d"})
+
+
+def _description_text_violations(
+    clip: str, description: str, sentences: Sequence[str]
+) -> list[str]:
+    """Return how a whitespace-folded description departs from its sentences.
+
+    For a clip in ``WHOLE_DESCRIPTION_CLIPS`` the description must equal the
+    sentences joined by single spaces, in order, so a reordered, added or
+    edited sentence is a violation. For any other clip, the pinned sentences
+    are removed and the rest may hold no digit (``_without`` raises when a
+    pinned sentence is missing).
+    """
+    if clip in WHOLE_DESCRIPTION_CLIPS:
+        whole = " ".join(sentences)
+        if description == whole:
+            return []
+        return [f"{clip}: description {description!r} is not {whole!r}"]
+    stray = STRAY.findall(_without(description, sentences))
+    return [f"{clip}: unpinned digits {stray}"] if stray else []
+
+
 @pytest.mark.parametrize(("page", "embed"), EMBED_CASES)
 def test_description_numbers_are_the_archives(page: str, embed: Embed) -> None:
-    """Only this catches a description whose numbers belong to another run, or
-    a number added to a description without a check."""
+    """Only this catches a description whose numbers belong to another run, a
+    number added to a description without a check, or, for a whole-description
+    clip, any sentence added, dropped, reordered or edited."""
     text = (SITE / page).read_text(encoding="utf-8")
     description = _descriptions(text)[_description_id(embed.clip)]
     replay = load_replay(ARCHIVES / f"{embed.clip}.npz")
     sentences = DESCRIPTION_SENTENCES[embed.clip](replay)
-    assert STRAY.search(_without(description, sentences)) is None
+    assert _description_text_violations(embed.clip, description, sentences) == []
+
+
+def _edited_1d(edit: str) -> str:
+    """The real 1D sentences, joined, with one kind of edit applied."""
+    sentences = _sentences_1d(_demo_1d())
+    if edit == "swapped":
+        sentences[1], sentences[2] = sentences[2], sentences[1]
+    elif edit == "added":
+        sentences.insert(3, "The cloud then settles around the truth.")
+    elif edit == "one_word":
+        sentences[2] = sentences[2].replace("predicts", "expects")
+    return " ".join(sentences)
+
+
+@pytest.mark.parametrize("edit", ["swapped", "added", "one_word"])
+def test_a_whole_description_refuses_an_edit(edit: str) -> None:
+    sentences = _sentences_1d(_demo_1d())
+    edited = _edited_1d(edit)
+    assert edited != " ".join(sentences)
+    assert _description_text_violations("demo_1d", " ".join(sentences), sentences) == []
+    assert _description_text_violations("demo_1d", edited, sentences) != []
+
+
+def test_a_legacy_description_still_refuses_a_stray_number() -> None:
+    assert "demo_multi_mass" not in WHOLE_DESCRIPTION_CLIPS
+    pinned = ["It ends at x = 1.5."]
+    assert (
+        _description_text_violations(
+            "demo_multi_mass", "B. It ends at x = 1.5.", pinned
+        )
+        == []
+    )
+    assert _description_text_violations(
+        "demo_multi_mass", "It ends at x = 1.5. B 2.", pinned
+    ) == ["demo_multi_mass: unpinned digits ['2']"]
+
+
+def test_every_whole_description_clip_has_sentences() -> None:
+    assert WHOLE_DESCRIPTION_CLIPS <= set(DESCRIPTION_SENTENCES)
+
+
+COUNT = {3: "three", 8: "eight"}
+
+
+def test_the_1d_caption_is_the_archives() -> None:
+    """Only this catches the 1D caption naming the wrong clock count or
+    parameters; the rest of it is structural, describing what the clip draws."""
+    replay = _demo_1d()
+    clock_positions = replay.arrays["clock_positions"]
+    assert clock_positions.shape[1] == 1  # "The 1D search"
+    expected = (
+        "The 1D search, one simulated run. Left: the cloud of hypotheses in "
+        f"position and mass, above the {COUNT[clock_positions.shape[0]]} clocks "
+        "and, clock by clock, the true, predicted and measured slowing. Right: "
+        f"the estimates of {_listing(replay.meta['param_names'])} after each "
+        "observation."
+    )
+    (embed,) = REPLAY_EMBEDS["story/the-search.qmd"]
+    assert embed.caption == expected
 
 
 def test_the_two_2d_descriptions_are_the_same() -> None:
-    """Only this catches one of the two being edited alone (decision D24)."""
+    """Decision D24, stated directly: the landing and page 4 show one 2D
+    description. ``test_description_numbers_are_the_archives`` also catches
+    either being edited alone, since both must equal the archive's sentences;
+    this test keeps the two tied even if that whole-description rule is
+    relaxed."""
     landing = _descriptions((SITE / "index.qmd").read_text(encoding="utf-8"))
     plane = _descriptions(
         (SITE / "story/where-to-put-the-clocks.qmd").read_text("utf-8")
@@ -1592,81 +1934,31 @@ def test_the_two_2d_descriptions_are_the_same() -> None:
     assert landing["demo-2d-text"] == plane["demo-2d-text"]
 
 
-def _plane_cell() -> str:
-    (cell,) = _plot_cells(SITE / "story/where-to-put-the-clocks.qmd")
-    return cell
-
-
-def test_the_plane_cell_uses_the_demos_truth() -> None:
-    """Only this catches the page's cell left at the old truth."""
-    cell = _plane_cell()
-
-    assert f"masses=np.array([{demo_2d.TRUE_M:.2f}])" in cell
-    assert f"positions=np.array([[{demo_2d.TRUE_X}, {demo_2d.TRUE_Y}]])" in cell
-    assert "mass_range=(0.005, 0.15)" in cell
-    assert "n_observations=25, seed=42" in cell
-    assert "n_particles=500" in cell
-
-
-def test_the_plane_cells_knot_is_offset_by_about_its_width() -> None:
-    """The cell's run, from its literals with the demo's mass: the cloud's
-    centre lies about one spread from the true position (0.94 at M = 0.10), and
-    the page says so rather than calling it a knot at the truth."""
-    clock_array = ClockArray(
-        positions=np.array(
-            [
-                [-4.0, 0.0],
-                [-2.0, 3.0],
-                [1.0, 4.0],
-                [4.0, 2.0],
-                [5.0, -1.0],
-                [2.0, -4.0],
-                [-1.0, -3.0],
-                [-3.0, -1.5],
-            ]
-        ),
-        track_offset=3.0,
+def test_the_2d_captions_are_the_archives() -> None:
+    """Only this catches either 2D caption naming the wrong clock, mass or
+    unknown count, or the wrong parameters; the rest of each is structural,
+    describing what the clip draws."""
+    replay = load_replay(ARCHIVES / "demo_2d.npz")
+    clocks = replay.arrays["clock_positions"].shape[0]
+    names = replay.meta["param_names"]
+    assert replay.arrays["clock_positions"].shape[1] == 2  # "2D", "on a plane"
+    assert names == ["x", "y", "M"]  # the position and mass of "one" mass
+    page_4 = (
+        f"The 2D search, one simulated run: {clocks} clocks, one hidden mass, "
+        f"{COUNT[len(names)]} unknowns ({', '.join(names)}). Left: the cloud and "
+        "the clocks, each clock filled by how slowly it has run on average so "
+        f"far. Right: the {COUNT[len(names)]} estimates after each observation."
     )
-    noise = NoiseConfig(observation_std=0.005)
-    truth = MassConfig(
-        positions=np.array([[demo_2d.TRUE_X, demo_2d.TRUE_Y]]),
-        masses=np.array([demo_2d.TRUE_M]),
+    landing = (
+        "One simulated run: a particle filter estimating the position and mass of "
+        "a hidden mass on a plane from clock rates alone. Left: the cloud of "
+        f"hypotheses, the {COUNT[clocks]} clocks and the true position. Right: "
+        f"the estimates of {_listing(names)} after each observation."
     )
-    sim = simulate(
-        SimulationConfig(
-            clock_array=clock_array,
-            ground_truth=truth,
-            noise=noise,
-            n_observations=25,
-            seed=42,
-        )
-    )
-    result = infer(
-        sim.observations,
-        InferenceConfig(
-            clock_array=clock_array,
-            noise=noise,
-            prior=PriorConfig(position_range=(-8.0, 8.0), mass_range=(0.005, 0.15)),
-            n_particles=500,
-            n_masses=1,
-            ess_target=0.8,
-            rejuvenation_steps=2,
-            proposal_scale=2.38,
-            seed=42,
-        ),
-    )
-    offset = np.hypot(*(result.posterior_mean[:2] - truth.positions[0]))
-    ratio = offset / np.mean(result.posterior_std[:2])
-    page = " ".join(
-        (SITE / "story/where-to-put-the-clocks.qmd").read_text("utf-8").split()
-    )
-
-    assert 0.5 < ratio < 1.5
-    assert (
-        "to a small knot beside the true position, offset from it by about its own "
-        "width"
-    ) in page
-    assert "tight knot at the truth" not in page
+    (page_embed,) = REPLAY_EMBEDS["story/where-to-put-the-clocks.qmd"]
+    (landing_embed,) = REPLAY_EMBEDS["index.qmd"]
+    assert page_embed.caption == page_4
+    assert landing_embed.caption == landing
 
 
 def test_the_model_caption_counts_the_archives_observations() -> None:
@@ -1992,19 +2284,21 @@ def _comment_lines(text: str) -> list[str]:
     return [line.strip() for line in text.splitlines() if line.strip().startswith("#")]
 
 
-def _builder_cell_option_violations(cell: str, program: str) -> list[str]:
-    """Return how a builder cell's header and comments depart from the pin.
+def _page_cell_violations(cell: str, program: str) -> list[str]:
+    """Return how a plot cell's header and comments depart from the pin.
 
     The first five lines must be, by position, ``#| code-fold: true``,
     ``#| renderings: [light, dark]``, ``#| fig-cap:`` and two identical caption
-    entries. Every other comment line of the cell, whatever follows its ``#``,
+    entries. Lines 6-8 are either not an alt block, or exactly ``#| fig-alt:``
+    and two identical alt entries. Every other comment line of the cell (from
+    line 9 after an alt block, line 6 without one), whatever follows its ``#``,
     must be one of ``program``'s comment lines, in order, so no spelling of an
     option marker can be missed. A trailing comment on a code line is not a
     comment line here, and cannot be an option: Quarto reads options only from
     the whole lines at the very top of a cell (its pattern is ``^#\\s*\\| ?``).
     """
     lines = cell.splitlines()
-    head = [*lines[:5], *[""] * (5 - len(lines[:5]))]
+    head = [*lines[:8], *[""] * (8 - len(lines[:8]))]
     messages = [
         f"line {number} is not {text!r}"
         for number, text in enumerate(_OPTION_LINES, start=1)
@@ -2020,9 +2314,29 @@ def _builder_cell_option_violations(cell: str, program: str) -> list[str]:
         captions[0] != captions[1]
     ):
         messages.append("the two captions differ")
-    actual = _comment_lines("\n".join(lines[5:]))
+    has_alt = head[5] == "#| fig-alt:"
+    if has_alt:
+        alts = head[6:8]
+        messages += [
+            f"line {number} is not an alt entry"
+            for number, line in enumerate(alts, start=7)
+            if not _CAPTION_LINE.match(line)
+        ]
+        if all(_CAPTION_LINE.match(line) for line in alts) and alts[0] != alts[1]:
+            messages.append("the two alt entries differ")
+    rest = "\n".join(lines[8 if has_alt else 5 :])
+    return messages + _comment_line_violations(rest, program)
+
+
+def _comment_line_violations(rest: str, program: str) -> list[str]:
+    """Return how the comment lines of a cell's ``rest`` depart from ``program``'s.
+
+    Each comment line, whatever follows its ``#``, must be one of the
+    program's, and the program's must all be there, in order.
+    """
+    actual = _comment_lines(rest)
     expected = _comment_lines(program)
-    messages += [
+    messages = [
         f"unexpected comment line: {line!r}" for line in actual if line not in expected
     ]
     messages += [
@@ -2042,6 +2356,8 @@ _CANONICAL_OPTIONS = (
 )
 _SMALL_PROGRAM = "# A note.\nx = 1\n"
 _CANONICAL_CELL = _CANONICAL_OPTIONS + _SMALL_PROGRAM
+_ALT_BLOCK = '#| fig-alt:\n#|   - "An alt."\n#|   - "An alt."\n'
+_ALT_CELL = _CANONICAL_OPTIONS + _ALT_BLOCK + _SMALL_PROGRAM
 
 
 @pytest.mark.parametrize(
@@ -2138,12 +2454,43 @@ _CANONICAL_CELL = _CANONICAL_OPTIONS + _SMALL_PROGRAM
             [],
             id="trailing_comment_is_not_a_comment_line",
         ),
+        pytest.param(_ALT_CELL, [], id="alt"),
+        pytest.param(
+            _ALT_CELL.replace('#|   - "An alt."\n', '#|   - "Another."\n', 1),
+            ["the two alt entries differ"],
+            id="alt_entries_differ",
+        ),
+        pytest.param(
+            _ALT_CELL.replace('#|   - "An alt."\n', "", 1),
+            ["line 8 is not an alt entry", "missing comment line: '# A note.'"],
+            id="one_alt_entry",
+        ),
+        pytest.param(
+            _ALT_CELL.replace('#|   - "An alt."\n', ""),
+            [
+                "line 7 is not an alt entry",
+                "line 8 is not an alt entry",
+                "missing comment line: '# A note.'",
+            ],
+            id="no_alt_entry",
+        ),
+        pytest.param(
+            "#| code-fold: true\n#| renderings: [light, dark]\n"
+            + _ALT_BLOCK
+            + _CANONICAL_OPTIONS.split("\n", 2)[2]
+            + _SMALL_PROGRAM,
+            [
+                "line 3 is not '#| fig-cap:'",
+                "unexpected comment line: '#| fig-cap:'",
+                "unexpected comment line: '#|   - \"A caption.\"'",
+                "unexpected comment line: '#|   - \"A caption.\"'",
+            ],
+            id="alt_before_caption",
+        ),
     ],
 )
-def test_builder_cell_options_are_exactly_the_three(
-    cell: str, expected: list[str]
-) -> None:
-    assert _builder_cell_option_violations(cell, _SMALL_PROGRAM) == expected
+def test_page_cell_violations(cell: str, expected: list[str]) -> None:
+    assert _page_cell_violations(cell, _SMALL_PROGRAM) == expected
 
 
 @pytest.mark.parametrize(
@@ -2160,11 +2507,13 @@ def test_builder_cell_is_exactly_its_pinned_program(builder: str) -> None:
     deliberate change to this test. The program is compared by syntax tree, so
     spacing inside a statement does not matter and every statement, name,
     literal and argument does; the option block and every comment line are
-    compared as text, by ``_builder_cell_option_violations``.
+    compared as text, by ``_page_cell_violations``. That check takes the five
+    header lines and an optional ``fig-alt`` block after them; these two cells
+    have none today, but an alt block added to one would pass this test.
     """
     page, cell = _builder_cell(builder)
     program = BUILDER_CELL_PROGRAMS[builder]
-    assert _builder_cell_option_violations(cell, program) == []
+    assert _page_cell_violations(cell, program) == []
     assert ast.dump(ast.parse(cell)) == ast.dump(ast.parse(program))
 
     literals = [
@@ -2243,11 +2592,6 @@ _DESCRIPTION_DIV = re.compile(
 )
 
 
-def _masked_cells(text: str) -> str:
-    """The text with every ``{python}`` cell blanked, keeping offsets and lines."""
-    return _CELL.sub(lambda match: re.sub(r"[^\n]", " ", match.group(0)), text)
-
-
 def _bound_names(tree: ast.AST) -> list[str]:
     """Every name a cell binds, wherever it binds it (``ast.walk``, not ``body``)."""
     names: list[str] = []
@@ -2295,7 +2639,7 @@ def _aliased_imports(source: str) -> list[str]:
 
 def test_page_7_imports_bind_each_name_to_itself() -> None:
     text = (SITE / PAGE_7).read_text(encoding="utf-8")
-    cells = [match.group(1) for match in _CELL.finditer(text)]
+    cells = [block.body for block in _python_blocks(text)]
     assert any("clocks._model_study" in cell for cell in cells)
     assert [name for cell in cells for name in _aliased_imports(cell)] == []
 
@@ -2309,10 +2653,10 @@ def test_the_alias_guard_catches_a_swapped_case() -> None:
 
 def test_page_7_computes_each_study_before_using_it() -> None:
     text = (SITE / PAGE_7).read_text(encoding="utf-8")
-    cells = [(match.start(), match.group(1)) for match in _CELL.finditer(text)]
+    cells = [(block.start, block.body) for block in _python_blocks(text)]
     inline = [
         (match.start(), match.group(1))
-        for match in _INLINE.finditer(_masked_cells(text))
+        for match in _INLINE.finditer(_masked_fences(text))
     ]
     assert [expression for _, expression in inline] == PAGE_7_EXPRESSIONS
 
@@ -2372,7 +2716,7 @@ def _page_7_prose() -> str:
     text = text.replace(block, "\n")
     text, count = _DESCRIPTION_DIV.subn("\n", text)
     assert count == 1
-    text = _INLINE.sub(" ", _CELL.sub("\n", text))
+    text = _INLINE.sub(" ", _masked_cells(text))
     return " ".join(text.split())
 
 
@@ -2424,17 +2768,6 @@ def test_page_7_new_prose_makes_no_exact_claim() -> None:
 
 REAL_ALT = check_site_figures.EXPECTED_ALT
 REAL_PROSE = check_site_figures.EXPECTED_PROSE
-
-
-def test_page_7_alt_manifest_is_the_pages_fig_alt() -> None:
-    assert PAGE_7_HTML in REAL_ALT
-    alts = []
-    for cell in _plot_cells(SITE / PAGE_7):
-        entries = _option_entries(cell, "fig-alt")
-        assert len(entries) == 2 and entries[0], entries
-        assert entries[0] == entries[1]
-        alts.append(entries[0])
-    assert REAL_ALT[PAGE_7_HTML] == tuple(alts)
 
 
 def test_page_7_copy_counts_follow_the_study_constants() -> None:
@@ -2623,15 +2956,26 @@ def test_population_imports_bind_each_name_to_itself() -> None:
 
 
 def test_population_loads_the_study_before_using_it() -> None:
+    _assert_population_order((SITE / POPULATION_PAGE).read_text(encoding="utf-8"))
+
+
+def test_population_order_ignores_an_expression_shown_in_a_fence() -> None:
     text = (SITE / POPULATION_PAGE).read_text(encoding="utf-8")
-    cells = [(match.start(), match.group(1)) for match in _CELL.finditer(text)]
+    example = "\n```markdown\nIt is `{python} bands_sentence(study)` here.\n```\n"
+    end = text.index("\n## Locked Python dependencies")
+    _assert_population_order(text[:end] + example + text[end:])
+
+
+def _assert_population_order(text: str) -> None:
+    cells = [(block.start, block.body) for block in _python_blocks(text)]
     inline = [
         (match.start(), match.group(1))
-        for match in _INLINE.finditer(_masked_cells(text))
+        for match in _INLINE.finditer(_masked_fences(text))
     ]
     assert [expression for _, expression in inline] == POPULATION_EXPRESSIONS
+    masked = _masked_fences(text)
     for expression in POPULATION_EXPRESSIONS:
-        assert text.count(f"`{{python}} {expression}`") == 1
+        assert masked.count(f"`{{python}} {expression}`") == 1
 
     homes: dict[str, list[int]] = {name: [] for name in POPULATION_ASSIGNMENTS}
     for index, (_, cell) in enumerate(cells):
@@ -2691,7 +3035,7 @@ def _population_prose_digits(subsection: str) -> list[str]:
             POPULATION_PROVENANCE,
         ),
     )
-    for cell in _CELL.findall(subsection):
+    for cell in (block.body for block in _python_blocks(subsection)):
         if _is_plot_cell(cell):
             remainder += " ".join(
                 _option_entries(cell, "fig-cap") + _option_entries(cell, "fig-alt")
@@ -2721,15 +3065,6 @@ def test_population_prose_digit_guard(prose: str, digits: list[str]) -> None:
     end = text.index("\n## Locked Python dependencies")
     text = text[:end] + prose + "\n\n" + text[end:]
     assert _population_prose_digits(_population_subsection(text)) == digits
-
-
-def test_population_alt_manifest_is_the_pages_fig_alt() -> None:
-    assert POPULATION_HTML in REAL_ALT
-    cells = _plot_cells(SITE / POPULATION_PAGE)
-    assert len(cells) == 1
-    entries = _option_entries(cells[0], "fig-alt")
-    assert len(entries) == 2 and entries[0] and entries[0] == entries[1]
-    assert REAL_ALT[POPULATION_HTML] == (entries[0],)
 
 
 @pytest.fixture(
@@ -2773,3 +3108,1097 @@ def test_population_bands_pattern_requires_exactly_six_bands(
     pattern = REAL_PROSE[POPULATION_HTML][0]
     assert not pattern.fullmatch(f"{first_five}, {ending}")
     assert not pattern.fullmatch(f"{first_five}; {last_band}; {last}")
+
+
+# --- page 1: the scale sentence -----------------------------------------------
+
+
+def test_scale_pattern_fits_the_sentence() -> None:
+    assert check_site_figures._SCALE.fullmatch(scale_sentence())
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [("about 1.4 ×", "about 1.40 ×"), ("about 7 ×", "about 70 ×")],
+    ids=["surface_term_to_two_decimals", "ceiling_to_two_figures"],
+)
+def test_scale_pattern_refuses_a_wider_number(old: str, new: str) -> None:
+    sentence = scale_sentence()
+    widened = sentence.replace(old, new)
+    assert widened != sentence
+    assert not check_site_figures._SCALE.fullmatch(widened)
+
+
+# --- page 2: the twin and surviving sentences ----------------------------------
+
+
+def _demo_1d() -> Replay:
+    return load_replay(ARCHIVES / "demo_1d.npz")
+
+
+def test_twin_pattern_fits_the_sentence() -> None:
+    assert check_site_figures._TWIN.fullmatch(twin_sentence(_demo_1d()))
+
+
+@pytest.mark.parametrize("index", range(5))
+def test_twin_pattern_refuses_a_rate_with_five_decimals(index: int) -> None:
+    sentence = twin_sentence(_demo_1d())
+    rates = list(re.finditer(r"\d\.\d{6}", sentence))
+    assert len(rates) == 5
+    rate = rates[index]
+    shortened = sentence[: rate.end() - 1] + sentence[rate.end() :]
+    assert not check_site_figures._TWIN.fullmatch(shortened)
+
+
+def test_surviving_pattern_fits_the_sentence() -> None:
+    assert check_site_figures._SURVIVING.fullmatch(surviving_sentence(_demo_1d()))
+
+
+@pytest.mark.parametrize("index", range(6))
+def test_surviving_pattern_refuses_another_word(index: int) -> None:
+    sentence = surviving_sentence(_demo_1d())
+    words = list(re.finditer(r"\b(?:inside|outside)\b", sentence))
+    assert len(words) == 6
+    word = words[index]
+    changed = sentence[: word.start()] + "beside" + sentence[word.end() :]
+    assert not check_site_figures._SURVIVING.fullmatch(changed)
+
+
+def test_page_2_fixed_geometry_is_the_archives() -> None:
+    """Page 2's fixed geometry text, checked against the archive it describes.
+
+    The prose names the clock positions (twice: once for the geometry, once
+    for the order of the printed rates), a track offset of one unit, the
+    truth, the twin as nearer the centre clock and lighter, and the truth as
+    halfway between the centre and right clocks.
+    """
+    replay = _demo_1d()
+    clocks = clock_array_of(replay)
+    left, centre, right = clocks.positions[:, 0]
+    x_truth, m_truth = replay.arrays["true_params"]
+    x_twin, m_twin = twin_of_truth(replay)
+    positions = f"x = {left:g}, {centre:g} and {right:g}"
+    text = " ".join((SITE / "story/one-clock-is-not-enough.qmd").read_text().split())
+    for sentence in (
+        f"Three clocks sit at {positions}, each one unit to the side of the line "
+        "the mass lies on.",
+        f"sits on that line at x = {x_truth:g} with mass M = {m_truth:.2f}.",
+        "Its twin is a second world, nearer the centre clock and lighter,",
+        f"noise-free rates at the clocks at {positions}, in that order:",
+        "The truth sits halfway between the centre and right clocks,",
+    ):
+        assert sentence in text
+    assert clocks.track_offset == 1.0
+    assert m_truth == pytest.approx(float(f"{m_truth:.2f}"), rel=1e-12)
+    assert abs(x_twin - centre) < abs(x_truth - centre)
+    assert m_twin < m_truth
+    assert x_truth == pytest.approx((centre + right) / 2, rel=1e-12)
+
+
+_Locus = tuple[tuple[int, int], tuple[float, float], float]
+
+
+def _page_4_circles() -> tuple[list[_Locus], list[_Locus]]:
+    """F3's circles as drawn, left panel then right: (pair, centre, radius)."""
+    with style("light") as colors:
+        fig = equal_ratio_figure(load_replay(ARCHIVES / "demo_2d.npz"), colors)
+    try:
+        left, right = (
+            [
+                (pair, (float(p.center[0]), float(p.center[1])), float(p.radius))
+                for pair, p in zip(
+                    pairs,
+                    [p for p in ax.patches if p.get_gid() == "locus"],
+                    strict=True,
+                )
+            ]
+            for ax, pairs in zip(fig.axes, (LEFT_PAIRS, RIGHT_PAIRS), strict=True)
+        )
+        return left, right
+    finally:
+        plt.close(fig)
+
+
+def test_page_4_counts_and_named_clocks_are_the_figures() -> None:
+    """Page 4's counts, and the clocks it names for the row's small circle,
+    checked against the archive and the figure they describe. The circles'
+    geometry is checked in tests/test_circles.py: the left three meet only at
+    the truth within the box (``test_left_circles_cross_again_only_outside_the_box``),
+    and every right circle is centred on the row and passes through the truth
+    and its mirror (``test_row_cannot_tell_the_truth_from_its_mirror``)."""
+    replay = load_replay(ARCHIVES / "demo_2d.npz")
+    scattered = COUNT[replay.arrays["clock_positions"].shape[0]]
+    row = COUNT[len(ROW_X)]
+    pairs = COUNT[len(LEFT_PAIRS)]
+    assert len(RIGHT_PAIRS) == len(LEFT_PAIRS)
+    assert replay.meta["param_names"] == ["x", "y", "M"]  # "one more unknown"
+    assert load_replay(ARCHIVES / "demo_1d.npz").meta["param_names"] == ["x", "M"]
+    left, right = _page_4_circles()
+    (pair, (centre, _), radius), *_ = sorted(right, key=lambda c: c[2])
+    named = tuple(ROW_X[i] for i in pair)
+    # "not to the clock inside it": exactly one row clock is inside the
+    # smallest circle, and it is not one of the circle's pair
+    (inside,) = [i for i, x in enumerate(ROW_X) if abs(x - centre) < radius]
+    assert inside not in pair
+    # "run off the edge of the box and show only as arcs": every left circle
+    # reaches past the prior box on at least one side
+    box = replay.meta["prior_ranges"][:2]
+    for _, point, r in left:
+        assert any(
+            c - r < lo or c + r > hi for c, (lo, hi) in zip(point, box, strict=True)
+        )
+    page = SITE / "story/where-to-put-the-clocks.qmd"
+    text = " ".join(page.read_text("utf-8").split())
+    for phrase in (
+        f"the demo's {scattered} clocks are spread across it.",
+        f"{pairs} such circles for each of two layouts",
+        f"near a row of {row} clocks",
+        f"the smallest circle belongs to the clocks at x = {named[0]:g} and "
+        f"x = {named[1]:g}, not to the clock inside it.",
+        "with one more unknown: position x and y, and mass M.",
+        f"the rates that guess predicts at all {scattered} clocks",
+    ):
+        assert phrase in text, phrase
+    (cell,) = _plot_cells(page)
+    caption = _option_entries(cell, "fig-cap")[0]
+    alt = _option_entries(cell, "fig-alt")[0]
+    assert f"Circles of equal ratio for {pairs} pairs of clocks" in caption
+    assert f"the demo's {scattered} scattered clocks" in caption
+    assert f"a row of {row} clocks" in caption
+    assert scattered == row  # the alt counts both panels at once
+    assert f"each showing {scattered} clocks as squares" in alt
+    assert f"and {pairs} circles." in alt
+    assert (
+        f"the {pairs} circles run off the edge of the box and show only as arcs, "
+        "and they meet only at the true position"
+    ) in alt
+
+
+# What each F1 panel conditions on, by its channels, as the caption names it.
+_F1_PANEL_PHRASES: dict[tuple[int, ...], str] = {
+    (1,): "the centre clock",
+    (1, 2): "the centre and right clocks",
+    (0, 1, 2): "all three clocks",
+}
+
+
+def test_f1_caption_says_how_it_was_computed() -> None:
+    (cell,) = _plot_cells(SITE / "story/one-clock-is-not-enough.qmd")
+    caption = _option_entries(cell, "fig-cap")[0]
+    assert "computed on a grid" in caption
+    phrases = [_F1_PANEL_PHRASES[channels] for channels in F1_PANELS]
+    positions = [caption.find(phrase) for phrase in phrases]
+    assert all(position >= 0 for position in positions), (phrases, caption)
+    assert positions == sorted(set(positions)), (phrases, caption)
+
+
+# --- page 3: the moves and relative-spread sentences --------------------------
+
+
+def test_moves_pattern_fits_the_sentence() -> None:
+    assert check_site_figures._MOVES.fullmatch(moves_sentence(_demo_1d()))
+
+
+def test_moves_pattern_refuses_a_fractional_count() -> None:
+    sentence = moves_sentence(_demo_1d())
+    changed = re.sub(r"during \d+", "during 13.0", sentence)
+    assert changed != sentence
+    assert not check_site_figures._MOVES.fullmatch(changed)
+
+
+def test_spread_1d_pattern_fits_the_sentence() -> None:
+    assert check_site_figures._SPREAD_1D.fullmatch(relative_spread_sentence(_demo_1d()))
+
+
+def _replace_match(sentence: str, pattern: str, index: int, new: str) -> str:
+    """``sentence`` with the ``index``-th match of ``pattern`` replaced by ``new``."""
+    found = list(re.finditer(pattern, sentence))
+    match = found[index]
+    return sentence[: match.start()] + new + sentence[match.end() :]
+
+
+@pytest.mark.parametrize("index", range(2))
+def test_spread_1d_pattern_refuses_a_decimal_whole_percent(index: int) -> None:
+    sentence = relative_spread_sentence(_demo_1d())
+    assert len(re.findall(r"(?<![\d.])\d+%", sentence)) == 2
+    changed = _replace_match(sentence, r"(?<![\d.])\d+%", index, "10.0%")
+    assert not check_site_figures._SPREAD_1D.fullmatch(changed)
+
+
+@pytest.mark.parametrize("index", range(5))
+def test_spread_1d_pattern_refuses_a_whole_one_decimal_slot(index: int) -> None:
+    sentence = relative_spread_sentence(_demo_1d())
+    assert len(re.findall(r"\d+\.\d", sentence)) == 5
+    changed = _replace_match(sentence, r"\d+\.\d", index, "7")
+    assert not check_site_figures._SPREAD_1D.fullmatch(changed)
+
+
+@pytest.mark.parametrize("index", range(3))
+def test_spread_1d_pattern_refuses_unequal_reading_counts(index: int) -> None:
+    sentence = relative_spread_sentence(_demo_1d())
+    counts = r"(?<=after )\d+|(?<=√)\d+|(?<=averaging )\d+"
+    assert len(re.findall(counts, sentence)) == 3
+    changed = _replace_match(sentence, counts, index, "49")
+    assert not check_site_figures._SPREAD_1D.fullmatch(changed)
+
+
+# A reading count spelled as one listed word, "three readings" or "the tenth
+# noisy reading": what F2's caption and alt leave to the panel titles, which
+# F2_ROWS generates. The list is not exhaustive: "a dozen readings", "half the
+# readings" or a number word it omits passes, so this guards the common
+# spellings only.
+_READING_COUNT = re.compile(
+    r"\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve"
+    r"|twenty|thirty|forty|fifty|first|second|third|fourth|fifth|tenth|single"
+    r"|last|final)\s+(?:\w+\s+)?readings?\b",
+    re.IGNORECASE,
+)
+
+
+def test_f2_caption_and_alt_leave_the_reading_counts_to_the_titles() -> None:
+    """Only this catches F2's caption or alt naming a reading count that a
+    later change to ``F2_ROWS`` would leave stale. Digits are refused outright,
+    apart from the two contour levels; counts in words are caught only in the
+    spellings ``_READING_COUNT`` lists."""
+    f2, _ = _plot_cells(SITE / "story/the-search.qmd")
+    caption = _option_entries(f2, "fig-cap")[0]
+    alt = _option_entries(f2, "fig-alt")[0]
+    assert "computed on a grid" in caption
+    for text in (caption, alt):
+        levels = text.replace("50%", "").replace("90%", "")
+        assert STRAY.search(levels) is None, text
+        assert _READING_COUNT.search(text) is None, text
+
+
+@pytest.mark.parametrize(
+    "page", ["story/one-clock-is-not-enough.qmd", "story/the-search.qmd"]
+)
+def test_f1_and_f2_name_the_contour_levels_the_builders_draw(page: str) -> None:
+    """Only this catches ``CONTOUR_MASSES`` changing while F1's or F2's caption
+    and alt text still name the old percentages: the builders' own tests check
+    the drawn contours against that constant, not against these words."""
+    inner, outer = (f"{round(100 * mass)}%" for mass in sorted(CONTOUR_MASSES))
+    cell = _plot_cells(SITE / page)[0]
+    texts = _option_entries(cell, "fig-cap") + _option_entries(cell, "fig-alt")
+    assert len(texts) == 4
+    for text in texts:
+        assert f"about {inner} and {outer} of the" in text, text
+        assert re.findall(r"\d+%", text) == [inner, outer], text
+
+
+@pytest.mark.parametrize(
+    "text", ["after three readings", "the first reading", "after ten noisy readings"]
+)
+def test_reading_counts_in_words_are_found(text: str) -> None:
+    assert _READING_COUNT.search(text)
+    assert not _READING_COUNT.search("titled with how many readings it follows")
+
+
+# --- every plot of a story page carries its alt text -------------------------
+
+# The pages whose every plot cell carries a fig-alt pair that EXPECTED_ALT pins.
+STORY_ALT_PAGES: tuple[str, ...] = (
+    "story/clocks-as-gravimeters.qmd",
+    "story/one-clock-is-not-enough.qmd",
+    "story/the-search.qmd",
+    "story/where-to-put-the-clocks.qmd",
+    "story/how-many-masses.qmd",
+    "reproduce/reproducibility.qmd",
+)
+
+
+@pytest.mark.parametrize("page", STORY_ALT_PAGES)
+def test_alt_manifest_is_each_pages_fig_alt(page: str) -> None:
+    alts = []
+    for cell in _plot_cells(SITE / page):
+        entries = _option_entries(cell, "fig-alt")
+        assert len(entries) == 2 and entries[0], entries
+        assert entries[0] == entries[1]
+        alts.append(entries[0])
+    assert alts, f"{page} has no plot cell"
+    assert REAL_ALT[_manifest_page(page)] == tuple(alts)
+
+
+def _assigned_literal(cell: str, name: str) -> object:
+    """The literal value a cell's one top-level assignment to ``name`` binds."""
+    (value,) = [
+        node.value
+        for node in ast.parse(cell).body
+        if isinstance(node, ast.Assign)
+        and [ast.unparse(target) for target in node.targets] == [name]
+    ]
+    return ast.literal_eval(value)
+
+
+def test_page_1_alt_labels_are_the_cells_masses() -> None:
+    """Only this catches page 1's ``masses`` tuple and the curve labels its alt
+    text names drifting apart: each is pinned on its own, the tuple in
+    ``_PAGE_1_CURVES`` and the alt in ``EXPECTED_ALT``. The labels are built
+    the way the cell annotates each curve, ``f"M = {mass}"``."""
+    (cell,) = _plot_cells(SITE / "story/clocks-as-gravimeters.qmd")
+    masses = _assigned_literal(cell, "masses")
+    assert isinstance(masses, tuple) and masses
+    labels = _listing([f"M = {mass}" for mass in masses])
+    expected = (
+        f"{COUNT[len(masses)].capitalize()} curves, one per mass, labeled {labels},"
+    )
+    for alt in _option_entries(cell, "fig-alt"):
+        assert expected in alt, alt
+
+
+# --- private builders: the height a cell's figure is drawn at ---------------
+
+_PRIVATE_CELL = (
+    "#| renderings: [light, dark]\n"
+    "for theme in THEMES:\n"
+    "    with style(theme) as colors:\n"
+    "        fig = f_figure(replay, colors)\n"
+    "        show(fig)\n"
+)
+
+
+def test_cell_height_resolves_private_builders(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = sys.modules[__name__]
+    monkeypatch.setattr(module, "PRIVATE_FIGURE_HEIGHTS", {"f_figure": 300})
+    assert _cell_height(_PRIVATE_CELL) == 300
+    monkeypatch.setattr(module, "PRIVATE_FIGURE_HEIGHTS", {})
+    assert _cell_height(_PRIVATE_CELL) == 420
+
+
+def _private_builder(name: str):
+    """Return the builder *name* from the first private module that defines it."""
+    for module_name in PRIVATE_FIGURE_MODULES:
+        try:
+            module = importlib.import_module(module_name)
+        except ModuleNotFoundError as error:
+            if error.name != module_name:
+                raise
+            continue
+        if hasattr(module, name):
+            return getattr(module, name)
+    raise AssertionError(f"no module of {PRIVATE_FIGURE_MODULES} defines {name}")
+
+
+def test_a_private_builder_that_no_module_defines_is_reported() -> None:
+    with pytest.raises(AssertionError, match="defines no_such_figure"):
+        _private_builder("no_such_figure")
+
+
+@pytest.mark.parametrize("name", sorted(PRIVATE_FIGURE_HEIGHTS))
+def test_private_figure_heights_are_the_drawn_ones(name: str) -> None:
+    replay = load_replay(ARCHIVES / f"{PRIVATE_FIGURE_ARCHIVES[name]}.npz")
+    with style("light") as colors:
+        fig = _private_builder(name)(replay, colors)
+    try:
+        assert round(fig.get_figheight() * 100) == PRIVATE_FIGURE_HEIGHTS[name]
+        assert round(fig.get_figwidth() * 100) == 750
+    finally:
+        plt.close(fig)
+
+
+# --- the fence-aware cell scan -----------------------------------------------
+
+_NESTED = "Shown, not run:\n\n````markdown\n```{python}\nx = 1\n```\n````\n"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        pytest.param(
+            "a\n```{python}\nx = 1\n```\nb\n",
+            [Fence("{python}", "x = 1\n", 2, 23)],
+            id="one_cell",
+        ),
+        pytest.param(
+            _NESTED,
+            [Fence("markdown", "```{python}\nx = 1\n```\n", 17, 56)],
+            id="nested_in_a_longer_fence",
+        ),
+        pytest.param(
+            "~~~\n```{python}\nx = 1\n```\n",
+            [Fence("", "```{python}\nx = 1\n```\n", 0, 26)],
+            id="tilde_fence_is_not_closed_by_backticks",
+        ),
+        pytest.param(
+            "```\nx\n``\n``` y\n````\n",
+            [Fence("", "x\n``\n``` y\n", 0, 19)],
+            id="closes_only_on_an_equal_or_longer_bare_fence",
+        ),
+        pytest.param(
+            "```{python}\nx = 1\n```  \n",
+            [Fence("{python}", "x = 1\n", 0, 23)],
+            id="trailing_whitespace_after_the_closing_fence",
+        ),
+        pytest.param(
+            "``` a`b\nx\n```\n",
+            [Fence("", "", 10, 14)],
+            id="backtick_info_with_a_backtick_does_not_open",
+        ),
+        pytest.param(
+            "    ```\nx\n```\ny\n```\n",
+            [Fence("", "y\n", 10, 19)],
+            id="four_spaces_of_indent_do_not_open",
+        ),
+        pytest.param(
+            "   ```\nx\n  ```\n",
+            [Fence("", "x\n", 0, 14)],
+            id="up_to_three_spaces_of_indent",
+        ),
+        pytest.param(
+            "  ```{python}\n  x = 1\n  ```\n",
+            [Fence("{python}", "x = 1\n", 0, 27)],
+            id="an_indented_opener_strips_its_indent_from_the_body",
+        ),
+        pytest.param(
+            "  ```\n y\n    z\n```\n",
+            [Fence("", "y\n  z\n", 0, 18)],
+            id="at_most_the_openers_indent_is_stripped",
+        ),
+        pytest.param("> ```\n> x\n> ```\n", [], id="a_quoted_fence_is_not_top_level"),
+    ],
+)
+def test_fenced_blocks_follow_commonmark(text: str, expected: list[Fence]) -> None:
+    assert _fenced_blocks(text) == expected
+
+
+def test_an_indented_cell_parses() -> None:
+    (block,) = _python_blocks("  ```{python}\n  if True:\n      x = 1\n  ```\n")
+    assert ast.dump(ast.parse(block.body)) == ast.dump(ast.parse("if True:\n x = 1"))
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        pytest.param(
+            "> ```markdown\n> a\n> ```\n",
+            [Fence("markdown", "a\n", 0, 23)],
+            id="quoted",
+        ),
+        pytest.param(
+            "> ```\n> a\nb `{python} f(x)`\n",
+            [Fence("", "a\n", 0, 9)],
+            id="ends_with_its_quote",
+        ),
+        pytest.param(
+            "> ```\n> > ```\n> b\n> ```\n",
+            [Fence("", "> ```\nb\n", 0, 23)],
+            id="a_deeper_quote_line_is_content",
+        ),
+        pytest.param(
+            "> > ~~~\n> > a\n> b\n",
+            [Fence("", "a\n", 0, 13)],
+            id="nested_quotes",
+        ),
+        pytest.param(
+            ">\t```markdown\n>\ta\n>\t```\n",
+            [Fence("markdown", "a\n", 0, 23)],
+            id="a_tab_after_the_marker",
+        ),
+        pytest.param(
+            "> \t```\n> \ta\n> \t```\n",
+            [Fence("", "a\n", 0, 18)],
+            id="a_space_and_a_tab_after_the_marker",
+        ),
+        pytest.param(
+            ">\t>\t```\n>\t>\ta\n>\t>\t```\n",
+            [Fence("", "a\n", 0, 21)],
+            id="a_tab_between_two_markers",
+        ),
+        pytest.param(">\t\t```\n>\t\ta\n", [], id="a_tab_too_many_is_indented_code"),
+        pytest.param("```\n> ```\n```\n", [], id="a_top_level_fence_is_not_quoted"),
+    ],
+)
+def test_quoted_fences(text: str, expected: list[Fence]) -> None:
+    assert _quoted_fences(text) == expected
+
+
+def test_a_cell_shown_inside_a_longer_fence_is_not_a_cell(tmp_path: Path) -> None:
+    page = tmp_path / "page.qmd"
+    page.write_text("```{python}\ny = 2\n```\n\n" + _NESTED, encoding="utf-8")
+    assert _python_cells(page) == ["y = 2\n"]
+    assert _python_blocks(_NESTED) == []
+
+
+def test_the_two_masks_blank_different_fences() -> None:
+    text = "```{python}\nx = 1\n```\n```sh\nuv run x\n```\n"
+    assert _masked_cells(text) == " " * 11 + "\n     \n   \n```sh\nuv run x\n```\n"
+    assert _masked_fences(text) == re.sub(r"[^\n]", " ", text)
+
+
+# --- rewritten pages: every cell and inline expression is pinned -------------
+
+
+class PinnedCell(NamedTuple):
+    """One executable cell of a rewritten page, in source order.
+
+    ``options`` is the cell's leading ``#|`` lines as text, joined by newlines,
+    for a cell that draws nothing; a plot cell has ``None`` and its header is
+    checked by ``_page_cell_violations``.
+    """
+
+    options: str | None
+    program: str
+
+
+# The pages this pull request rewrites, independent of the pins below, so a
+# missing pin fails instead of going uncollected.
+REWRITTEN_PAGES = (
+    "index.qmd",
+    "story/clocks-as-gravimeters.qmd",
+    "story/one-clock-is-not-enough.qmd",
+    "story/the-search.qmd",
+    "story/where-to-put-the-clocks.qmd",
+)
+_LANDING_ROUND_TRIP = """\
+import numpy as np
+from clocks import (
+    ClockArray, InferenceConfig, MassConfig, NoiseConfig,
+    PriorConfig, SimulationConfig, infer, simulate,
+)
+
+clock_array = ClockArray(positions=np.array([[-5.0], [0.0], [5.0]]), track_offset=1.0)
+truth = MassConfig(positions=np.array([[2.5]]), masses=np.array([0.10]))
+sim = simulate(SimulationConfig(
+    clock_array=clock_array, ground_truth=truth,
+    noise=NoiseConfig(observation_std=0.005), n_observations=25, seed=42,
+))
+result = infer(sim.observations, InferenceConfig(
+    clock_array=clock_array, noise=NoiseConfig(observation_std=0.005),
+    prior=PriorConfig(position_range=(-8.0, 8.0), mass_range=(0.005, 0.15)),
+    n_particles=400, n_masses=1,
+    ess_target=0.8, rejuvenation_steps=2, proposal_scale=2.38, seed=42,
+))
+x, m = result.posterior_mean
+sx, sm = result.posterior_std
+print(f"Hidden mass: x = {x:.2f} ± {sx:.2f} (true 2.5)")
+print(f"             M = {m:.3f} ± {sm:.3f} (true 0.100)")
+"""
+_PAGE_1_CURVES = """\
+import matplotlib.pyplot as plt
+import numpy as np
+from clocks import ClockArray, MassConfig, clock_rates
+from clocks.viz import THEMES, show, style
+
+# start far enough away that every curve satisfies |2 Phi| <= 0.1
+distances = np.linspace(2.2, 10, 200)
+masses = (0.02, 0.05, 0.10)
+curves = [
+    np.array([
+        clock_rates(
+            MassConfig(positions=np.array([[0.0]]), masses=np.array([mass])),
+            ClockArray(positions=np.array([[d]])),
+        )[0]
+        for d in distances
+    ])
+    for mass in masses
+]
+rate_span = max(c.max() for c in curves) - min(c.min() for c in curves)
+
+for theme in THEMES:
+    with style(theme) as colors:
+        fig, ax = plt.subplots()
+        for mass, rates, color in zip(masses, curves, colors.ordered):
+            ax.plot(distances, rates, color=color)
+            ax.annotate(
+                f"M = {mass}", xy=(distances[-1], rates[-1]),
+                xytext=(6, 0), textcoords="offset points",
+                ha="left", va="center", color=color,
+                bbox={"facecolor": colors.background, "linewidth": 0, "pad": 1.5},
+            )
+        lower, _ = ax.get_ylim()
+        ax.set_ylim(lower, 1 + 0.05 * rate_span)
+        ax.axhline(1.0, color=colors.rule)
+        ax.set_xlim(distances[0], 10.85)
+        ax.set_xlabel("distance from mass")
+        ax.set_ylabel(r"tick rate $d\\tau/dt$")
+        show(fig)
+"""
+
+_PAGE_2_SETUP = """\
+from pathlib import Path
+
+from clocks._worlds_figures import (
+    surviving_sentence,
+    surviving_worlds_figure,
+    twin_rate_lines,
+    twin_sentence,
+)
+from clocks.viz import THEMES, load_replay, show, style
+
+# A cell runs in its page's directory: the archive is two levels up.
+replay = load_replay(Path("../../assets/replays/demo_1d.npz"))
+"""
+_PAGE_2_WORLDS = """\
+for theme in THEMES:
+    with style(theme) as colors:
+        fig = surviving_worlds_figure(replay, colors)
+        show(fig)
+"""
+
+_PAGE_3_SETUP = """\
+from pathlib import Path
+
+from clocks._worlds_figures import (
+    convergence_figure,
+    moves_sentence,
+    relative_spread_sentence,
+    search_frames_figure,
+)
+from clocks.viz import THEMES, load_replay, show, style
+
+# A cell runs in its page's directory: the archive is two levels up.
+replay = load_replay(Path("../../assets/replays/demo_1d.npz"))
+"""
+_PAGE_3_FRAMES = """\
+for theme in THEMES:
+    with style(theme) as colors:
+        fig = search_frames_figure(replay, colors)
+        show(fig)
+"""
+_PAGE_3_CONVERGENCE = """\
+for theme in THEMES:
+    with style(theme) as colors:
+        fig = convergence_figure(replay, colors)
+        show(fig)
+"""
+
+_PAGE_4_SETUP = """\
+from pathlib import Path
+
+from clocks._circles import equal_ratio_figure
+from clocks.viz import THEMES, load_replay, show, style
+
+# A cell runs in its page's directory: the archive is two levels up.
+replay = load_replay(Path("../../assets/replays/demo_2d.npz"))
+"""
+_PAGE_4_CIRCLES = """\
+for theme in THEMES:
+    with style(theme) as colors:
+        fig = equal_ratio_figure(replay, colors)
+        show(fig)
+"""
+
+# Page -> its whole inventory of executable cells, in source order.
+PAGE_CELLS: dict[str, tuple[PinnedCell, ...]] = {
+    "index.qmd": (PinnedCell("#| code-fold: true", _LANDING_ROUND_TRIP),),
+    "story/clocks-as-gravimeters.qmd": (
+        PinnedCell("#| code-fold: true", "from clocks._scale import scale_sentence\n"),
+        PinnedCell(None, _PAGE_1_CURVES),
+    ),
+    "story/one-clock-is-not-enough.qmd": (
+        PinnedCell("#| code-fold: true", _PAGE_2_SETUP),
+        PinnedCell(
+            "#| code-fold: true", 'print("\\n".join(twin_rate_lines(replay)))\n'
+        ),
+        PinnedCell(None, _PAGE_2_WORLDS),
+    ),
+    "story/the-search.qmd": (
+        PinnedCell("#| code-fold: true", _PAGE_3_SETUP),
+        PinnedCell(None, _PAGE_3_FRAMES),
+        PinnedCell(None, _PAGE_3_CONVERGENCE),
+    ),
+    "story/where-to-put-the-clocks.qmd": (
+        PinnedCell("#| code-fold: true", _PAGE_4_SETUP),
+        PinnedCell(None, _PAGE_4_CIRCLES),
+    ),
+}
+# Page -> its inline ``{python}`` expressions, in source order.
+PAGE_EXPRESSIONS: dict[str, list[str]] = {
+    "index.qmd": [],
+    "story/clocks-as-gravimeters.qmd": ["scale_sentence()"],
+    "story/one-clock-is-not-enough.qmd": [
+        "twin_sentence(replay)",
+        "surviving_sentence(replay)",
+    ],
+    "story/the-search.qmd": [
+        "moves_sentence(replay)",
+        "relative_spread_sentence(replay)",
+    ],
+    "story/where-to-put-the-clocks.qmd": [],
+}
+# Page -> the sentences its inline expressions produce, as the library makes
+# them, in rendered order.
+PAGE_SENTENCES: dict[str, Callable[[], list[str]]] = {
+    "index.qmd": lambda: [],
+    "story/clocks-as-gravimeters.qmd": lambda: [scale_sentence()],
+    "story/one-clock-is-not-enough.qmd": lambda: [
+        twin_sentence(_demo_1d()),
+        surviving_sentence(_demo_1d()),
+    ],
+    "story/the-search.qmd": lambda: [
+        moves_sentence(_demo_1d()),
+        relative_spread_sentence(_demo_1d()),
+    ],
+    "story/where-to-put-the-clocks.qmd": lambda: [],
+}
+
+
+def _pinned_cells_violations(text: str, pinned: Sequence[PinnedCell]) -> list[str]:
+    """Return how a page's executable cells depart from their pinned inventory.
+
+    The page must have exactly the pinned cells. A plot cell's header is
+    checked by ``_page_cell_violations``; any other cell's leading ``#|`` lines
+    must be its pinned options, as text. The rest of every cell must have the
+    program's comment lines and, by syntax tree, its statements.
+    """
+    cells = [block.body for block in _python_blocks(text)]
+    if len(cells) != len(pinned):
+        return [f"the page has {len(cells)} cells; the pin has {len(pinned)}"]
+    return [
+        f"cell {number}: {message}"
+        for number, (cell, pin) in enumerate(zip(cells, pinned, strict=True), 1)
+        for message in _pinned_cell_violations(cell, pin)
+    ]
+
+
+def _pinned_cell_violations(cell: str, pin: PinnedCell) -> list[str]:
+    if _is_plot_cell(cell):
+        if pin.options is not None:
+            return ["a plot cell is pinned with options"]
+        messages = _page_cell_violations(cell, pin.program)
+    else:
+        if pin.options is None:
+            return ["a cell that draws nothing is pinned without options"]
+        lines = cell.splitlines()
+        count = next(
+            (i for i, line in enumerate(lines) if not line.startswith("#|")),
+            len(lines),
+        )
+        options = "\n".join(lines[:count])
+        messages = []
+        if options != pin.options:
+            messages.append(f"its options are {options!r}, not {pin.options!r}")
+        messages += _comment_line_violations("\n".join(lines[count:]), pin.program)
+    if ast.dump(ast.parse(cell)) != ast.dump(ast.parse(pin.program)):
+        messages.append("its program is not the pinned one")
+    return messages
+
+
+def _expression_violations(text: str, expected: Sequence[str]) -> list[str]:
+    """Return how a page's inline expressions depart from the pin.
+
+    The expressions are read with every fenced block blanked, in position
+    order, and each name one uses must be bound in the page's scope by a cell
+    that starts before it (``_page_scope_names``). A builtin name needs no
+    cell: the page's scope resolves it.
+    """
+    found = [
+        (match.start(), match.group(1))
+        for match in _INLINE.finditer(_masked_fences(text))
+    ]
+    if [expression for _, expression in found] != list(expected):
+        names = [expression for _, expression in found]
+        return [f"the expressions are {names}, not {list(expected)}"]
+    blocks = _python_blocks(text)
+    messages = []
+    for start, expression in found:
+        bound = {
+            name
+            for block in blocks
+            if block.start < start
+            for name in _page_scope_names(ast.parse(block.body))
+        }
+        used = sorted(
+            (node.col_offset, node.id)
+            for node in ast.walk(ast.parse(expression, mode="eval"))
+            if isinstance(node, ast.Name)
+        )
+        messages += [
+            f"{expression!r} uses {name!r} before any cell binds it"
+            for name in dict.fromkeys(name for _, name in used)
+            if name not in bound and not hasattr(builtins, name)
+        ]
+    return messages
+
+
+# Scopes of their own: a definition's body, and a comprehension's loop.
+_DEFINITIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
+_COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+
+
+def _page_scope_names(tree: ast.AST) -> set[str]:
+    """The names a cell binds in the page's own scope.
+
+    Unlike ``_bound_names``, a name bound only inside the body of a function,
+    class or lambda, or by a comprehension's own loop, does not count. What
+    runs at definition time does: a ``def`` or ``class`` binds its own name,
+    and a walrus in its decorators, defaults, bases or keywords binds in the
+    page's scope, as does a walrus inside a comprehension. A ``global``
+    statement inside a function is not followed: a page relying on one is
+    reported.
+    """
+    names: set[str] = set()
+    _visit_page_scope(tree, names, in_comprehension=False)
+    return names
+
+
+def _visit_page_scope(node: ast.AST, names: set[str], in_comprehension: bool) -> None:
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        names.add(node.name)
+    if isinstance(node, _DEFINITIONS):
+        for part in _definition_time_parts(node):
+            _visit_page_scope(part, names, in_comprehension)
+        return
+    if isinstance(node, ast.NamedExpr):
+        names.add(node.target.id)
+    elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+        if not in_comprehension:
+            names.add(node.id)
+    elif isinstance(node, ast.alias):
+        names.add(node.asname or node.name.split(".")[0])
+    inner = in_comprehension or isinstance(node, _COMPREHENSIONS)
+    for child in ast.iter_child_nodes(node):
+        _visit_page_scope(child, names, inner)
+
+
+def _definition_time_parts(node: ast.AST) -> list[ast.expr]:
+    """The parts of a def, class or lambda evaluated where it is defined."""
+    parts: list[ast.expr] = list(getattr(node, "decorator_list", []))
+    if isinstance(node, ast.ClassDef):
+        return parts + node.bases + [keyword.value for keyword in node.keywords]
+    arguments = node.args
+    return parts + arguments.defaults + [d for d in arguments.kw_defaults if d]
+
+
+def _prose_manifest_violations(
+    patterns: Sequence[re.Pattern[str]],
+    expressions: Sequence[str],
+    sentences: Sequence[str],
+) -> list[str]:
+    """Return how a page's prose patterns depart from its real sentences.
+
+    Every inline expression on a rewritten page is a sentence function, so
+    there is one pattern per expression and per sentence, and each pattern
+    must fullmatch its sentence, in order.
+    """
+    counts = (len(patterns), len(expressions), len(sentences))
+    if len(set(counts)) != 1:
+        patterns_count, expressions_count, sentences_count = counts
+        return [
+            f"patterns: {patterns_count}, expressions: {expressions_count}, "
+            f"sentences: {sentences_count}"
+        ]
+    return [
+        f"pattern {number} does not fullmatch {sentence!r}"
+        for number, (pattern, sentence) in enumerate(
+            zip(patterns, sentences, strict=True), 1
+        )
+        if not pattern.fullmatch(sentence)
+    ]
+
+
+@pytest.mark.parametrize("page", REWRITTEN_PAGES)
+def test_page_cells_are_exactly_pinned(page: str) -> None:
+    text = (SITE / page).read_text(encoding="utf-8")
+    assert _pinned_cells_violations(text, PAGE_CELLS[page]) == []
+
+
+@pytest.mark.parametrize("page", REWRITTEN_PAGES)
+def test_page_expressions_are_exactly_pinned(page: str) -> None:
+    text = (SITE / page).read_text(encoding="utf-8")
+    assert _expression_violations(text, PAGE_EXPRESSIONS[page]) == []
+
+
+@pytest.mark.parametrize("page", REWRITTEN_PAGES)
+def test_prose_manifest_matches_the_page_sentences(page: str) -> None:
+    patterns = REAL_PROSE.get(_manifest_page(page), ())
+    sentences = PAGE_SENTENCES[page]()
+    assert _prose_manifest_violations(patterns, PAGE_EXPRESSIONS[page], sentences) == []
+
+
+_SETUP_PROGRAM = (
+    "from clocks.viz import THEMES, show, style\nfrom mod import f\nx = 1\n"
+)
+_SETUP = "#| code-fold: true\n" + _SETUP_PROGRAM
+_PLOT_PROGRAM = (
+    "# Draw it.\n"
+    "for theme in THEMES:\n"
+    "    with style(theme) as colors:\n"
+    "        fig = f_figure(x, colors)\n"
+    "        show(fig)\n"
+)
+_PLOT = _CANONICAL_OPTIONS + _ALT_BLOCK + _PLOT_PROGRAM
+_TWO_CELLS = (
+    "Intro.\n\n```{python}\n" + _SETUP + "```\n\nWords.\n\n```{python}\n" + _PLOT
+) + "```\n"
+_TWO_PINS = (
+    PinnedCell("#| code-fold: true", _SETUP_PROGRAM),
+    PinnedCell(None, _PLOT_PROGRAM),
+)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        pytest.param(_TWO_CELLS, [], id="pinned"),
+        pytest.param(
+            _TWO_CELLS + "\n```{python}\n#| code-fold: true\ny = 2\n```\n",
+            ["the page has 3 cells; the pin has 2"],
+            id="a_third_cell",
+        ),
+        pytest.param(
+            _TWO_CELLS.replace("#| code-fold: true\nfrom", "#| code-fold: false\nfrom"),
+            ["cell 1: its options are '#| code-fold: false', not '#| code-fold: true'"],
+            id="a_changed_option_line",
+        ),
+        pytest.param(
+            _TWO_CELLS.replace("x = 1", "x = 2"),
+            ["cell 1: its program is not the pinned one"],
+            id="a_changed_literal",
+        ),
+        pytest.param(
+            _TWO_CELLS.replace("x = 1\n", "x = 1\n# An extra note.\n"),
+            ["cell 1: unexpected comment line: '# An extra note.'"],
+            id="an_extra_comment_line",
+        ),
+        pytest.param(
+            _TWO_CELLS.replace("# Draw it.\n", "# Draw it.\n# | eval: false\n"),
+            ["cell 2: unexpected comment line: '# | eval: false'"],
+            id="an_extra_comment_line_in_the_plot_cell",
+        ),
+        pytest.param(
+            _TWO_CELLS.replace('"An alt."', '"An alt"', 1),
+            ["cell 2: the two alt entries differ"],
+            id="a_changed_plot_header",
+        ),
+    ],
+)
+def test_pinned_cells_violations(text: str, expected: list[str]) -> None:
+    assert _pinned_cells_violations(text, _TWO_PINS) == expected
+
+
+def test_a_plot_cell_must_be_pinned_without_options() -> None:
+    pins = (_TWO_PINS[0], PinnedCell("#| code-fold: true", _TWO_PINS[1].program))
+    assert _pinned_cells_violations(_TWO_CELLS, pins) == [
+        "cell 2: a plot cell is pinned with options"
+    ]
+    pins = (PinnedCell(None, _TWO_PINS[0].program), _TWO_PINS[1])
+    assert _pinned_cells_violations(_TWO_CELLS, pins) == [
+        "cell 1: a cell that draws nothing is pinned without options"
+    ]
+
+
+_EXPRESSION_PAGE = _TWO_CELLS + "\nIt is `{python} f(x)` here.\n"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        pytest.param(_EXPRESSION_PAGE, [], id="pinned"),
+        pytest.param(
+            _TWO_CELLS
+            + "\nIt is here.\n\n````markdown\nIt is `{python} f(x)` here.\n````\n",
+            ["the expressions are [], not ['f(x)']"],
+            id="a_decoy_inside_a_markdown_fence",
+        ),
+        pytest.param(
+            _TWO_CELLS
+            + "\nIt is here.\n\n> ```markdown\n> It is `{python} f(x)` here.\n> ```\n",
+            ["the expressions are [], not ['f(x)']"],
+            id="a_decoy_inside_a_quoted_fence",
+        ),
+        pytest.param(
+            _TWO_CELLS
+            + "\nIt is here.\n\n>\t```markdown\n"
+            + ">\tIt is `{python} f(x)` here.\n>\t```\n",
+            ["the expressions are [], not ['f(x)']"],
+            id="a_decoy_inside_a_quoted_fence_after_a_tab",
+        ),
+        pytest.param(
+            _EXPRESSION_PAGE.replace("x = 1\n", "def setup():\n    x = 1\n"),
+            ["'f(x)' uses 'x' before any cell binds it"],
+            id="bound_only_inside_a_function",
+        ),
+        pytest.param(
+            _EXPRESSION_PAGE.replace("x = 1\n", "y = [x for x in range(3)]\n"),
+            ["'f(x)' uses 'x' before any cell binds it"],
+            id="bound_only_inside_a_comprehension",
+        ),
+        pytest.param(
+            _EXPRESSION_PAGE.replace("x = 1\n", "class Setup:\n    x = 1\n"),
+            ["'f(x)' uses 'x' before any cell binds it"],
+            id="bound_only_inside_a_class",
+        ),
+        pytest.param(
+            _EXPRESSION_PAGE.replace("x = 1\n", "for x in range(3):\n    pass\n"),
+            [],
+            id="bound_by_a_loop_at_page_scope",
+        ),
+        pytest.param(
+            _EXPRESSION_PAGE.replace(
+                "from mod import f\n", "def f(value):\n    return value\n"
+            ),
+            [],
+            id="bound_by_a_def_at_page_scope",
+        ),
+        *[
+            pytest.param(
+                _EXPRESSION_PAGE.replace("x = 1\n", binding), [], id=f"bound_by_{name}"
+            )
+            for name, binding in [
+                ("a_default", "def setup(value=(x := 1)):\n    return value\n"),
+                ("a_keyword_default", "def setup(*, v=(x := 1)):\n    return v\n"),
+                ("a_decorator", "@decorate(x := 1)\ndef setup():\n    pass\n"),
+                ("a_class_base", "class Setup(make(x := 1)):\n    pass\n"),
+                ("a_class_keyword", "class Setup(meta=(x := 1)):\n    pass\n"),
+                ("a_lambda_default", "setup = lambda v=(x := 1): v\n"),
+                ("a_walrus_in_a_comprehension", "y = [(x := v) for v in range(3)]\n"),
+            ]
+        ],
+        pytest.param(
+            "It is `{python} f(x)` here.\n\n" + _TWO_CELLS,
+            [
+                "'f(x)' uses 'f' before any cell binds it",
+                "'f(x)' uses 'x' before any cell binds it",
+            ],
+            id="used_before_its_cell",
+        ),
+        pytest.param(
+            _EXPRESSION_PAGE.replace("f(x)", "len(x)"),
+            ["the expressions are ['len(x)'], not ['f(x)']"],
+            id="another_expression",
+        ),
+    ],
+)
+def test_expression_violations(text: str, expected: list[str]) -> None:
+    assert _expression_violations(text, ["f(x)"]) == expected
+
+
+def test_a_builtin_needs_no_cell() -> None:
+    page = _TWO_CELLS + "\nIt is `{python} len(str(x))` here.\n"
+    assert _expression_violations(page, ["len(str(x))"]) == []
+
+
+_SENTENCE = re.compile(r"It ran \d+ times\.")
+
+
+@pytest.mark.parametrize(
+    ("patterns", "sentences", "expected"),
+    [
+        pytest.param((_SENTENCE,), ["It ran 3 times."], [], id="fits"),
+        pytest.param(
+            (),
+            ["It ran 3 times."],
+            ["patterns: 0, expressions: 1, sentences: 1"],
+            id="an_unregistered_sentence",
+        ),
+        pytest.param(
+            (_SENTENCE,),
+            [],
+            ["patterns: 1, expressions: 1, sentences: 0"],
+            id="a_missing_sentence",
+        ),
+        pytest.param(
+            (_SENTENCE,),
+            ["It ran 3 times. Twice."],
+            ["pattern 1 does not fullmatch 'It ran 3 times. Twice.'"],
+            id="a_pattern_that_only_matches_a_prefix",
+        ),
+    ],
+)
+def test_prose_manifest_violations(
+    patterns: tuple[re.Pattern[str], ...], sentences: list[str], expected: list[str]
+) -> None:
+    assert _prose_manifest_violations(patterns, ["f(x)"], sentences) == expected
