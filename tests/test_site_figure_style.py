@@ -4338,7 +4338,16 @@ PROSE_NUMBERS: dict[str, tuple[ProseNumber, ...]] = {
 }
 
 _FRONT_MATTER = re.compile(r"\A---[ \t]*\n.*?\n---[ \t]*(?:\n|\Z)", re.DOTALL)
-_PARAGRAPH_BREAK = re.compile(r"\n[ \t]*\n")
+# Lines that start or end a block without a blank line: an ATX heading and a
+# fenced div's fence are blocks of their own, a setext underline ends its
+# heading, and a list marker starts an item (an ordered one, inside running
+# text, only as ``1.``, as CommonMark has it).
+_HEADING_LINE = re.compile(r" {0,3}#{1,6}(?:[ \t]|$)")
+_DIV_FENCE_LINE = re.compile(r" {0,3}:{3,}")
+_SETEXT_UNDERLINE = re.compile(r" {0,3}(?:=+|-+)[ \t]*$")
+_BULLET_ITEM = re.compile(r" {0,3}[-+*](?:[ \t]|$)")
+_ORDERED_ITEM = re.compile(r" {0,3}(\d{1,9})[.)](?:[ \t]|$)")
+_BACKTICKS = re.compile(r"`+")
 # A link's destination, with an optional title; one level of parentheses
 # inside the URL is allowed. What it leaves behind is the label's ``]``.
 _LINK_DESTINATION = re.compile(
@@ -4352,14 +4361,15 @@ def _prose_number_violations(text: str, rows: Sequence[ProseNumber]) -> list[str
     """Return how a page's prose departs from one binder per number.
 
     Order matters, and is: mask what is not checked here (``_reader_prose``);
-    split into paragraphs; check each ``External`` URL against the link
-    destinations of its anchor's paragraph; only then strip link
+    split into blocks (``_paragraphs``); check each ``External`` URL against
+    the link destinations of its anchor's block; only then strip link
     destinations, so a DOI's digits are not prose but its label's are; let
-    each row claim its span; report every digit no row claimed. Every row's
+    each row claim its span; report every digit no row claimed. Inline code
+    is neither a link nor math, but its digits are scanned. Every row's
     source is checked by ``_source_violations``.
     """
     paragraphs = _paragraphs(_reader_prose(text))
-    visible = [_LINK_DESTINATION.sub("]", paragraph) for paragraph in paragraphs]
+    visible = [_without_destinations(paragraph) for paragraph in paragraphs]
     claimed: list[list[tuple[int, int]]] = [[] for _ in visible]
     messages: list[str] = []
     for row in rows:
@@ -4371,7 +4381,7 @@ def _prose_number_violations(text: str, rows: Sequence[ProseNumber]) -> list[str
             continue
         (index,) = where
         if isinstance(row.source, External):
-            destinations = _LINK_DESTINATION.findall(paragraphs[index])
+            destinations = [link.group(1) for link in _links(paragraphs[index])]
             if row.source.url not in destinations:
                 messages.append(
                     f"{row.literal!r}: no link to {row.source.url} in its paragraph"
@@ -4434,9 +4444,93 @@ def _without_clip_descriptions(text: str) -> str:
 
 
 def _paragraphs(text: str) -> list[str]:
-    """The text's blank-line-separated blocks, each whitespace-folded."""
-    folded = (" ".join(block.split()) for block in _PARAGRAPH_BREAK.split(text))
+    """The text's blocks, each whitespace-folded.
+
+    A blank line ends a block, and so do the lines ``_HEADING_LINE`` to
+    ``_ORDERED_ITEM`` describe, so a heading or a list item cannot share a
+    block with the text after it. Pandoc, unlike CommonMark, does not let a
+    heading or a list interrupt a paragraph, so a marker line inside running
+    text splits it here though the page renders one paragraph: that errs
+    toward reporting, never toward letting a row reach another block. A list
+    item nested four or more spaces deep is not split from its parent.
+    """
+    blocks: list[list[str]] = []
+    current: list[str] = []
+    in_item = False
+    for line in text.split("\n"):
+        alone = _HEADING_LINE.match(line) or _DIV_FENCE_LINE.match(line)
+        ordered = _ORDERED_ITEM.match(line)
+        item = bool(
+            _BULLET_ITEM.match(line)
+            or (ordered and (ordered.group(1) == "1" or in_item))
+        )
+        if not line.strip() or alone or item:
+            blocks.append(current)
+            current, in_item = [], item
+        if line.strip():
+            current.append(line)
+        if alone or _SETEXT_UNDERLINE.match(line):
+            blocks.append(current)
+            current, in_item = [], False
+    blocks.append(current)
+    folded = (" ".join(" ".join(lines).split()) for lines in blocks)
     return [paragraph for paragraph in folded if paragraph]
+
+
+def _code_spans(prose: str) -> list[tuple[int, int]]:
+    """The spans of the inline code in ``prose``, backticks included.
+
+    A run of backticks opens a span that the next run of the same length
+    closes; a run that nothing closes is literal text.
+    """
+    runs = list(_BACKTICKS.finditer(prose))
+    spans: list[tuple[int, int]] = []
+    index = 0
+    while index < len(runs):
+        opener = runs[index]
+        closer = next(
+            (
+                later
+                for later in range(index + 1, len(runs))
+                if len(runs[later].group()) == len(opener.group())
+            ),
+            None,
+        )
+        if closer is None:
+            index += 1
+            continue
+        spans.append((opener.start(), runs[closer].end()))
+        index = closer + 1
+    return spans
+
+
+def _without_code(prose: str) -> str:
+    """``prose`` with each code span blanked to spaces, keeping offsets, so a
+    dollar sign inside code cannot open or close math outside it."""
+    for start, end in _code_spans(prose):
+        prose = prose[:start] + " " * (end - start) + prose[end:]
+    return prose
+
+
+def _links(prose: str) -> list[re.Match[str]]:
+    """The link destinations in ``prose`` that touch no inline code.
+
+    Code renders as code, so a link written in it is no link and cannot bind
+    an ``External`` row; its digits stay in the scan as visible text.
+    """
+    code = _code_spans(prose)
+    return [
+        link
+        for link in _LINK_DESTINATION.finditer(prose)
+        if not any(link.start() < end and start < link.end() for start, end in code)
+    ]
+
+
+def _without_destinations(prose: str) -> str:
+    """``prose`` with each link destination outside code cut back to ``]``."""
+    for link in reversed(_links(prose)):
+        prose = prose[: link.start()] + "]" + prose[link.end() :]
+    return prose
 
 
 def _claim(prose: str, row: ProseNumber, spans: list[tuple[int, int]]) -> list[str]:
@@ -4454,7 +4548,7 @@ def _claim(prose: str, row: ProseNumber, spans: list[tuple[int, int]]) -> list[s
             spans.append((start, end))
             if row.source is MODEL and not any(
                 formula.start() <= start and end <= formula.end()
-                for formula in _MATH.finditer(prose)
+                for formula in _MATH.finditer(_without_code(prose))
             ):
                 return [f"{row.literal!r}: MODEL outside $…$"]
             return []
@@ -4539,8 +4633,13 @@ def test_prose_numbers_are_bound(page: str) -> None:
     values, not the units, signs or predicates around them. The source check
     on a callable is a heuristic (``_source_violations``); a ``BoundBy`` is
     checked to exist, not to pin this literal; an ``External`` is checked to
-    be linked from its paragraph, not to say what the page says. Markup the
-    guard does not parse (an HTML comment, a reference-style link, a URL with
+    be linked from its paragraph, not to say what the page says. Blocks are
+    split at blank lines, headings, fenced-div fences, setext underlines and
+    list markers (``_paragraphs``), over-splitting where Pandoc would not, but
+    a list nested four spaces deep stays with its parent. An ordered list's
+    item numbers are scanned as digits, so prose lists use bullets. Inline
+    code counts as visible text, never as a link or math. Markup the guard
+    does not parse (an HTML comment, a reference-style link, a URL with
     nested parentheses) stays in the prose, so its digits fail loudly rather
     than pass.
     """
@@ -4557,6 +4656,12 @@ _OTHER_VALUE = 2.5
 _RUNS = 3
 _FLOOR = "10⁻¹²"
 _DOI = "https://doi.org/10.1038/x123"
+_SMITH = ProseNumber("Smith", "2022", External(_DOI))
+_NO_DOI_LINK = [f"'2022': no link to {_DOI} in its paragraph"]
+_DOI_DIGITS_IN_CODE = [
+    f"paragraph 1: unclaimed {digit!r} in {f'paper]({_DOI})`.'!r}"
+    for digit in "101038123"
+]
 _AT_X = ProseNumber("sits at", "$x = 1.5$", lambda: f"$x = {_X_VALUE:g}$")
 _UNCLAIMED_X = [
     "paragraph 1: unclaimed '1' in '1.5$.'",
@@ -4755,6 +4860,78 @@ _CAPTION_ROWS = (
             ),
             [],
             id="a_repeated_literal_with_two_rows",
+        ),
+        pytest.param(
+            f"Smith measured it in 2022: `[the paper]({_DOI})`.\n",
+            (_SMITH,),
+            _NO_DOI_LINK + _DOI_DIGITS_IN_CODE,
+            id="a_link_in_inline_code_is_no_link_and_its_digits_count",
+        ),
+        pytest.param(
+            "Read [the paper](`x123`) first.\n",
+            (),
+            [
+                f"paragraph 1: unclaimed {digit!r} in 'paper](`x123`)'"
+                for digit in "123"
+            ],
+            id="a_destination_holding_code_is_not_stripped",
+        ),
+        pytest.param(
+            "The pull falls as `$1/R^2$`.\n",
+            (ProseNumber("pull falls", "1/R^2", MODEL),),
+            ["'1/R^2': MODEL outside $…$"],
+            id="model_in_inline_code_is_not_math",
+        ),
+        pytest.param(
+            "Costs in `$` and the pull falls as $1/R^2$.\n",
+            (ProseNumber("pull falls", "1/R^2", MODEL),),
+            [],
+            id="a_dollar_in_code_does_not_pair_with_math",
+        ),
+        pytest.param(
+            f"## Smith measured it in 2022.\nSee [the paper]({_DOI}).\n",
+            (_SMITH,),
+            _NO_DOI_LINK,
+            id="a_heading_cannot_borrow_the_next_blocks_link",
+        ),
+        pytest.param(
+            f"Smith measured it in 2022\n---\nSee [the paper]({_DOI}).\n",
+            (_SMITH,),
+            _NO_DOI_LINK,
+            id="a_setext_heading_cannot_borrow_the_next_blocks_link",
+        ),
+        pytest.param(
+            f'::: {{.callout-note title="Smith, 2022"}}\n'
+            f"See [the paper]({_DOI}).\n:::\n",
+            (_SMITH,),
+            _NO_DOI_LINK,
+            id="a_div_fence_cannot_borrow_the_next_blocks_link",
+        ),
+        pytest.param(
+            f"- Smith measured it in 2022.\n- See [the paper]({_DOI}).\n",
+            (_SMITH,),
+            _NO_DOI_LINK,
+            id="a_bullet_item_cannot_borrow_the_next_items_link",
+        ),
+        pytest.param(
+            f"1. Smith measured it in 2022.\n2. See [the paper]({_DOI}).\n",
+            (_SMITH,),
+            [
+                *_NO_DOI_LINK,  # and the item numbers, read as visible digits:
+                "paragraph 1: unclaimed '1' in '1.'",
+                "paragraph 2: unclaimed '2' in '2.'",
+            ],
+            id="an_ordered_item_cannot_borrow_the_next_items_link",
+        ),
+        pytest.param(
+            "- An item.\n\nLe Verrier predicted it for\n1846. Galle found it.\n",
+            (
+                ProseNumber(
+                    "Le Verrier", "1846", BoundBy("test_prose_numbers_are_bound")
+                ),
+            ),
+            [],
+            id="a_number_opening_a_line_of_running_text_is_no_item",
         ),
         pytest.param(_EXCLUDED, (), [], id="excluded_text_is_not_read"),
         pytest.param(
