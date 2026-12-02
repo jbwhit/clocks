@@ -406,18 +406,26 @@ FIGURE_FUNCTION_HEIGHTS: dict[str, int] = {
 # (CSS pixels), by name, and a loader for the input each is drawn on (the
 # builder's first argument: a replay, or a study). Only ``_cell_height`` reads
 # the heights: the facade-only builder pins do not.
-PRIVATE_FIGURE_MODULES: tuple[str, ...] = ("clocks._worlds_figures", "clocks._circles")
+PRIVATE_FIGURE_MODULES: tuple[str, ...] = (
+    "clocks._worlds_figures",
+    "clocks._circles",
+    "clocks._blob_figures",
+)
 PRIVATE_FIGURE_HEIGHTS: dict[str, int] = {
     "surviving_worlds_figure": 300,
     "search_frames_figure": 540,
     "convergence_figure": 540,
     "equal_ratio_figure": 400,
+    "twin_profiles_figure": 540,
+    "ridge_figure": 420,
 }
 PRIVATE_FIGURE_INPUTS: dict[str, Callable[[], object]] = {
     "surviving_worlds_figure": lambda: load_replay(ARCHIVES / "demo_1d.npz"),
     "search_frames_figure": lambda: load_replay(ARCHIVES / "demo_1d.npz"),
     "convergence_figure": lambda: load_replay(ARCHIVES / "demo_1d.npz"),
     "equal_ratio_figure": lambda: load_replay(ARCHIVES / "demo_2d.npz"),
+    "twin_profiles_figure": lambda: load_replay(ARCHIVES / "demo_density.npz"),
+    "ridge_figure": lambda: load_replay(ARCHIVES / "demo_density.npz"),
 }
 
 # Retired image files and library modules that draw figures; later tasks add to
@@ -436,6 +444,7 @@ LIBRARY_DRAWING_MODULES: tuple[str, ...] = (
     "src/clocks/_figures.py",
     "src/clocks/_worlds_figures.py",
     "src/clocks/_circles.py",
+    "src/clocks/_blob_figures.py",
     "src/clocks/_demos/demo_density.py",
     "src/clocks/_echo_study.py",
     "src/clocks/_model_study.py",
