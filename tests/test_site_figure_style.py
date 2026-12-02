@@ -4341,20 +4341,32 @@ _FRONT_MATTER = re.compile(r"\A---[ \t]*\n.*?\n---[ \t]*(?:\n|\Z)", re.DOTALL)
 # Lines that start or end a block without a blank line: an ATX heading and a
 # fenced div's fence are blocks of their own, a setext underline ends its
 # heading, and a list marker starts an item (an ordered one, inside running
-# text, only as ``1.``, as CommonMark has it).
-_HEADING_LINE = re.compile(r" {0,3}#{1,6}(?:[ \t]|$)")
-_DIV_FENCE_LINE = re.compile(r" {0,3}:{3,}")
-_SETEXT_UNDERLINE = re.compile(r" {0,3}(?:=+|-+)[ \t]*$")
-_BULLET_ITEM = re.compile(r" {0,3}[-+*](?:[ \t]|$)")
-_ORDERED_ITEM = re.compile(r" {0,3}(\d{1,9})[.)](?:[ \t]|$)")
+# text, only as ``1.``, as CommonMark has it). Any indent counts, since a list
+# nests its blocks four spaces or more deep.
+_INDENT = r"[ \t]*"
+_HEADING_LINE = re.compile(_INDENT + r"#{1,6}(?:[ \t]|$)")
+_DIV_FENCE_LINE = re.compile(_INDENT + r":{3,}")
+_SETEXT_UNDERLINE = re.compile(_INDENT + r"(?:=+|-+)[ \t]*$")
+_BULLET_ITEM = re.compile(_INDENT + r"[-+*](?:[ \t]|$)")
+_ORDERED_ITEM = re.compile(_INDENT + r"(\d{1,9})[.)](?:[ \t]|$)")
 _BACKTICKS = re.compile(r"`+")
-_QUOTE_LINE = re.compile(r"[ \t]*>")
+_UNESCAPED_BACKTICKS = re.compile(r"(?<!\\)`+")
+# A list marker Pandoc reads that the guard does not model: a letter, a roman
+# numeral or ``#`` before ``.`` or ``)``, or any marker in parentheses.
+_ROMAN_OR_LETTER = r"(?:[a-zA-Z]|[ivxlcdmIVXLCDM]+|#)"
+_FANCY_ITEM = re.compile(
+    _INDENT + rf"(?:{_ROMAN_OR_LETTER}[.)]|\((?:{_ROMAN_OR_LETTER}|\d{{1,9}})\))"
+    r"(?:[ \t]|$)"
+)
 # A link's destination, with an optional title; one level of parentheses
 # inside the URL is allowed. What it leaves behind is the label's ``]``.
 _LINK_DESTINATION = re.compile(
     r"\]\(\s*((?:[^()\s]|\([^()\s]*\))*)(?:\s+\"[^\"]*\")?\s*\)"
 )
-_MATH = re.compile(r"\$\$.+?\$\$|\$[^$]+\$")
+# Pandoc's inline math: the opening ``$`` has a non-space after it, the
+# closing one a non-space before it and no digit after it, so ``$5 and $6`` is
+# text; display math is ``$$…$$``.
+_MATH = re.compile(r"\$\$.+?\$\$|\$(?=[^\s$])[^$]*?(?<=[^\s\\])\$(?!\d)")
 _CLIP_DESCRIPTION_IDS = frozenset(_description_id(clip) for clip in CLIP_HEIGHTS)
 
 
@@ -4427,15 +4439,23 @@ def _reader_prose(text: str) -> str:
             pieces.append("\n\n")
         offset = block.end
     pieces.append(text[offset:])
-    return _INLINE.sub(" ", _without_clip_descriptions("".join(pieces)))
+    embedded = {
+        div_id
+        for div_id in _CLIP_DESCRIPTION_IDS
+        if f'aria-describedby="{div_id}"' in text
+    }
+    return _INLINE.sub(" ", _without_clip_descriptions("".join(pieces), embedded))
 
 
-def _without_clip_descriptions(text: str) -> str:
+def _without_clip_descriptions(text: str, embedded: set[str]) -> str:
+    """The text without the description div of each clip a video on the page
+    names (``embedded``); a description div with no embed is read as prose,
+    since nothing else checks it."""
     kept: list[str] = []
     inside = False
     for line in text.split("\n"):
         opening = _DIV_OPEN.match(line)
-        if not inside and opening and opening.group(1) in _CLIP_DESCRIPTION_IDS:
+        if not inside and opening and opening.group(1) in embedded:
             inside = True
         elif inside and _DIV_CLOSE.match(line):
             inside = False
@@ -4451,14 +4471,48 @@ def _unsupported(construct: str, text: str) -> str:
 
 
 def _unsupported_lines(prose: str) -> list[str]:
-    """Report each line holding an escaped backtick or opening a block quote."""
-    messages: list[str] = []
-    for line in prose.split("\n"):
-        if "\\`" in line:
-            messages.append(_unsupported("escaped backtick", line))
-        if _QUOTE_LINE.match(line):
-            messages.append(_unsupported("block quote", line))
-    return messages
+    """Report each line holding a construct of ``_UNSUPPORTED_LINES``."""
+    return [
+        _unsupported(construct, line)
+        for line in prose.split("\n")
+        for construct, found in _UNSUPPORTED_LINES
+        if found(line)
+    ]
+
+
+def _has_unclosed_code(line: str) -> bool:
+    """True if a backtick run on the line has no run of its length after it."""
+    runs = [run.group() for run in _UNESCAPED_BACKTICKS.finditer(line)]
+    while runs:
+        opener = runs.pop(0)
+        if opener not in runs:
+            return True
+        runs = runs[runs.index(opener) + 1 :]
+    return False
+
+
+def _has_odd_numeral(line: str) -> bool:
+    """True if the line, entities decoded, holds a numeral ``STRAY`` misses."""
+    return any(
+        char.isnumeric() and STRAY.match(char) is None for char in html.unescape(line)
+    )
+
+
+# Constructs outside the guard's Markdown subset, each found on one line.
+_UNSUPPORTED_LINES: tuple[tuple[str, Callable[[str], object]], ...] = (
+    ("escaped backtick", re.compile(r"\\`").search),
+    ("escaped bracket or dollar sign", re.compile(r"\\[\[\]$]").search),
+    ("multi-line code span", _has_unclosed_code),
+    ("block quote", re.compile(_INDENT + r"(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*>").match),
+    ("list marker other than -, +, * or a number", _FANCY_ITEM.match),
+    ("definition list", re.compile(_INDENT + r"[:~](?:[ \t]|$)").match),
+    ("table or line block", re.compile(_INDENT + r"(?:\||\+[-=])").match),
+    ("raw HTML", re.compile(r"^[ \t]*<[A-Za-z/!?]|<!--").search),
+    ("image", re.compile(r"!\[").search),
+    ("shortcode", re.compile(r"\{\{<").search),
+    ("YAML escape", re.compile(r"(?<!\\)(?:\\\\)*\\[xuU]").search),
+    ("numeral outside 0-9 and the super- and subscripts", _has_odd_numeral),
+)
 
 
 def _paragraphs(text: str) -> tuple[list[str], list[str]]:
@@ -4561,22 +4615,40 @@ def _links(prose: str) -> list[re.Match[str]]:
 
 
 def _link_problems(prose: str) -> list[str]:
-    """Report each link whose label, destination or title holds a backtick."""
-    return [
-        _unsupported("backtick in a link", _link_text(prose, link))
-        for link in _LINK_DESTINATION.finditer(prose)
-        if _has_backtick(prose, link)
-    ]
+    """Report each link outside code whose label, destination or title holds
+    a backtick, or whose label holds a bracket or has no ``[``."""
+    messages: list[str] = []
+    for link in _links(prose):
+        if _has_backtick(prose, link):
+            messages.append(_unsupported("backtick in a link", _link_text(prose, link)))
+        if _label_start(prose, link) is None:
+            messages.append(
+                _unsupported("brackets inside a link label", _link_text(prose, link))
+            )
+    return messages
 
 
 def _has_backtick(prose: str, link: re.Match[str]) -> bool:
     return "`" in _link_text(prose, link)
 
 
+def _label_start(prose: str, link: re.Match[str]) -> int | None:
+    """The offset of the label's ``[``: the nearest bracket before the label's
+    ``]``, if that is a ``[``. None for a nested bracket or no ``[`` at all."""
+    for index in range(link.start() - 1, -1, -1):
+        if prose[index] in "[]":
+            return index if prose[index] == "[" else None
+    return None
+
+
 def _link_text(prose: str, link: re.Match[str]) -> str:
-    """The link from its label's ``[`` (the nearest before it) to its ``)``."""
-    opening = prose.rfind("[", 0, link.start())
-    return prose[link.start() if opening == -1 else opening : link.end()]
+    """The link from its label's ``[`` (``_label_start``) to its ``)``; from
+    the nearest ``[`` before it, or its own ``]``, when the label is unsound."""
+    opening = _label_start(prose, link)
+    if opening is None:
+        found = prose.rfind("[", 0, link.start())
+        opening = link.start() if found == -1 else found
+    return prose[opening : link.end()]
 
 
 def _without_destinations(prose: str) -> str:
@@ -4683,15 +4755,21 @@ def test_prose_numbers_are_bound(page: str) -> None:
 
     The guard reads a Markdown subset, not Pandoc's grammar (the unit suite
     has no Pandoc to parse with). Supported: paragraphs; ATX and setext
-    headings; fenced-div fence lines; bullet and ordered list items indented
-    at most three spaces; inline links ``[label](destination "title")``
-    with at most one level of parentheses in the destination; inline code
-    with unescaped backticks; and ``$…$`` or ``$$…$$`` math. Anything
-    outside it fails loudly: an escaped backtick, a block quote, a link with
-    a backtick in its label, destination or title, and a heading or list
-    marker line inside an open ``$`` are each reported as unsupported
-    Markdown, to be rewritten; other unparsed markup leaves its digits in
-    the scan.
+    headings; fenced-div fence lines; bullet (``-``, ``+``, ``*``) and
+    numbered (``1.``, ``1)``) list items at any indent; inline links
+    ``[label](destination "title")`` whose label holds no bracket, with at
+    most one level of parentheses in the destination; inline code that
+    closes on the line it opens on; ``$…$`` math as Pandoc delimits it, and
+    ``$$…$$``; and the clip description div of a clip the page embeds.
+    Anything outside it fails loudly. ``_UNSUPPORTED_LINES`` reports a line
+    holding an escaped backtick, bracket or dollar sign, a code span left
+    open, a block quote (after list markers too), another list marker, a
+    definition list, a table or line block, raw HTML or an HTML comment, an
+    image, a shortcode, a YAML escape, or a numeral the digit scan misses.
+    ``_link_problems`` reports a link with a backtick in it or a bracket in
+    or before its label, and ``_paragraphs`` a block marker line inside an
+    open ``$``. Each is to be rewritten. Other unparsed markup leaves its
+    digits in the scan.
 
     Limits. A spelled-out number is invisible to the digit scan: the prose
     reviewer reads for spelled numbers that carry data. The guard checks
@@ -4700,8 +4778,9 @@ def test_prose_numbers_are_bound(page: str) -> None:
     checked to exist, not to pin this literal; an ``External`` is checked to
     be linked from its paragraph, not to say what the page says. Blocks are
     split at blank lines, headings, fenced-div fences, setext underlines and
-    list markers (``_paragraphs``), over-splitting where Pandoc would not, but
-    a list nested four spaces deep stays with its parent. An ordered list's
+    list markers (``_paragraphs``), over-splitting where Pandoc would not.
+    The unsupported-line rules over-report the same way: a line of running
+    text that starts like a marker is reported. An ordered list's
     item numbers are scanned as digits, so prose lists use bullets. Inline
     code counts as visible text, never as a link or math. Markup the guard
     does not parse (an HTML comment, a reference-style link, a URL with
@@ -4723,6 +4802,7 @@ _FLOOR = "10⁻¹²"
 _DOI = "https://doi.org/10.1038/x123"
 _SMITH = ProseNumber("Smith", "2022", External(_DOI))
 _NO_DOI_LINK = [f"'2022': no link to {_DOI} in its paragraph"]
+_U = "unsupported Markdown: "
 _DOI_DIGITS_IN_CODE = [
     f"paragraph 1: unclaimed {digit!r} in {f'paper]({_DOI})`.'!r}"
     for digit in "101038123"
@@ -4747,7 +4827,9 @@ x = 10
 _EXCLUDED = (
     '---\ntitle: "Page 5"\n---\n\n'
     "It reads `{python} sentence(7)` now.\n\n"
-    '```{=html}\n<video src="media/demo_2d.light.mp4" width="750"></video>\n```\n'
+    "```{=html}\n"
+    '<video aria-describedby="demo-2d-text" src="media/demo_2d.light.mp4"></video>\n'
+    "```\n"
     "::: {#demo-2d-text}\nThe 2D search: 8 clocks.\n:::\n\n"
     "```bash\nuv run demo-2d\n```\n"
 )
@@ -5039,6 +5121,150 @@ _CAPTION_ROWS = (
             ),
             [],
             id="a_number_opening_a_line_of_running_text_is_no_item",
+        ),
+        pytest.param(
+            f"- > ## Smith measured it in 2022.\n  See [the paper]({_DOI}).\n",
+            (_SMITH,),
+            [_U + "block quote; rewrite '- > ## Smith measured it in 2022.'"],
+            id="unsupported_a_block_quote_behind_a_list_marker",
+        ),
+        pytest.param(
+            f"See [the `x` [paper]]({_DOI}) by Smith in 2022.\n\n"
+            f"Jones measured it, the paper]({_DOI}).\n",
+            (_SMITH,),
+            [
+                _U + f"brackets inside a link label; rewrite '[paper]]({_DOI})'",
+                _U + f"brackets inside a link label; rewrite ']({_DOI})'",
+            ],
+            id="unsupported_brackets_inside_a_link_label",
+        ),
+        pytest.param(
+            "See `code\n- The pull is $x = 2$` here.\n",
+            (ProseNumber("The pull", "2", MODEL),),
+            [
+                _U + "multi-line code span; rewrite 'See `code'",
+                _U + "multi-line code span; rewrite '- The pull is $x = 2$` here.'",
+            ],
+            id="unsupported_a_multi_line_code_span",
+        ),
+        pytest.param(
+            f"\\[Smith, 2022]({_DOI}) measured it.\n",
+            (_SMITH,),
+            [
+                _U + "escaped bracket or dollar sign; rewrite "
+                f"'\\\\[Smith, 2022]({_DOI}) measured it.'"
+            ],
+            id="unsupported_an_escaped_bracket_or_dollar_sign",
+        ),
+        pytest.param(
+            "It costs $5 and $6, the pull $ 1/R^2 $ and $x$5.\n",
+            (
+                ProseNumber("costs", "5", MODEL),
+                ProseNumber("costs", "1/R^2", MODEL),
+                ProseNumber("costs", "5", MODEL),
+            ),
+            [
+                "'5': MODEL outside $…$",
+                "'1/R^2': MODEL outside $…$",
+                "'5': MODEL outside $…$",
+                "paragraph 1: unclaimed '6' in '$6,'",
+            ],
+            id="dollars_that_pandoc_does_not_read_as_math",
+        ),
+        pytest.param(
+            f"a) Smith measured it in 2022.\nb) See [the paper]({_DOI}).\n",
+            (_SMITH,),
+            [
+                _U + "list marker other than -, +, * or a number; rewrite "
+                "'a) Smith measured it in 2022.'",
+                _U + "list marker other than -, +, * or a number; rewrite "
+                f"'b) See [the paper]({_DOI}).'",
+            ],
+            id="unsupported_a_lettered_list",
+        ),
+        pytest.param(
+            f"Smith measured it in 2022\n: See [the paper]({_DOI}).\n",
+            (_SMITH,),
+            [_U + f"definition list; rewrite ': See [the paper]({_DOI}).'"],
+            id="unsupported_a_definition_list",
+        ),
+        pytest.param(
+            f"| Smith 2022 | [the paper]({_DOI}) |\n|---|---|\n",
+            (_SMITH,),
+            [
+                _U + "table or line block; rewrite "
+                f"'| Smith 2022 | [the paper]({_DOI}) |'",
+                _U + "table or line block; rewrite '|---|---|'",
+            ],
+            id="unsupported_a_table",
+        ),
+        pytest.param(
+            f"Smith measured it in 2022 <!-- [the paper]({_DOI}) -->.\n<div>\n",
+            (_SMITH,),
+            [
+                _U + "raw HTML; rewrite "
+                f"'Smith measured it in 2022 <!-- [the paper]({_DOI}) -->.'",
+                _U + "raw HTML; rewrite '<div>'",
+            ],
+            id="unsupported_raw_html",
+        ),
+        pytest.param(
+            f"![Smith, 2022]({_DOI})\n",
+            (_SMITH,),
+            [_U + f"image; rewrite '![Smith, 2022]({_DOI})'"],
+            id="unsupported_an_image",
+        ),
+        pytest.param(
+            "The run took {{< var runs >}} steps.\n",
+            (),
+            [_U + "shortcode; rewrite 'The run took {{< var runs >}} steps.'"],
+            id="unsupported_a_shortcode",
+        ),
+        pytest.param(
+            '```{python}\n#| fig-cap:\n#|   - "After \\u0034 readings."\n```\n',
+            (),
+            [
+                _U + "YAML escape; rewrite 'After \\\\u0034 readings.'",
+                *(
+                    f"paragraph 1: unclaimed {digit!r} in '\\\\u0034'"
+                    for digit in "0034"
+                ),
+            ],
+            id="unsupported_a_yaml_escape_in_a_caption",
+        ),
+        pytest.param(
+            "Half of it, &half; of it.\nOr ２ of them.\n",
+            (),
+            [
+                _U + "numeral outside 0-9 and the super- and subscripts; "
+                "rewrite 'Half of it, &half; of it.'",
+                _U + "numeral outside 0-9 and the super- and subscripts; "
+                "rewrite 'Or ２ of them.'",
+            ],
+            id="unsupported_a_numeral_the_scan_misses",
+        ),
+        pytest.param(
+            f"- Smith measured it in 2022.\n    - See [the paper]({_DOI}).\n",
+            (_SMITH,),
+            _NO_DOI_LINK,
+            id="a_nested_list_item_cannot_borrow_its_parents_link",
+        ),
+        pytest.param(
+            f"- An item.\n\n    ## Smith measured it in 2022.\n"
+            f"    See [the paper]({_DOI}).\n",
+            (_SMITH,),
+            _NO_DOI_LINK,
+            id="an_indented_heading_cannot_borrow_the_next_blocks_link",
+        ),
+        pytest.param(
+            "::: {#demo-2d-text}\nThe 2D search: 8 clocks.\n:::\n",
+            (),
+            [
+                "paragraph 1: unclaimed '2' in '{#demo-2d-text}'",
+                "paragraph 2: unclaimed '2' in '2D'",
+                "paragraph 2: unclaimed '8' in '8'",
+            ],
+            id="a_description_with_no_embed_is_read",
         ),
         pytest.param(_EXCLUDED, (), [], id="excluded_text_is_not_read"),
         pytest.param(
