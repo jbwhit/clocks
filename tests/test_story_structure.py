@@ -223,11 +223,13 @@ def test_each_hand_off_sentence_is_present() -> None:
     hidden = _prose("two-hidden-masses.qmd")
     many = _prose("how-many-masses.qmd")
 
-    assert (
-        "First, though, back to point masses, now "
-        "[two of them](two-hidden-masses.qmd)." in blob
+    # Page 5 ends on its hand-off, and its old callout and its link are gone.
+    assert blob.endswith(
+        "The [next page](two-hidden-masses.qmd) goes back to point masses, "
+        "two of them, and asks which is which."
     )
     assert "one last question" not in blob
+    assert "someday-maybe" not in blob
     # The page ends on its hand-off, so the sentence is in its last paragraph.
     assert clocks.endswith(
         "The [next page](point-or-blob.qmd) asks whether the mass is a point at all."

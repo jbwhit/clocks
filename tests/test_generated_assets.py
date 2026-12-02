@@ -275,11 +275,20 @@ def test_the_cloud_size_in_the_prose_is_the_archives() -> None:
     meta = load_replay(ROOT / "assets/replays/demo_density.npz").meta
     size = meta["cloud_size"]
     reproducibility = " ".join(_reproducibility_page().split())
-    story = " ".join((ROOT / "site/story/point-or-blob.qmd").read_text().split())
+    page = (ROOT / "site/story/point-or-blob.qmd").read_text()
+    story = " ".join(page.split())
     caption = f"from {size} particles sampled from the final posterior"
+    # The trace the builder draws (test_traces_follow_the_archive): a mean, not
+    # a median, with a one-standard-deviation band.
+    trace = (
+        "posterior mean after each observation, with a band of one standard deviation"
+    )
 
     assert f"a {size}-particle sample for display" in reproducibility
     assert story.count(caption) == 2
+    captions = [line for line in page.splitlines() if caption in line]
+    assert len(captions) == 2
+    assert all(trace in line for line in captions)
     for archive in sorted((ASSETS / "replays").glob("*.npz")):
         replay = load_replay(archive)
         if "cloud" in replay.arrays:

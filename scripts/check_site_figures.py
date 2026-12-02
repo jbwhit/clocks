@@ -143,7 +143,12 @@ EXPECTED_FIGURES: dict[str, tuple[Fig, ...]] = {
         Fig("plot", 400),
         Fig("clip", 450, "demo_2d"),
     ),
-    "story/point-or-blob.html": (Fig("plot", 540), Fig("plot", 420)),
+    "story/point-or-blob.html": (
+        Fig("plot", 540),
+        Fig("plot", 420),
+        Fig("plot", 540),
+        Fig("plot", 420),
+    ),
     "story/two-hidden-masses.html": (
         Fig("clip", 500, "demo_multi_mass"),
         Fig("clip", 550, "demo_multi_mass_2d"),
@@ -205,6 +210,29 @@ EXPECTED_ALT: dict[str, tuple[str, ...]] = {
         "true position. On the right the clocks stand in a row along the x "
         "axis, every circle is centred on the row, and each passes through both "
         "the true position and a diamond at its mirror image across the row.",
+    ),
+    "story/point-or-blob.html": (
+        "A wide panel above three small line charts. The wide panel plots mass density "
+        "along the track: the true profile, the pointwise median profile of a sample "
+        "from the final posterior inside a shaded central band, and squares on the "
+        "axis for the clocks. The three charts below, one each for centre, width and "
+        "amplitude, show the posterior mean after each observation, with a band of one "
+        "standard deviation, and a horizontal line at the true value.",
+        "Line chart of tick rate against clock position. One curve is for a point "
+        "mass, labeled point mass, and two are for Gaussian profiles of equal total "
+        "mass at two widths, each labeled with its width. Each curve dips near the "
+        "mass, and spreading the mass flattens and broadens the dip.",
+        "Two stacked panels sharing a position axis along the track. The top panel "
+        "plots two bell-shaped mass densities, the true profile, labeled truth with "
+        "its width, and a narrower, taller twin, labeled with its own width, above "
+        "squares on the axis for the clocks. The bottom panel shows, at each clock, "
+        "the noise-free tick rate of the truth as a dot and of the twin as a diamond, "
+        "with a vertical bar reaching one observation-noise standard deviation either "
+        "side of the true rate.",
+        "Scatter plot with width sigma across and amplitude A up. Small dots, a sample "
+        "of the final cloud of hypotheses, slope down from left to right: wider "
+        "hypotheses tend to have lower amplitudes. One larger dot marks the true width "
+        "and amplitude.",
     ),
     "story/how-many-masses.html": (
         "Strip chart for the one-mass case. For each candidate count, one, two "
@@ -318,11 +346,29 @@ _SPREAD_1D = re.compile(
     r"readings\."
 )
 
+# Page 5's sentences (`clocks._blob_figures`): gaps in noise standard
+# deviations to two decimals, a clock position as `:g` prints it, the clock
+# and hypothesis counts, and a negative width-amplitude correlation to two
+# decimals that does not round to zero.
+_GAP = r"\d+\.\d{2}"
+_TWIN_GAP = re.compile(
+    r"The largest gap between the two profiles’ noise-free rates at any one "
+    rf"clock is about {_GAP} noise standard deviations, at the clock at x = {_X}; "
+    rf"across all \d+ clocks, their predicted rate vectors are about {_GAP} noise "
+    r"standard deviations apart\."
+)
+_RIDGE = re.compile(
+    r"Across the \d+ hypotheses drawn, width and amplitude have a correlation of "
+    r"-(?:0\.(?!00)\d{2}|1\.00): in this cloud, wider profiles tend to have "
+    r"lower peaks\."
+)
+
 # Page -> patterns for its computed sentences, in rendered order.
 EXPECTED_PROSE: dict[str, tuple[re.Pattern[str], ...]] = {
     "story/clocks-as-gravimeters.html": (_SCALE,),
     "story/one-clock-is-not-enough.html": (_TWIN, _SURVIVING),
     "story/the-search.html": (_MOVES, _SPREAD_1D),
+    "story/point-or-blob.html": (_TWIN_GAP, _RIDGE),
     "story/how-many-masses.html": (
         _SPREAD,
         _RANKING,

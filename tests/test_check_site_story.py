@@ -228,9 +228,8 @@ def _stub_becomes_page(out: Path) -> None:
 
 
 def _link_outside_callout(out: Path) -> None:
-    anchor = '<a href="../story/two-hidden-masses.html">two of them</a>'
-    _edit("story/point-or-blob.html", anchor, "two of them")(out)
-    _edit("story/point-or-blob.html", "</section>", f"<p>{anchor}</p></section>")(out)
+    _edit(_PAGE_6, _TARGET, "next page")(out)
+    _edit(_PAGE_6, "</section>", f"<p>{_TARGET}</p></section>")(out)
 
 
 def _reorder_story_sidebar(out: Path) -> None:
@@ -247,7 +246,7 @@ def _no_story_sidebar(out: Path) -> None:
 
 
 def _alter_sentence(out: Path) -> None:
-    _edit("story/point-or-blob.html", "back to point masses", "back to blobs")(out)
+    _edit(_PAGE_6, "stops cheating", "stops guessing")(out)
 
 
 def _opening_in_code(out: Path) -> None:
@@ -258,14 +257,17 @@ def _opening_in_code(out: Path) -> None:
     )(out)
 
 
+# Page 6's callout hand-off, the only one in a callout: the fixtures that
+# break a callout hand-off edit it.
+_PAGE_6 = "story/two-hidden-masses.html"
 _PARAGRAPH = re.compile(r"<p>Earlier prose\..*?</p>", re.S)
-_TARGET = '<a href="../story/two-hidden-masses.html">two of them</a>'
-_REAL = "First, though, back to point masses, now two of them."
+_TARGET = '<a href="../story/how-many-masses.html">next page</a>'
+_REAL = "The next page stops cheating."
 
 
 def _rewrite_paragraph(html: str) -> Callable[[Path], None]:
     def mutate(out: Path) -> None:
-        file = out / "story/point-or-blob.html"
+        file = out / _PAGE_6
         text = file.read_text("utf-8")
         assert _PARAGRAPH.search(text)
         file.write_text(_PARAGRAPH.sub(lambda _: html, text), "utf-8")
@@ -278,20 +280,18 @@ def _link_in_neighbour(out: Path) -> None:
 
 
 def _sentence_links_elsewhere(out: Path) -> None:
-    other = '<a href="../story/the-search.html">two of them</a>'
-    _rewrite_paragraph(
-        f"<p>First, though, back to point masses, now {other}. Also {_TARGET}.</p>"
-    )(out)
+    other = '<a href="../story/the-search.html">next page</a>'
+    _rewrite_paragraph(f"<p>The {other} stops cheating. Also {_TARGET}.</p>")(out)
 
 
 def _second_link(out: Path) -> None:
-    _rewrite_paragraph(f"<p>{_REAL.replace('two of them', _TARGET)} Or {_TARGET}.</p>")(
+    _rewrite_paragraph(f"<p>{_REAL.replace('next page', _TARGET)} Or {_TARGET}.</p>")(
         out
     )
 
 
 def _real_sentence_in_code(out: Path) -> None:
-    _rewrite_paragraph(f"<p>False, now {_TARGET}. <code>{_REAL}</code></p>")(out)
+    _rewrite_paragraph(f"<p>False, the {_TARGET}. <code>{_REAL}</code></p>")(out)
 
 
 def _opening_after_list(out: Path) -> None:
@@ -369,7 +369,7 @@ CASES: list[tuple[str, Callable[[Path], None], str]] = [
     ("hand-off-sentence-altered", _alter_sentence, "lacks the sentence"),
     (
         "hand-off-callout-is-a-tip",
-        _edit("story/point-or-blob.html", "callout-note", "callout-tip"),
+        _edit(_PAGE_6, "callout-note", "callout-tip"),
         "callout-note callouts",
     ),
     ("opening-in-code-block", _opening_in_code, "first block"),
@@ -399,14 +399,14 @@ CASES: list[tuple[str, Callable[[Path], None], str]] = [
     (
         "hand-off-link-with-fragment",
         _edit(
-            "story/point-or-blob.html",
-            'two-hidden-masses.html"',
-            'two-hidden-masses.html#x"',
+            _PAGE_6,
+            'how-many-masses.html"',
+            'how-many-masses.html#x"',
             after="<main",
         ),
-        "no link with that text to story/two-hidden-masses.html in "
-        "'Where this could go'; '../story/two-hidden-masses.html#x' has a "
-        "fragment or query",
+        "no link with that text to story/how-many-masses.html in "
+        "'The question behind the question'; '../story/how-many-masses.html#x' "
+        "has a fragment or query",
     ),
     (
         "redirect-value-with-fragment",
@@ -646,11 +646,7 @@ CASES: list[tuple[str, Callable[[Path], None], str]] = [
     ),
     (
         "hand-off-as-code-text",
-        _edit(
-            "story/point-or-blob.html",
-            '<a href="../story/two-hidden-masses.html">two of them</a>',
-            "<code>two of them</code>",
-        ),
+        _edit(_PAGE_6, _TARGET, "<code>next page</code>"),
         "no link with that text",
     ),
     (
@@ -669,6 +665,15 @@ CASES: list[tuple[str, Callable[[Path], None], str]] = [
         "page-4-last-paragraph-followed-by-another",
         _edit(
             "story/where-to-put-the-clocks.html",
+            "</section>",
+            "<p>Afterword.</p></section>",
+        ),
+        "last paragraph",
+    ),
+    (
+        "page-5-last-paragraph-followed-by-another",
+        _edit(
+            "story/point-or-blob.html",
             "</section>",
             "<p>Afterword.</p></section>",
         ),
@@ -729,7 +734,7 @@ def test_check_passes_when_the_rendered_structure_stays_valid(
 
 
 def test_check_accepts_an_emphasised_link(out: Path) -> None:
-    _edit("story/point-or-blob.html", _TARGET, f"<em>{_TARGET}</em>")(out)
+    _edit(_PAGE_6, _TARGET, f"<em>{_TARGET}</em>")(out)
     assert check.main(out) == 0
 
 

@@ -99,10 +99,11 @@ LAST_PARAGRAPH = "last paragraph"
 HAND_OFFS: tuple[HandOff, ...] = (
     HandOff(
         "story/point-or-blob.html",
-        "Where this could go",
-        "two of them",
+        LAST_PARAGRAPH,
+        "next page",
         "story/two-hidden-masses.html",
-        "First, though, back to point masses, now two of them.",
+        "The next page goes back to point masses, two of them, and asks which is "
+        "which.",
     ),
     HandOff(
         "story/where-to-put-the-clocks.html",

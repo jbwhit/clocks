@@ -19,6 +19,8 @@ from clocks._replay import Replay
 from clocks._style import Palette
 
 PROFILE_POINTS = 321
+# The percentiles bounding the profile band: its central 68%.
+PROFILE_BAND = (16, 84)
 _TRACE_PAD = 0.04
 
 
@@ -103,7 +105,7 @@ def _draw_profile(ax: Axes, replay: Replay, colors: Palette) -> None:
     mu, sigma, amplitude = arrays["true_params"]
     truth = amplitude * np.exp(-((x - mu) ** 2) / (2 * sigma**2))
     profiles = _gaussian_profiles(arrays["cloud"][-1].astype(np.float64), x)
-    lower, upper = np.percentile(profiles, [16, 84], axis=0)
+    lower, upper = np.percentile(profiles, PROFILE_BAND, axis=0)
     median = np.median(profiles, axis=0)
 
     ax.fill_between(x, lower, upper, gid="profile-band", **_band_style(colors))
@@ -143,7 +145,7 @@ def _label_profile(
     ax.text(
         ax.get_xlim()[1] - 0.15,
         0.93 * top,
-        "pointwise median and 68% band",
+        f"pointwise median and {PROFILE_BAND[1] - PROFILE_BAND[0]}% band",
         color=colors.belief,
         ha="right",
         va="center",

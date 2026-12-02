@@ -79,11 +79,19 @@ from _page_7_sentences import (
 )
 from _population_fixtures import MANIFEST, encode, release_document, stratum_passes
 
+import clocks
 import clocks.viz
+from clocks._blob_figures import (
+    TWIN_PROFILE,
+    ridge_correlation,
+    ridge_figure,
+    ridge_sentence,
+    twin_gap_sentence,
+)
 from clocks._circles import LEFT_PAIRS, RIGHT_PAIRS, ROW_X, equal_ratio_figure
 from clocks._clip_parts import standard_deviations
 from clocks._clips import CLIP_HEIGHTS
-from clocks._figures import trace_decimals
+from clocks._figures import PROFILE_BAND, trace_decimals
 from clocks._grid_posterior import clock_array_of, twin_of_truth
 from clocks._population_study import (
     PopulationStudy,
@@ -2543,8 +2551,8 @@ def test_builder_cell_is_exactly_its_pinned_program(builder: str) -> None:
     spacing inside a statement does not matter and every statement, name,
     literal and argument does; the option block and every comment line are
     compared as text, by ``_page_cell_violations``. That check takes the five
-    header lines and an optional ``fig-alt`` block after them; these two cells
-    have none today, but an alt block added to one would pass this test.
+    header lines and an optional ``fig-alt`` block after them: the density
+    cell has one, whose text ``EXPECTED_ALT`` pins on the rendered page.
     """
     page, cell = _builder_cell(builder)
     program = BUILDER_CELL_PROGRAMS[builder]
@@ -3490,6 +3498,156 @@ def test_reading_counts_in_words_are_found(text: str) -> None:
     assert not _READING_COUNT.search("titled with how many readings it follows")
 
 
+# --- page 5: the twin, the ridge and the spreading figure --------------------
+
+_PAGE_5 = SITE / "story/point-or-blob.qmd"
+
+
+def _demo_density() -> Replay:
+    return load_replay(ARCHIVES / "demo_density.npz")
+
+
+def _page_5_cell(name: str) -> str:
+    """The one plot cell of page 5 whose program names ``name``."""
+    (cell,) = [cell for cell in _plot_cells(_PAGE_5) if name in cell]
+    return cell
+
+
+def test_twin_gap_pattern_fits_the_sentence() -> None:
+    assert check_site_figures._TWIN_GAP.fullmatch(twin_gap_sentence(_demo_density()))
+
+
+@pytest.mark.parametrize("index", range(2))
+def test_twin_gap_pattern_refuses_a_gap_with_one_decimal(index: int) -> None:
+    sentence = twin_gap_sentence(_demo_density())
+    edited = _replace_match(sentence, r"\d+\.\d{2}", index, "0.5")
+    assert edited != sentence
+    assert not check_site_figures._TWIN_GAP.fullmatch(edited)
+
+
+def test_ridge_pattern_fits_the_sentence() -> None:
+    assert check_site_figures._RIDGE.fullmatch(ridge_sentence(_demo_density()))
+
+
+@pytest.mark.parametrize(
+    ("value", "fits"),
+    [
+        ("-1.00", True),
+        ("-0.05", True),
+        ("-1.0", False),
+        ("0.95", False),
+        ("+0.95", False),
+        ("-0.00", False),
+    ],
+)
+def test_ridge_pattern_takes_a_negative_correlation_to_two_decimals(
+    value: str, fits: bool
+) -> None:
+    sentence = ridge_sentence(_demo_density())
+    edited = _replace_match(sentence, r"-?\d\.\d{2}(?=:)", 0, value)
+    assert bool(check_site_figures._RIDGE.fullmatch(edited)) is fits
+
+
+def test_spreading_caption_is_the_cells_curves(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The spreading figure's caption and alt describe the curves its cell draws.
+
+    The cell runs up to its theme loop with the density forward model wrapped,
+    so the parameter vectors that reached the quadrature are recorded: the cell
+    reassigns ``amplitude`` inside its loop, so the namespace cannot say.
+    """
+    cell = _page_5_cell("clock_rates_density_gaussian")
+    recorded: list[np.ndarray] = []
+    original = clocks.clock_rates_density_gaussian
+
+    def wrapper(params: np.ndarray, clock_array: object) -> np.ndarray:
+        recorded.append(np.array(params, dtype=float))
+        return original(params, clock_array)
+
+    monkeypatch.setattr(clocks, "clock_rates_density_gaussian", wrapper)
+    tree = ast.parse(cell)
+    loop = next(
+        index
+        for index, node in enumerate(tree.body)
+        if isinstance(node, ast.For) and _dotted(node.iter) == "THEMES"
+    )
+    namespace: dict[str, object] = {}
+    exec(compile(ast.Module(tree.body[:loop], []), "page-5", "exec"), namespace)
+
+    sigmas = namespace["sigmas"]
+    point = namespace["point"]
+    xs = namespace["xs"][:, 0]
+    assert len(sigmas) == 2
+    assert len(recorded) == len(sigmas)
+    total = point.masses[0]
+    for mu, sigma, amplitude in recorded:
+        assert amplitude * sigma * np.sqrt(2 * np.pi) == pytest.approx(total, rel=1e-12)
+        assert mu == point.positions[0, 0]
+    widths = [sigma for _, sigma, _ in recorded]
+    assert widths == sorted(widths)
+    curves = [namespace["point_rates"], *namespace["gaussian_rates"]]
+    depths = [1 - float(np.min(rates)) for rates in curves]
+    spans = [_half_depth_width(xs, np.asarray(rates)) for rates in curves]
+    assert depths == sorted(depths, reverse=True) and len(set(depths)) == 3
+    assert spans == sorted(spans) and len(set(spans)) == 3
+
+    for option in ("fig-cap", "fig-alt"):
+        entries = _option_entries(cell, option)
+        assert len(entries) == 2
+        for entry in entries:
+            assert "equal total mass" in entry
+            assert "at two widths" in entry
+            assert "flattens and broadens the dip" in entry
+
+
+def _half_depth_width(xs: np.ndarray, rates: np.ndarray) -> float:
+    """The dip's full width at half depth, between the two crossings of the
+    half-depth level, each found by linear interpolation between the grid
+    points either side of it."""
+    level = 1 - (1 - rates.min()) / 2
+    below = rates < level
+    left, right = np.flatnonzero(below)[[0, -1]]
+    assert below[left : right + 1].all() and 0 < left and right < len(rates) - 1
+
+    def crossing(outside: int, inside: int) -> float:
+        fraction = (rates[outside] - level) / (rates[outside] - rates[inside])
+        return float(xs[outside] + fraction * (xs[inside] - xs[outside]))
+
+    return crossing(right + 1, right) - crossing(left - 1, left)
+
+
+def test_page_5_names_what_its_new_figures_draw() -> None:
+    """The fixed words that compare the twin with the truth, and that read the
+    ridge figure, hold for the archive and the builders."""
+    replay = _demo_density()
+    _, true_width, true_amplitude = replay.arrays["true_params"]
+    _, twin_width, twin_amplitude = TWIN_PROFILE
+    assert twin_width < true_width and twin_amplitude > true_amplitude
+    assert ridge_correlation(replay) < 0
+
+    prose = " ".join(_PAGE_5.read_text(encoding="utf-8").split())
+    assert "beside a twin: a narrower, taller Gaussian, chosen in advance" in prose
+    for alt in _option_entries(_page_5_cell("twin_profiles_figure"), "fig-alt"):
+        assert "and a narrower, taller twin" in alt
+    ridge_cell = _page_5_cell("ridge_figure")
+    for caption in _option_entries(ridge_cell, "fig-cap"):
+        assert caption.endswith("The larger dot is the true width and amplitude.")
+    for alt in _option_entries(ridge_cell, "fig-alt"):
+        assert "slope down from left to right: wider hypotheses tend to" in alt
+        assert alt.endswith("One larger dot marks the true width and amplitude.")
+
+    for theme in clocks.viz.THEMES:
+        with style(theme) as colors:
+            fig = ridge_figure(replay, colors)
+        try:
+            (ax,) = fig.axes
+            by_gid = {artist.get_gid(): artist for artist in ax.collections}
+            cloud, truth = by_gid["cloud"], by_gid["truth"]
+            assert truth.get_sizes().min() > cloud.get_sizes().max()
+            assert len(truth.get_offsets()) == 1
+        finally:
+            plt.close(fig)
+
+
 # --- every plot of a story page carries its alt text -------------------------
 
 # The pages whose every plot cell carries a fig-alt pair that EXPECTED_ALT pins.
@@ -3498,6 +3656,7 @@ STORY_ALT_PAGES: tuple[str, ...] = (
     "story/one-clock-is-not-enough.qmd",
     "story/the-search.qmd",
     "story/where-to-put-the-clocks.qmd",
+    "story/point-or-blob.qmd",
     "story/how-many-masses.qmd",
     "reproduce/reproducibility.qmd",
 )
@@ -3739,7 +3898,7 @@ class PinnedCell(NamedTuple):
 
 
 # The pages this pull request rewrites, independent of the pins below, so a
-# missing pin fails instead of going uncollected. Pages 5, 6 and 8 are skipped
+# missing pin fails instead of going uncollected. Pages 6 and 8 are skipped
 # until the task that rewrites each removes its mark. Page 7 is not listed: its
 # ``PAGE_SENTENCES`` would run the build-time study inside the unit suite, so it
 # keeps its own ``PAGE_7_*`` pins.
@@ -3749,7 +3908,7 @@ REWRITTEN_PAGES = (
     "story/one-clock-is-not-enough.qmd",
     "story/the-search.qmd",
     "story/where-to-put-the-clocks.qmd",
-    pytest.param("story/point-or-blob.qmd", marks=pytest.mark.skip(reason="Task 7")),
+    "story/point-or-blob.qmd",
     pytest.param(
         "story/two-hidden-masses.qmd", marks=pytest.mark.skip(reason="Task 8")
     ),
@@ -3887,6 +4046,70 @@ for theme in THEMES:
         show(fig)
 """
 
+_PAGE_5_SPREADING = """\
+import matplotlib.pyplot as plt
+import numpy as np
+from clocks import ClockArray, MassConfig, clock_rates, clock_rates_density_gaussian
+from clocks.viz import THEMES, show, style
+
+xs = np.linspace(-8, 8, 200).reshape(-1, 1)
+dense = ClockArray(positions=xs, track_offset=1.0)
+total_mass = 0.02
+
+point = MassConfig(positions=np.array([[1.5]]), masses=np.array([total_mass]))
+point_rates = clock_rates(point, dense)
+sigmas = (0.5, 2.0)
+gaussian_rates = []
+for sigma in sigmas:
+    amplitude = total_mass / (sigma * np.sqrt(2 * np.pi))
+    gaussian_rates.append(clock_rates_density_gaussian(
+        np.array([1.5, sigma, amplitude]), dense
+    ))
+
+for theme in THEMES:
+    with style(theme) as colors:
+        fig, ax = plt.subplots()
+        ax.plot(xs[:, 0], point_rates, color=colors.ink)
+        lowest = np.argmin(point_rates)
+        ax.annotate(
+            "point mass",
+            xy=(xs[lowest, 0], point_rates[lowest]),
+            xytext=(12, 0),
+            textcoords="offset points",
+            ha="left",
+            va="center",
+            color=colors.ink,
+        )
+        for sigma, rates, color in zip(
+            sigmas, gaussian_rates, (colors.ordered[0], colors.ordered[2])
+        ):
+            ax.plot(xs[:, 0], rates, label=f"Gaussian, σ = {sigma}", color=color)
+        ax.set_xlabel("clock position")
+        ax.set_ylabel("tick rate")
+        ax.legend()
+        show(fig)
+"""
+_PAGE_5_SETUP = """\
+from clocks._blob_figures import (
+    ridge_figure,
+    ridge_sentence,
+    twin_gap_sentence,
+    twin_profiles_figure,
+)
+"""
+_PAGE_5_TWIN = """\
+for theme in THEMES:
+    with style(theme) as colors:
+        fig = twin_profiles_figure(replay, colors)
+        show(fig)
+"""
+_PAGE_5_RIDGE = """\
+for theme in THEMES:
+    with style(theme) as colors:
+        fig = ridge_figure(replay, colors)
+        show(fig)
+"""
+
 # Page -> its whole inventory of executable cells, in source order.
 PAGE_CELLS: dict[str, tuple[PinnedCell, ...]] = {
     "index.qmd": (PinnedCell("#| code-fold: true", _LANDING_ROUND_TRIP),),
@@ -3910,6 +4133,15 @@ PAGE_CELLS: dict[str, tuple[PinnedCell, ...]] = {
         PinnedCell("#| code-fold: true", _PAGE_4_SETUP),
         PinnedCell(None, _PAGE_4_CIRCLES),
     ),
+    # The density cell binds ``replay``, which the later cells and the inline
+    # expressions reuse.
+    "story/point-or-blob.qmd": (
+        PinnedCell(None, BUILDER_CELL_PROGRAMS["density_figure"]),
+        PinnedCell(None, _PAGE_5_SPREADING),
+        PinnedCell("#| code-fold: true", _PAGE_5_SETUP),
+        PinnedCell(None, _PAGE_5_TWIN),
+        PinnedCell(None, _PAGE_5_RIDGE),
+    ),
 }
 # Page -> its inline ``{python}`` expressions, in source order.
 PAGE_EXPRESSIONS: dict[str, list[str]] = {
@@ -3924,6 +4156,10 @@ PAGE_EXPRESSIONS: dict[str, list[str]] = {
         "relative_spread_sentence(replay)",
     ],
     "story/where-to-put-the-clocks.qmd": [],
+    "story/point-or-blob.qmd": [
+        "twin_gap_sentence(replay)",
+        "ridge_sentence(replay)",
+    ],
 }
 # Page -> the sentences its inline expressions produce, as the library makes
 # them, in rendered order.
@@ -3939,6 +4175,10 @@ PAGE_SENTENCES: dict[str, Callable[[], list[str]]] = {
         relative_spread_sentence(_demo_1d()),
     ],
     "story/where-to-put-the-clocks.qmd": lambda: [],
+    "story/point-or-blob.qmd": lambda: [
+        twin_gap_sentence(_demo_density()),
+        ridge_sentence(_demo_density()),
+    ],
 }
 
 
@@ -4349,7 +4589,7 @@ class ProseNumber(NamedTuple):
 
 # Pages 5-8, each skipped until the task that rewrites it fills its table.
 PROSE_NUMBER_PAGES = (
-    pytest.param("story/point-or-blob.qmd", marks=pytest.mark.skip(reason="Task 7")),
+    pytest.param("story/point-or-blob.qmd"),
     pytest.param(
         "story/two-hidden-masses.qmd", marks=pytest.mark.skip(reason="Task 8")
     ),
@@ -4362,7 +4602,20 @@ PROSE_NUMBER_PAGES = (
 # Page -> the rows binding the numbers its prose states, in any order; rows on
 # one paragraph claim their literals' occurrences in row order.
 PROSE_NUMBERS: dict[str, tuple[ProseNumber, ...]] = {
-    "story/point-or-blob.qmd": (),
+    # The density caption, kept from before: its cloud size is pinned by a
+    # dedicated test, its band width read from the builder's percentiles.
+    "story/point-or-blob.qmd": (
+        ProseNumber(
+            "The density demo, one simulated run.",
+            "500",
+            BoundBy("test_the_cloud_size_in_the_prose_is_the_archives"),
+        ),
+        ProseNumber(
+            "The density demo, one simulated run.",
+            "68%",
+            lambda: f"{PROFILE_BAND[1] - PROFILE_BAND[0]}%",
+        ),
+    ),
     "story/two-hidden-masses.qmd": (),
     "story/how-many-masses.qmd": (),
     "story/gravitational-echolocation.qmd": (),
