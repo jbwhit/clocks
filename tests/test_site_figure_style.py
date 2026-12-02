@@ -3597,21 +3597,39 @@ class PinnedCell(NamedTuple):
     program: str
 
 
-def _until(task: int, page: str) -> object:
-    """A page that a later task rewrites: skipped until that task pins it."""
-    reason = f"Task {task} has not rewritten {page} yet"
-    return pytest.param(page, marks=pytest.mark.skip(reason=reason), id=page)
-
-
 # The pages this pull request rewrites, independent of the pins below, so a
 # missing pin fails instead of going uncollected.
 REWRITTEN_PAGES = (
-    _until(11, "index.qmd"),
+    "index.qmd",
     "story/clocks-as-gravimeters.qmd",
     "story/one-clock-is-not-enough.qmd",
     "story/the-search.qmd",
     "story/where-to-put-the-clocks.qmd",
 )
+_LANDING_ROUND_TRIP = """\
+import numpy as np
+from clocks import (
+    ClockArray, InferenceConfig, MassConfig, NoiseConfig,
+    PriorConfig, SimulationConfig, infer, simulate,
+)
+
+clock_array = ClockArray(positions=np.array([[-5.0], [0.0], [5.0]]), track_offset=1.0)
+truth = MassConfig(positions=np.array([[2.5]]), masses=np.array([0.10]))
+sim = simulate(SimulationConfig(
+    clock_array=clock_array, ground_truth=truth,
+    noise=NoiseConfig(observation_std=0.005), n_observations=25, seed=42,
+))
+result = infer(sim.observations, InferenceConfig(
+    clock_array=clock_array, noise=NoiseConfig(observation_std=0.005),
+    prior=PriorConfig(position_range=(-8.0, 8.0), mass_range=(0.005, 0.15)),
+    n_particles=400, n_masses=1,
+    ess_target=0.8, rejuvenation_steps=2, proposal_scale=2.38, seed=42,
+))
+x, m = result.posterior_mean
+sx, sm = result.posterior_std
+print(f"Hidden mass: x = {x:.2f} ± {sx:.2f} (true 2.5)")
+print(f"             M = {m:.3f} ± {sm:.3f} (true 0.100)")
+"""
 _PAGE_1_CURVES = """\
 import matplotlib.pyplot as plt
 import numpy as np
@@ -3719,6 +3737,7 @@ for theme in THEMES:
 
 # Page -> its whole inventory of executable cells, in source order.
 PAGE_CELLS: dict[str, tuple[PinnedCell, ...]] = {
+    "index.qmd": (PinnedCell("#| code-fold: true", _LANDING_ROUND_TRIP),),
     "story/clocks-as-gravimeters.qmd": (
         PinnedCell("#| code-fold: true", "from clocks._scale import scale_sentence\n"),
         PinnedCell(None, _PAGE_1_CURVES),
@@ -3742,6 +3761,7 @@ PAGE_CELLS: dict[str, tuple[PinnedCell, ...]] = {
 }
 # Page -> its inline ``{python}`` expressions, in source order.
 PAGE_EXPRESSIONS: dict[str, list[str]] = {
+    "index.qmd": [],
     "story/clocks-as-gravimeters.qmd": ["scale_sentence()"],
     "story/one-clock-is-not-enough.qmd": [
         "twin_sentence(replay)",
@@ -3756,6 +3776,7 @@ PAGE_EXPRESSIONS: dict[str, list[str]] = {
 # Page -> the sentences its inline expressions produce, as the library makes
 # them, in rendered order.
 PAGE_SENTENCES: dict[str, Callable[[], list[str]]] = {
+    "index.qmd": lambda: [],
     "story/clocks-as-gravimeters.qmd": lambda: [scale_sentence()],
     "story/one-clock-is-not-enough.qmd": lambda: [
         twin_sentence(_demo_1d()),
