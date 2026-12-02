@@ -313,9 +313,10 @@ def test_deploy_sentence_says_how_each_figure_is_redrawn() -> None:
     assert (
         "so every figure and animation is redrawn at deploy time: the six "
         "animations and the density, range-study and population-study figures "
-        "from committed data files, the figures on One Clock Is Not Enough, The "
-        "Search and Where to Put the Clocks from the committed replay archives, "
-        "and the rest by running the model again from source."
+        "from committed data files, the figures on One Clock Is Not Enough and "
+        "The Search from the committed replay archives, the figure on Where to "
+        "Put the Clocks from a committed replay archive and the library, and the "
+        "rest by running the model again from source."
     ) in page
     assert "most figures" not in page
     assert "demo GIFs" not in page
@@ -336,7 +337,10 @@ def test_replay_data_paragraph_names_the_story_page_figures() -> None:
         "that archive's cloud. The convergence plot on The Search is drawn from "
         "the archive's summaries and true parameter values. The figure on "
         "[Where to Put the Clocks](../story/where-to-put-the-clocks.qmd) is "
-        "computed in closed form from the `demo_2d` archive's clocks and truth."
+        "computed in closed form. Its left panel uses the `demo_2d` archive's "
+        "clocks and truth. Its right panel uses that truth and a row of clocks "
+        "set in the library (`ROW_X` in `src/clocks/_circles.py`). The pairs of "
+        "clocks on both panels are library constants."
     ) in page
     assert "smaller example in an executed cell" not in page
     assert "exact posterior" not in page
