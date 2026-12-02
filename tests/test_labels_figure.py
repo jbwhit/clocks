@@ -110,6 +110,27 @@ def test_label_switch_figure_draws_the_cloud_and_its_mirror(replay: Replay) -> N
             np.testing.assert_array_equal(diagonal.get_ydata(), y_range)
             assert diagonal.get_color() == colors.threshold
             assert diagonal.get_linestyle() == "--"
+
+            legend_entries = (
+                (cloud, "final cloud"),
+                (reflection, "final cloud, labels swapped"),
+                (diagonal, "equal positions"),
+                (truth, "truth, either labeling"),
+                (average, "average over both labelings"),
+            )
+            for artist, label in legend_entries:
+                assert artist.get_label() == label
+
+            legend = ax.get_legend()
+            assert legend is not None
+            assert [text.get_text() for text in legend.get_texts()] == [
+                label for _, label in legend_entries
+            ]
+            assert legend.markerscale == 2
+            assert [handle.get_alpha() for handle in legend.legend_handles[:2]] == [
+                1,
+                1,
+            ]
         finally:
             plt.close(fig)
 

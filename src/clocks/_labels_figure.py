@@ -44,7 +44,7 @@ def label_switch_figure(replay: Replay, colors: Palette) -> Figure:
         s=10,
         alpha=0.45,
         linewidths=0,
-        label="Final cloud",
+        label="final cloud",
         gid="cloud",
     )
     ax.scatter(
@@ -54,7 +54,7 @@ def label_switch_figure(replay: Replay, colors: Palette) -> Figure:
         s=10,
         alpha=0.45,
         linewidths=0,
-        label="Swapped labels",
+        label="final cloud, labels swapped",
         gid="reflection",
     )
     ax.plot(
@@ -63,7 +63,7 @@ def label_switch_figure(replay: Replay, colors: Palette) -> Figure:
         color=colors.threshold,
         linestyle="--",
         linewidth=1.2,
-        label="Equal positions",
+        label="equal positions",
         gid="diagonal",
     )
     ax.scatter(
@@ -74,7 +74,7 @@ def label_switch_figure(replay: Replay, colors: Palette) -> Figure:
         s=100,
         linewidths=1.4,
         zorder=3,
-        label="True positions",
+        label="truth, either labeling",
         gid="truth",
     )
     ax.scatter(
@@ -85,7 +85,7 @@ def label_switch_figure(replay: Replay, colors: Palette) -> Figure:
         marker="D",
         s=55,
         zorder=3,
-        label="Label average",
+        label="average over both labelings",
         gid="label-average",
     )
     ax.set(
@@ -95,5 +95,7 @@ def label_switch_figure(replay: Replay, colors: Palette) -> Figure:
         ylabel="x₂",
         aspect="equal",
     )
-    ax.legend(loc="upper left", bbox_to_anchor=(1.02, 1))
+    legend = ax.legend(loc="upper left", bbox_to_anchor=(1.02, 1), markerscale=2)
+    for handle in legend.legend_handles[:2]:
+        handle.set_alpha(1)
     return fig
