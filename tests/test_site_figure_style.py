@@ -87,6 +87,7 @@ from clocks._blob_figures import (
     ridge_figure,
     ridge_sentence,
     twin_gap_sentence,
+    twin_profiles_figure,
 )
 from clocks._circles import LEFT_PAIRS, RIGHT_PAIRS, ROW_X, equal_ratio_figure
 from clocks._clip_parts import standard_deviations
@@ -112,6 +113,7 @@ from clocks._worlds_figures import (
     surviving_sentence,
     twin_sentence,
 )
+from clocks.physics import clock_rates_density_gaussian
 
 _SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "check_site_figures.py"
 _SPEC = importlib.util.spec_from_file_location("check_site_figures", _SCRIPT)
@@ -2629,7 +2631,7 @@ FORBIDDEN_PHRASES = (
     "confidence interval",
     "recovery rate",
 )
-_INLINE = re.compile(r"(?<!`)`\{python\}[ \t]*([^`\n]*)`")
+_INLINE = re.compile(r"(?<!`)`\{python\}[ \t]([^`\s](?:[^`\n]*[^`\s])?)`")
 _DESCRIPTION_DIV = re.compile(
     r"^::: \{#demo-model-comparison-text\}\n.*?^:::[ \t]*$", re.MULTILINE | re.DOTALL
 )
@@ -3585,6 +3587,12 @@ def test_spreading_caption_is_the_cells_curves(monkeypatch: pytest.MonkeyPatch) 
     widths = [sigma for _, sigma, _ in recorded]
     assert widths == sorted(widths)
     curves = [namespace["point_rates"], *namespace["gaussian_rates"]]
+    # "Each curve dips near the mass": every curve is symmetric about the
+    # shared centre, so its sampled minimum is the grid point nearest it,
+    # within half a grid step.
+    step = xs[1] - xs[0]
+    for rates in curves:
+        assert abs(xs[np.argmin(rates)] - point.positions[0, 0]) <= step / 2
     depths = [1 - float(np.min(rates)) for rates in curves]
     spans = [_half_depth_width(xs, np.asarray(rates)) for rates in curves]
     assert depths == sorted(depths, reverse=True) and len(set(depths)) == 3
@@ -3597,6 +3605,8 @@ def test_spreading_caption_is_the_cells_curves(monkeypatch: pytest.MonkeyPatch) 
             assert "equal total mass" in entry
             assert "at two widths" in entry
             assert "flattens and broadens the dip" in entry
+    for entry in _option_entries(cell, "fig-alt"):
+        assert "Each curve dips near the mass" in entry
 
 
 def _half_depth_width(xs: np.ndarray, rates: np.ndarray) -> float:
@@ -3646,6 +3656,50 @@ def test_page_5_names_what_its_new_figures_draw() -> None:
             assert len(truth.get_offsets()) == 1
         finally:
             plt.close(fig)
+
+
+def test_page_5_f4_bars_are_one_noise_standard_deviation() -> None:
+    """F4's caption and alt name bars one observation-noise standard deviation
+    either side of the true rate: the bars the builder draws."""
+    replay = _demo_density()
+    sd = replay.meta["noise_std"]
+    cell = _page_5_cell("twin_profiles_figure")
+    for caption in _option_entries(cell, "fig-cap"):
+        assert (
+            "a bar reaching one observation-noise standard deviation either side "
+            "of the true rate." in caption
+        )
+    for alt in _option_entries(cell, "fig-alt"):
+        assert (
+            "a vertical bar reaching one observation-noise standard deviation "
+            "either side of the true rate." in alt
+        )
+    with style("light") as colors:
+        fig = twin_profiles_figure(replay, colors)
+    try:
+        rates = fig.axes[1]
+        by_gid = {artist.get_gid(): artist for artist in rates.get_children()}
+        segments = np.array(by_gid["noise"].get_segments())
+        truth = by_gid["rates-truth"].get_ydata()
+        low, high = segments[:, 0, 1], segments[:, 1, 1]
+        np.testing.assert_allclose((high - low) / 2, sd, rtol=1e-12, atol=0)
+        np.testing.assert_allclose((high + low) / 2, truth, rtol=1e-12, atol=0)
+    finally:
+        plt.close(fig)
+
+
+def test_page_5_says_the_demo_draws_fresh_noise_for_every_reading() -> None:
+    """The archive's readings each carry their own noise: no two readings'
+    departures from the noise-free rates are the same."""
+    replay = _demo_density()
+    prose = " ".join(_PAGE_5.read_text(encoding="utf-8").split())
+    assert "The demo draws fresh noise for every reading, so averaging" in prose
+    noise_free = clock_rates_density_gaussian(
+        replay.arrays["true_params"], clock_array_of(replay)
+    )
+    departures = replay.arrays["observations"] - noise_free
+    assert len(departures) == replay.meta["n_observations"]
+    assert len(np.unique(departures, axis=0)) == len(departures)
 
 
 # --- every plot of a story page carries its alt text -------------------------
@@ -4507,6 +4561,16 @@ _EXPRESSION_PAGE = _TWO_CELLS + "\nIt is `{python} f(x)` here.\n"
             ["the expressions are ['len(x)'], not ['f(x)']"],
             id="another_expression",
         ),
+        pytest.param(
+            _EXPRESSION_PAGE.replace("{python} f(x)", "{python}  f(x)"),
+            ["the expressions are [], not ['f(x)']"],
+            id="a_padded_expression_is_no_expression",
+        ),
+        pytest.param(
+            _EXPRESSION_PAGE.replace("f(x)`", "f(x) `"),
+            ["the expressions are [], not ['f(x)']"],
+            id="a_trailing_space_is_no_expression",
+        ),
     ],
 )
 def test_expression_violations(text: str, expected: list[str]) -> None:
@@ -4633,7 +4697,9 @@ _CELL = re.compile(
     r"^```(\{python\}|\{=html\})\n((?:(?!.*```).*\n)*)```$", re.MULTILINE
 )
 # A cell option line, as Quarto reads one: ``#``, any whitespace, then ``|``.
-_OPTION_LINE = re.compile(r"#\s*\|")
+# Quarto's pattern is JavaScript's ``\s``, which also matches U+FEFF; Python's
+# ``\s`` matches every other character JavaScript's does.
+_OPTION_LINE = re.compile(r"#[\s\ufeff]*\|")
 # A cell option naming a caption or alt text; its one supported form is the
 # key alone on its line, then entries of ``_STRICT_ENTRY``.
 _CAPTION_KEY = re.compile(r"(?<![\w-])(?:fig-cap|fig-alt|tbl-cap|fig-subcap)(?![\w-])")
@@ -4642,12 +4708,14 @@ _CAPTION_KEY = re.compile(r"(?<![\w-])(?:fig-cap|fig-alt|tbl-cap|fig-subcap)(?![
 _PLAIN_OPTION = re.compile(r"#\| (?:code-fold|renderings):(?: .*)?")
 _OPTION_KEY = re.compile(r"#\| [A-Za-z][\w-]*:")
 _STRICT_ENTRY = re.compile(r'#\|   - "([^"]*)"')
-# Quarto's one-line inline expression: a single backtick, ``{python}``, a
-# space or tab, an expression on that line, a backtick. Each such code span is
-# marked before a block's whitespace is folded (``_EXPRESSION_MARK`` takes the
-# place of the space or tab), so that a span folding joins across a line break
-# never reads as one; ``_expressions`` reads only marked spans.
-_ONE_LINE_EXPRESSION = re.compile(r"`\{python\}[ \t][^`\n]*`")
+# Quarto's one-line inline expression: a single backtick, ``{python}``, one
+# space or tab, a nonempty expression on that line with no whitespace at
+# either end, a backtick; Quarto leaves a padded or empty one on the page.
+# Each such code span is marked before a block's whitespace is folded
+# (``_EXPRESSION_MARK`` takes the place of the space or tab), so that a span
+# folding joins across a line break never reads as one; ``_expressions``
+# reads only marked spans.
+_ONE_LINE_EXPRESSION = re.compile(r"`\{python\}[ \t][^`\s](?:[^`\n]*[^`\s])?`")
 _EXPRESSION_MARK = "\x00"
 _MARKED_EXPRESSION = re.compile(rf"`\{{python\}}{_EXPRESSION_MARK}[^`]*`")
 # The characters that open Markdown the guard does not read: outside code,
@@ -5238,8 +5306,25 @@ def test_prose_numbers_are_bound(page: str) -> None:
     superscript written ``10^-12^`` and an inline expression in parentheses
     are each reported, though Pandoc and Quarto read them as written.
     """
-    text = (SITE / page).read_text(encoding="utf-8")
+    text = _guarded_source(SITE / page)
     assert _prose_number_violations(text, PROSE_NUMBERS[page]) == []
+
+
+def _guarded_source(path: Path) -> str:
+    """A guarded page's text with its line endings as written: ``read_text``
+    would turn CRLF and a bare CR into LF before ``_control_problems`` saw
+    them."""
+    return path.read_bytes().decode("utf-8")
+
+
+def test_a_guarded_page_is_read_with_its_carriage_returns(tmp_path: Path) -> None:
+    page = tmp_path / "page.qmd"
+    page.write_bytes(b"It ran well.\r\nIt ran again.\rStill.\n")
+    assert _prose_number_violations(_guarded_source(page), ()) == [
+        _U + "carriage return or other control character; rewrite 'It ran well.'",
+        _U + "carriage return or other control character; rewrite "
+        "'It ran again.\\rStill.'",
+    ]
 
 
 def test_prose_number_tables_are_the_guarded_pages() -> None:
@@ -5254,7 +5339,7 @@ def test_guarded_pages_keep_to_the_supported_markdown(page: str) -> None:
     the subset while its ``test_prose_numbers_are_bound`` case is skipped, and
     the subset cannot be narrowed below what the pages use.
     """
-    text = (SITE / page).read_text(encoding="utf-8")
+    text = _guarded_source(SITE / page)
     found = _prose_number_violations(text, PROSE_NUMBERS[page])
     assert [message for message in found if message.startswith(_U)] == []
 
@@ -5976,6 +6061,26 @@ _CAPTION_ROWS = (
                 "paragraph 2: unclaimed '7' in '7)`'",
             ],
             id="unsupported_an_inline_expression_over_a_line_break",
+        ),
+        pytest.param(
+            "It ran `{python}  f(7)` times.\n\n"
+            "It ran `{python} f(7) ` times.\n\n"
+            "It ran `{python}\tf(7)\t` times.\n\n"
+            "It ran `{python} ` times.\n",
+            (),
+            [
+                *[_OUTSIDE_ONE_LINE + "'`{python}'"] * 4,
+                "paragraph 1: unclaimed '7' in 'f(7)`'",
+                "paragraph 2: unclaimed '7' in 'f(7)'",
+                "paragraph 3: unclaimed '7' in 'f(7)'",
+            ],
+            id="unsupported_a_padded_or_empty_inline_expression",
+        ),
+        pytest.param(
+            '```{python}\n#\ufeff| fig-cap: "After 42 readings."\nx = 1\n```\n',
+            (),
+            [_CAPTION_OPTION + repr('#\ufeff| fig-cap: "After 42 readings."')],
+            id="unsupported_an_option_prefix_with_a_byte_order_mark",
         ),
         pytest.param(
             "The pull is $x + `{python} 7`y$ here.\n",

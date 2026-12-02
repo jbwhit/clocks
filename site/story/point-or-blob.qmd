@@ -135,10 +135,11 @@ for theme in THEMES:
 The largest gap compares the two profiles at a single clock. The distance
 across all the clocks gathers the gaps at every clock into one number: the
 length of the difference between the two lists of predicted rates, in the same
-units. Both describe rates without noise. Neither says how often one noisy reading of the whole
-array would pick the right profile, since every reading adds noise of its own
-at each clock. Readings repeated many times average that noise down, and
-enough of them can resolve a gap this size.
+units. Both describe rates without noise. Neither says how often one noisy
+reading of the whole array would pick the right profile, since every reading
+adds noise of its own at each clock. The demo draws fresh noise for every
+reading, so averaging repeated readings shrinks that noise and makes this pair
+easier to tell apart.
 
 The twin is one Gaussian against another, which is all this model can draw.
 The figure shows how close two widths come, not whether a profile of some
