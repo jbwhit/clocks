@@ -311,15 +311,35 @@ def test_deploy_sentence_says_how_each_figure_is_redrawn() -> None:
     page = " ".join(_reproducibility_page().split())
 
     assert (
-        "so every figure and animation is redrawn at deploy time: most figures by "
-        "running the model again from source, and the density figure, the "
-        "range-study figure, the population-study figure and the six animations "
-        "from committed data files."
+        "so every figure and animation is redrawn at deploy time: the six "
+        "animations and the density, range-study and population-study figures "
+        "from committed data files, the figures on One Clock Is Not Enough, The "
+        "Search and Where to Put the Clocks from the committed replay archives, "
+        "and the rest by running the model again from source."
     ) in page
+    assert "most figures" not in page
     assert "demo GIFs" not in page
     assert "committed images" not in page
     assert "regenerated from source at deploy time" not in page
     assert "range-study PNG" not in page
+
+
+def test_replay_data_paragraph_names_the_story_page_figures() -> None:
+    page = " ".join(_reproducibility_page().split())
+
+    assert (
+        "The surviving-worlds figure on "
+        "[One Clock Is Not Enough](../story/one-clock-is-not-enough.qmd) and "
+        "the search-frames figure on [The Search](../story/the-search.qmd) "
+        "evaluate the model's own posterior directly on a grid for the "
+        "`demo_1d` archive's readings, and the search-frames figure also draws "
+        "that archive's cloud. The convergence plot on The Search is drawn from "
+        "the archive's summaries and true parameter values. The figure on "
+        "[Where to Put the Clocks](../story/where-to-put-the-clocks.qmd) is "
+        "computed in closed form from the `demo_2d` archive's clocks and truth."
+    ) in page
+    assert "smaller example in an executed cell" not in page
+    assert "exact posterior" not in page
 
 
 def test_provenance_section_describes_figures_drawn_at_build_time() -> None:
