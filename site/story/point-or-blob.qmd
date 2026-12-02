@@ -146,8 +146,8 @@ other shape could pass for either.
 
 ## A ridge in the final cloud
 
-The twin is a single pair, picked to make a point. What the filter itself
-ends with is a cloud of hypotheses. The figure below plots a sample from the
+The truth and its twin are one pair, set side by side by hand. What the
+filter itself ends with is a cloud of hypotheses. The figure below plots a sample from the
 demo's final cloud, after all its readings, by width and amplitude.
 
 ```{python}
