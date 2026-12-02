@@ -4877,6 +4877,18 @@ _CAPTION_ROWS = (
             id="a_destination_holding_code_is_not_stripped",
         ),
         pytest.param(
+            "Read ``a ` [the paper](x1)`` first.\n",
+            (),
+            ["paragraph 1: unclaimed '1' in 'paper](x1)``'"],
+            id="a_code_span_closes_only_on_its_own_backtick_count",
+        ),
+        pytest.param(
+            f"[Smith, 2022]({_DOI}) and [Jones, 2023]({_DOI}) agree.\n",
+            (_SMITH, ProseNumber("Jones", "2023", External(_DOI))),
+            [],
+            id="two_links_in_one_paragraph_are_both_stripped",
+        ),
+        pytest.param(
             "The pull falls as `$1/R^2$`.\n",
             (ProseNumber("pull falls", "1/R^2", MODEL),),
             ["'1/R^2': MODEL outside $…$"],
