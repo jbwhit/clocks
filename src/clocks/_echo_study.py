@@ -27,6 +27,7 @@ from clocks._calibration import (
 from clocks._scenarios import (
     ECHO_FAR_STD_FACTOR,
     ECHO_M_TRUE,
+    ECHO_MASS_RANGE,
     ECHO_NOISE_STD,
     ECHO_PASS_MASS_TOL,
     ECHO_PASS_POS_TOL,
@@ -121,6 +122,51 @@ def summarize(results: list[dict]) -> list[dict]:
             }
         )
     return summary
+
+
+def lost_sentence(study: Mapping[str, Any]) -> str:
+    """Report the rise in position uncertainty and farthest-range coverage."""
+    results = study["results"]
+    summary = summarize(results)
+    closest, farthest = summary[0], summary[-1]
+    spread_ratio = farthest["med_pos_std"] / closest["med_pos_std"]
+    farthest_range = farthest["range_r"]
+    covered = sum(
+        run["covered_3sigma"] for run in results if run["range_r"] == farthest_range
+    )
+    return (
+        "From the closest range to the farthest, the filter’s median position "
+        f"uncertainty grows about {spread_ratio:.0f}-fold, and at the farthest range, "
+        f"{farthest_range:g} circumradii, the truth lay within three posterior "
+        "standard deviations, coordinate by coordinate and in mass, "
+        f"in {covered} of the {farthest['n_runs']} runs."
+    )
+
+
+def range_mass_sentence(study: Mapping[str, Any]) -> str:
+    """Report the nominal prior midpoint's error after checking the study truth."""
+    for index, run in enumerate(study["results"]):
+        mass_error = abs(run["mean"][3] - ECHO_M_TRUE)
+        if run["mass_error"] != mass_error:
+            raise ValueError(
+                f"Range study result {index} mass_error {run['mass_error']} differs "
+                f"from {mass_error} computed with ECHO_M_TRUE={ECHO_M_TRUE}"
+            )
+
+    lower_mass, upper_mass = ECHO_MASS_RANGE
+    guess = (lower_mass + upper_mass) / 2
+    error = abs(guess - ECHO_M_TRUE)
+    tolerance = study["tolerances"]["mass_error_max"]
+    if error > tolerance:
+        raise ValueError(
+            f"Nominal prior midpoint error {error} exceeds mass tolerance {tolerance}"
+        )
+
+    return (
+        "In the range study, a fixed guess halfway across the prior’s nominal "
+        f"mass range, {guess:.4f}, would sit {error:.4f} from the true mass of "
+        f"{ECHO_M_TRUE:.3f}, inside the mass tolerance of {tolerance:g}."
+    )
 
 
 def range_study_figure(study: Mapping[str, Any], colors: Palette) -> Figure:
