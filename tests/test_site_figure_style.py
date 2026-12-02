@@ -59,6 +59,7 @@ import inspect
 import re
 import string
 import sys
+import unicodedata
 import urllib.parse
 from collections.abc import Callable, Sequence
 from pathlib import Path, PurePosixPath
@@ -4378,11 +4379,24 @@ _FRONT_MATTER = re.compile(r"\A---\n(?:(?:[A-Za-z_][\w-]*:(?: .*)?| +\S.*)\n)+--
 _CELL = re.compile(
     r"^```(\{python\}|\{=html\})\n((?:(?!.*```).*\n)*)```$", re.MULTILINE
 )
+# A cell option line, as Quarto reads one: ``#``, any whitespace, then ``|``.
+_OPTION_LINE = re.compile(r"#\s*\|")
 # A cell option naming a caption or alt text; its one supported form is the
 # key alone on its line, then entries of ``_STRICT_ENTRY``.
 _CAPTION_KEY = re.compile(r"(?<![\w-])(?:fig-cap|fig-alt|tbl-cap|fig-subcap)(?![\w-])")
+# The two other options the story pages use, each written ``#| key:`` and its
+# value on the same line.
+_PLAIN_OPTION = re.compile(r"#\| (?:code-fold|renderings):(?: .*)?")
 _OPTION_KEY = re.compile(r"#\| [A-Za-z][\w-]*:")
 _STRICT_ENTRY = re.compile(r'#\|   - "([^"]*)"')
+# Quarto's one-line inline expression: a single backtick, ``{python}``, a
+# space or tab, an expression on that line, a backtick. Each such code span is
+# marked before a block's whitespace is folded (``_EXPRESSION_MARK`` takes the
+# place of the space or tab), so that a span folding joins across a line break
+# never reads as one; ``_expressions`` reads only marked spans.
+_ONE_LINE_EXPRESSION = re.compile(r"`\{python\}[ \t][^`\n]*`")
+_EXPRESSION_MARK = "\x00"
+_MARKED_EXPRESSION = re.compile(rf"`\{{python\}}{_EXPRESSION_MARK}[^`]*`")
 # The characters that open Markdown the guard does not read: outside code,
 # math and a link's own brackets and destination, none may appear. They are
 # the backtick and ``$`` of a span left open, a bracket (a footnote, a
@@ -4427,8 +4441,9 @@ def _prose_number_violations(text: str, rows: Sequence[ProseNumber]) -> list[str
     Order matters, and is: mask what is not checked here (``_reader_prose``);
     split into blocks, reporting each line outside the supported forms
     (``_paragraphs``), each block's inline markup outside them
-    (``_inline_problems``) and each cell's caption options outside theirs
-    (``_cell_problems``); blank each inline expression's generated output;
+    (``_inline_problems``), each cell's options outside theirs
+    (``_cell_problems``) and each control character (``_control_problems``);
+    blank each inline expression's generated output;
     check each ``External`` URL against the link destinations of its anchor's
     block; only then strip link destinations, so a DOI's digits are not prose
     but its label's are; let each row claim its span; report every digit no
@@ -4437,9 +4452,17 @@ def _prose_number_violations(text: str, rows: Sequence[ProseNumber]) -> list[str
     """
     prose = _reader_prose(text)
     paragraphs, messages = _paragraphs(prose)
-    messages = _cell_problems(text) + _numeral_problems(prose) + messages
+    messages = (
+        _control_problems(text)
+        + _cell_problems(text)
+        + _numeral_problems(prose)
+        + messages
+    )
     messages += [found for block in paragraphs for found in _inline_problems(block)]
-    paragraphs = [_blanked(block, _expressions(block)) for block in paragraphs]
+    paragraphs = [
+        _blanked(block, _expressions(block)).replace(_EXPRESSION_MARK, " ")
+        for block in paragraphs
+    ]
     visible = [_without_destinations(paragraph) for paragraph in paragraphs]
     claimed: list[list[tuple[int, int]]] = [[] for _ in visible]
     for row in rows:
@@ -4503,33 +4526,45 @@ def _cell_prose(cell: re.Match[str]) -> str:
 
 
 def _cell_problems(text: str) -> list[str]:
-    """Report each ``{python}`` cell's caption options outside the one form.
+    """Report each ``{python}`` cell's options outside the forms pages 5-8 use.
 
-    A ``#|`` line naming ``fig-cap``, ``fig-alt``, ``tbl-cap`` or
-    ``fig-subcap`` must be ``#| fig-cap:`` or ``#| fig-alt:`` alone, and each
-    ``#|`` line under it, up to the next option, an entry of
+    An option line is any line Quarto reads as one (``_OPTION_LINE``), so
+    ``# | fig-cap:`` counts. A line naming ``fig-cap``, ``fig-alt``,
+    ``tbl-cap`` or ``fig-subcap`` must be ``#| fig-cap:`` or ``#| fig-alt:``
+    alone, and each option line under it, up to the next option, an entry of
     ``_STRICT_ENTRY``: Quarto reads many other YAML forms, and
-    ``_option_entries`` reads none of them. An entry may hold no backslash,
-    since YAML decodes ``\\t`` or ``\\xbd`` before Pandoc reads the caption;
-    and an alt entry no ``_MARKUP`` character, since Quarto writes alt text
-    out as it stands, so a link or a formula there is plain text.
+    ``_option_entries`` reads none of them. Every other option line must be
+    ``#| code-fold:`` or ``#| renderings:`` with its value (``_PLAIN_OPTION``):
+    any other key (``code-summary`` and ``lst-cap`` render text), a quoted
+    key (YAML decodes ``"fig-\\x63ap"``) or another prefix is reported. An
+    entry may hold no backslash, since YAML decodes ``\\t`` or ``\\xbd``
+    before Pandoc reads the caption; no ``{python}``, which Quarto does not
+    run in a caption, and no ``:::``, which the guard would read as a div
+    fence; and an alt entry no ``_MARKUP`` character, since Quarto writes alt
+    text out as it stands, so a link or a formula there is plain text.
     """
     problems: list[str] = []
     for cell in _CELL.finditer(_FRONT_MATTER.sub("", text)):
         key = ""
         for line in cell.group(2).splitlines() if cell.group(1) == "{python}" else ():
-            if not line.startswith("#|"):
+            if not _OPTION_LINE.match(line):
                 key = ""
             elif _CAPTION_KEY.search(line):
                 key = line if line in ("#| fig-cap:", "#| fig-alt:") else ""
                 if not key:
                     what = "caption option outside the list form"
                     problems.append(_unsupported(what, line))
-            elif _OPTION_KEY.match(line):
+            elif _PLAIN_OPTION.fullmatch(line):
                 key = ""
-            elif key:
+            elif key and not _OPTION_KEY.match(line):
                 problems += _entry_problems(line, key)
+            else:
+                key = ""
+                problems.append(_unsupported(_OTHER_OPTION, line))
     return problems
+
+
+_OTHER_OPTION = "cell option other than code-fold, renderings, fig-cap and fig-alt"
 
 
 def _entry_problems(line: str, key: str) -> list[str]:
@@ -4539,6 +4574,8 @@ def _entry_problems(line: str, key: str) -> list[str]:
         return [_unsupported("caption entry outside the quoted form", line)]
     if "\\" in entry.group(1):
         return [_unsupported("backslash in a caption entry", line)]
+    if "{python}" in entry.group(1) or ":::" in entry.group(1):
+        return [_unsupported("inline expression or div fence in a caption", line)]
     if key == "#| fig-alt:" and _MARKUP.search(entry.group(1)):
         return [_unsupported("markup in alt text", entry.group(1))]
     return []
@@ -4564,7 +4601,22 @@ def _without_clip_descriptions(text: str, embedded: set[str]) -> str:
 
 
 def _unsupported(construct: str, text: str) -> str:
-    return f"unsupported Markdown: {construct}; rewrite {text.strip()!r}"
+    shown = text.replace(_EXPRESSION_MARK, " ").strip()
+    return f"unsupported Markdown: {construct}; rewrite {shown!r}"
+
+
+def _control_problems(text: str) -> list[str]:
+    """Report each line holding a control character other than the tab.
+
+    A carriage return is a line break to Pandoc that no pattern here sees as
+    one (a CRLF fence, a ``1.\\r`` list marker, a ``:::\\r`` closer), and NUL
+    is ``_EXPRESSION_MARK``; no page needs either.
+    """
+    return [
+        _unsupported("carriage return or other control character", line)
+        for line in text.split("\n")
+        if any(unicodedata.category(char) == "Cc" and char != "\t" for char in line)
+    ]
 
 
 def _numeral_problems(prose: str) -> list[str]:
@@ -4620,8 +4672,20 @@ def _paragraphs(text: str) -> tuple[list[str], list[str]]:
                 problems.append(_unsupported(what, line))
             blocks += [[line], []]
             in_item = False
-    folded = (" ".join(" ".join(lines).split()) for lines in blocks)
+    folded = (" ".join(_marked("\n".join(lines)).split()) for lines in blocks)
     return [paragraph for paragraph in folded if paragraph], problems
+
+
+def _marked(block: str) -> str:
+    """``block`` with each code span of ``_ONE_LINE_EXPRESSION``'s form
+    marked: ``_EXPRESSION_MARK`` replaces the space or tab after
+    ``{python}``. Read before folding, so a span over a line break is never
+    marked."""
+    for start, end in _code_spans(block):
+        if _ONE_LINE_EXPRESSION.fullmatch(block, start, end):
+            mark = start + len("`{python}")
+            block = block[:mark] + _EXPRESSION_MARK + block[mark + 1 :]
+    return block
 
 
 def _inline_problems(prose: str) -> list[str]:
@@ -4632,8 +4696,10 @@ def _inline_problems(prose: str) -> list[str]:
     math, is reported, since Pandoc reads from the left and may see neither.
     Outside them a ``_MARKUP`` character is reported: only a link's own
     brackets and destination may hold one. An inline expression is a code
-    span here (``_expressions``); one joined to the text before it, or
-    written inside another span, is reported, since Quarto may not run it. A
+    span here (``_expressions``); one joined to the text before it is
+    reported, and so is any other backtick span starting ``{python}`` (no
+    space or tab after it, over a line break, inside other code or math),
+    since Quarto may not run it; such a span is never blanked. A
     div's fence line is skipped: its form (``_DIV_FENCE_LINE``) already
     allows it no such character. So is a line ``_paragraphs`` reported for
     its backtick fence.
@@ -4650,7 +4716,10 @@ def _inline_problems(prose: str) -> list[str]:
         if a and not prose[a - 1].isspace()
     ]
     problems += [
-        _unsupported("inline expression inside code", _word_at(prose, found.start()))
+        _unsupported(
+            "inline expression outside the one-line form",
+            _word_at(prose, found.start()),
+        )
         for found in re.finditer(r"`\{python\}", prose)
         if found.start() not in {start for start, _ in expressions}
     ]
@@ -4676,12 +4745,16 @@ def _inline_problems(prose: str) -> list[str]:
 
 
 def _expressions(prose: str) -> list[tuple[int, int]]:
-    """The spans of the inline expressions in ``prose``: each code span, in
-    single backticks, that ``_INLINE`` matches whole."""
+    """The spans of the inline expressions in ``prose``: each code span that
+    ``_marked`` marked (Quarto's one-line form) and that no math holds. Any
+    other span starting ``{python}`` is reported by ``_inline_problems``
+    and its digits stay in the scan."""
+    math = [formula.span() for formula in _MATH.finditer(_without_code(prose))]
     return [
         (start, end)
         for start, end in _code_spans(prose)
-        if _INLINE.fullmatch(prose[start:end])
+        if _MARKED_EXPRESSION.fullmatch(prose, start, end)
+        and not _overlaps(start, end, math)
     ]
 
 
@@ -4847,12 +4920,15 @@ def test_prose_numbers_are_bound(page: str) -> None:
       between; the description div of a clip that a masked ``{=html}`` block
       names. Any other line holding three backticks is reported, whatever its
       indent, info string or closer; a bare-word fence is one of them.
-    - Cell options (``_cell_problems``): ``#| fig-cap:`` and ``#| fig-alt:``
-      alone on their line, then entries written ``#|   - "…"``. Any other
-      form of those two, any ``tbl-cap`` or ``fig-subcap``, and any other
-      line under them is reported; so is a backslash in an entry, which YAML
-      decodes before Pandoc reads it, and a markup character in any alt
-      entry, which Quarto does not render.
+    - Cell options (``_cell_problems``): an option line is any line Quarto
+      reads as one, ``#``, any whitespace, ``|``. Only four are allowed:
+      ``#| fig-cap:`` and ``#| fig-alt:`` alone on their line, then entries
+      written ``#|   - "…"``, and ``#| code-fold:`` and ``#| renderings:``
+      with a value on their line. Any other form of those four, any other
+      key, a quoted key, another prefix and any other line under them is
+      reported; so is a backslash in an entry, which YAML decodes before
+      Pandoc reads it, a ``{python}`` or ``:::`` in an entry, and a markup
+      character in any alt entry, which Quarto does not render.
     - Lines, each starting at column 0 (``_paragraphs``): a blank line; an
       ATX heading, ``#`` to ``######`` and a space; a fenced div's fence,
       ``:::`` alone or with one ``{…}`` of attributes that holds no markup
@@ -4866,8 +4942,12 @@ def test_prose_numbers_are_bound(page: str) -> None:
       delimits it, and ``$$…$$``; links ``[label](destination)`` with a
       label that is not empty and holds no bracket, no title, and a
       destination of URL characters (no ``&`` or ``~``) with at most one
-      level of parentheses; inline ``{python}`` expressions, each a code span
-      of its own with a space or a line start before it. The spans may not
+      level of parentheses; inline ``{python}`` expressions in Quarto's
+      exact one-line form, a backtick, ``{python}``, a space or tab, the
+      expression and a backtick, each a code span of its own with a space or
+      a line start before it and no math around it, matched before a block's
+      lines are folded. Any other span starting ``{python}`` is reported and
+      never blanked. The spans may not
       overlap or hold one another. Outside them a backtick, ``$``, bracket,
       backslash, ``<``, brace, ``@``, ``~`` or ``^`` is reported
       (``_MARKUP``): a span left open, an escape, raw TeX or HTML, a comment,
@@ -4875,10 +4955,19 @@ def test_prose_numbers_are_bound(page: str) -> None:
       a cross-reference, heading attributes, a shortcode, a subscript, a
       superscript.
     - A numeral the digit scan misses is reported on any line
-      (``_numeral_problems``).
+      (``_numeral_problems``), and so is a carriage return or any other
+      control character but the tab (``_control_problems``).
 
-    Limits. A spelled-out number is invisible to the digit scan: the prose
-    reviewer reads for spelled numbers that carry data. The guard checks
+    Limits. The guard is a lint over a documented subset for honest authors,
+    tested against two reviewers' counterexamples; it is not proved
+    equivalent to Pandoc. A ``%`` TeX comment and ``\\$$`` inside math are
+    not checked: Pandoc 3.13, as reviewed, reads ``$5%$`` and ``$$ 5 \\$$``
+    as text, but the Pandoc 3.10 bundled with Quarto 1.11.9 still parses
+    both as math.
+    Front matter that is not a YAML mapping (``---``, an indented line,
+    ``---``) is masked like front matter and left to Quarto, which refuses
+    to render it. A spelled-out number is invisible to the digit scan: the
+    prose reviewer reads for spelled numbers that carry data. The guard checks
     values, not the units, signs or predicates around them. The source check
     on a callable is a heuristic (``_source_violations``); a ``BoundBy`` is
     checked to exist, not to pin this literal; an ``External`` is checked to
@@ -4930,6 +5019,11 @@ _INDENTATION = _U + "indentation; rewrite "
 _BACKTICK_FENCE = _U + "backtick fence; rewrite "
 _OVERLAP = _U + "link overlapping code or math; rewrite "
 _MARKUP_OUTSIDE = _U + "markup outside code, math and links; rewrite "
+_OUTSIDE_ONE_LINE = _U + "inline expression outside the one-line form; rewrite "
+_CAPTION_OPTION = _U + "caption option outside the list form; rewrite "
+_OTHER_OPTION_LINE = _U + _OTHER_OPTION + "; rewrite "
+_CARRIAGE_RETURN = _U + "carriage return or other control character; rewrite "
+_IN_A_CAPTION = _U + "inline expression or div fence in a caption; rewrite "
 # One paragraph: a line of running text may start in each of these ways.
 _SUPPORTED_STARTS = (
     "The cloud narrows\n"
@@ -5490,15 +5584,12 @@ _CAPTION_ROWS = (
         ),
         pytest.param(
             "````{python}\nIt ran 8 times.\n````\n\n"
-            "```{python}\r\nIt ran 6 times.\r\n```\r\n\n"
             "```bash\nIt ran 9 times.\n```\n\n"
             "```{=html}\n<p>a</p>\n````\nIt ran 5 times.\n```\n",
             (),
             [
                 _BACKTICK_FENCE + "'````{python}'",
                 _BACKTICK_FENCE + "'````'",
-                _BACKTICK_FENCE + "'```{python}'",
-                _BACKTICK_FENCE + "'```'",
                 _BACKTICK_FENCE + "'```bash'",
                 _BACKTICK_FENCE + "'```'",
                 _BACKTICK_FENCE + "'```{=html}'",
@@ -5507,20 +5598,16 @@ _CAPTION_ROWS = (
                 _BACKTICK_FENCE + "'```'",
                 _MARKUP_OUTSIDE + "'<p>a</p>'",
                 "paragraph 2: unclaimed '8' in '8'",
-                "paragraph 5: unclaimed '6' in '6'",
-                "paragraph 8: unclaimed '9' in '9'",
-                "paragraph 13: unclaimed '5' in '5'",
+                "paragraph 5: unclaimed '9' in '9'",
+                "paragraph 10: unclaimed '5' in '5'",
             ],
             id="only_the_exact_cell_fence_is_masked",
         ),
         pytest.param(
-            "It shows `` `{python} 7` `` here.\n\n"
-            "The pull is $x + `{python} 7`y$ here.\n\n"
-            "It reads x`{python} f(7)` now.\n",
+            "It shows `` `{python} 7` `` here.\n\nIt reads x`{python} f(7)` now.\n",
             (),
             [
-                _U + "inline expression inside code; rewrite '`{python}'",
-                _U + "code inside math; rewrite '$x + `{python} 7`y$'",
+                _OUTSIDE_ONE_LINE + "'`{python}'",
                 _U + "inline expression joined to the text before it; rewrite "
                 "'`{python} f(7)`'",
                 "paragraph 1: unclaimed '7' in '7`'",
@@ -5530,21 +5617,122 @@ _CAPTION_ROWS = (
         pytest.param(
             '```{python}\n#| fig-cap: "After 42 readings."\nx = 1\n```\n\n'
             '```{python}\n#| tbl-cap: "After 42 readings."\nx = 1\n```\n\n'
-            '```{python}\n#| fig-subcap:\n#|   - "After 42 readings."\nx = 1\n```\n\n'
-            '```{python}\n#| fig-alt: ["After 42 readings."]\nx = 1\n```\n\n'
-            "```{python}\n#| fig-cap: >\n#|   After 42 readings.\nx = 1\n```\n",
+            '```{python}\n#| fig-alt: ["After 42 readings."]\nx = 1\n```\n',
             (),
             [
-                _U + "caption option outside the list form; rewrite " + repr(line)
+                _CAPTION_OPTION + repr(line)
                 for line in (
                     '#| fig-cap: "After 42 readings."',
                     '#| tbl-cap: "After 42 readings."',
-                    "#| fig-subcap:",
                     '#| fig-alt: ["After 42 readings."]',
-                    "#| fig-cap: >",
                 )
             ],
             id="unsupported_caption_options",
+        ),
+        pytest.param(
+            "```{python}\r\nIt ran 6 times.\r\n```\r\n\n"
+            "a.\r\nSmith measured it in 2022.\r\nb.\r\n"
+            f"See [the paper]({_DOI}).\r\n\n"
+            "```{=html}\n"
+            '<video aria-describedby="demo-2d-text"></video>\n'
+            "```\n"
+            "::: {#demo-2d-text}\nDesc.\n:::\r\n\nIt ran 999 times.\n",
+            (_SMITH,),
+            [
+                *(
+                    _CARRIAGE_RETURN + repr(line)
+                    for line in (
+                        "```{python}",
+                        "It ran 6 times.",
+                        "```",
+                        "a.",
+                        "Smith measured it in 2022.",
+                        "b.",
+                        f"See [the paper]({_DOI}).",
+                        ":::",
+                    )
+                ),
+                _BACKTICK_FENCE + "'```{python}'",
+                _BACKTICK_FENCE + "'```'",
+                "paragraph 2: unclaimed '6' in '6'",
+            ],
+            id="unsupported_a_carriage_return",
+        ),
+        pytest.param(
+            '```{python}\n# | fig-cap: "After 42 readings."\nx = 1\n```\n\n'
+            '```{python}\n#|fig-alt:\n#|   - "After 42 readings."\nx = 1\n```\n\n'
+            '```{python}\n#| "fig-\\x63ap": "After 42 readings."\nx = 1\n```\n\n'
+            "```{python}\n#| code-fold: true\n"
+            '#| code-summary: "Show 42 steps"\nx = 1\n```\n\n'
+            '```{python}\n#| lst-cap: "After 42 readings."\nx = 1\n```\n\n'
+            '```{python}\n#| fig-cap:\n#|   - "No digits."\n#| label: fig-42\n'
+            "x = 1\n```\n\n"
+            '```{python}\n#| fig-subcap:\n#|   - "After 42 readings."\nx = 1\n```\n\n'
+            "```{python}\n#| fig-cap: >\n#|   After 42 readings.\nx = 1\n```\n",
+            (),
+            [
+                _CAPTION_OPTION + """'# | fig-cap: "After 42 readings."'""",
+                _CAPTION_OPTION + "'#|fig-alt:'",
+                _OTHER_OPTION_LINE + """'#|   - "After 42 readings."'""",
+                _OTHER_OPTION_LINE + repr('#| "fig-\\x63ap": "After 42 readings."'),
+                _OTHER_OPTION_LINE + """'#| code-summary: "Show 42 steps"'""",
+                _OTHER_OPTION_LINE + """'#| lst-cap: "After 42 readings."'""",
+                _OTHER_OPTION_LINE + "'#| label: fig-42'",
+                _CAPTION_OPTION + "'#| fig-subcap:'",
+                _OTHER_OPTION_LINE + """'#|   - "After 42 readings."'""",
+                _CAPTION_OPTION + "'#| fig-cap: >'",
+                _OTHER_OPTION_LINE + "'#|   After 42 readings.'",
+            ],
+            id="unsupported_cell_options_other_than_the_four",
+        ),
+        pytest.param(
+            "```{python}\n#| fig-cap:\n"
+            '#|   - "Panels after `{python} 42` readings."\nx = 1\n```\n\n'
+            "```{=html}\n"
+            '<video aria-describedby="demo-2d-text"></video>\n'
+            "```\n"
+            '```{python}\n#| fig-cap:\n#|   - "::: {#demo-2d-text}"\n'
+            '#|   - "After 42 readings."\n#|   - ":::"\nx = 1\n```\n',
+            (),
+            [
+                _IN_A_CAPTION + repr(line)
+                for line in (
+                    '#|   - "Panels after `{python} 42` readings."',
+                    '#|   - "::: {#demo-2d-text}"',
+                    '#|   - ":::"',
+                )
+            ],
+            id="unsupported_an_expression_or_div_fence_in_a_caption",
+        ),
+        pytest.param(
+            "It ran `{python}7` times.\n",
+            (),
+            [
+                _OUTSIDE_ONE_LINE + "'`{python}7`'",
+                "paragraph 1: unclaimed '7' in '`{python}7`'",
+            ],
+            id="unsupported_an_inline_expression_with_no_space",
+        ),
+        pytest.param(
+            "It ran `{python}\n7` times.\n\nIt ran `{python} f(\n7)` times.\n",
+            (),
+            [
+                _OUTSIDE_ONE_LINE + "'`{python}'",
+                _OUTSIDE_ONE_LINE + "'`{python}'",
+                "paragraph 1: unclaimed '7' in '7`'",
+                "paragraph 2: unclaimed '7' in '7)`'",
+            ],
+            id="unsupported_an_inline_expression_over_a_line_break",
+        ),
+        pytest.param(
+            "The pull is $x + `{python} 7`y$ here.\n",
+            (),
+            [
+                _OUTSIDE_ONE_LINE + "'`{python} 7`y$'",
+                _U + "code inside math; rewrite '$x + `{python} 7`y$'",
+                "paragraph 1: unclaimed '7' in '7`y$'",
+            ],
+            id="unsupported_an_inline_expression_inside_math",
         ),
         pytest.param(
             "```{python}\n#| fig-cap:\n#|   - 'After 42 readings.'\nx = 1\n```\n\n"
