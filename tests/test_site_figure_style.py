@@ -139,10 +139,10 @@ REPLAY_EMBEDS: dict[str, tuple[Embed, ...]] = {
         Embed(
             "demo_2d",
             "Animation: the 2D search",
-            "One simulated run: a particle filter finding a hidden mass on a plane "
-            "from clock rates alone. Left: the cloud of hypotheses, the eight clocks "
-            "and the true position. Right: the estimates of x, y and M after each "
-            "observation.",
+            "One simulated run: a particle filter estimating the position and mass "
+            "of a hidden mass on a plane from clock rates alone. Left: the cloud of "
+            "hypotheses, the eight clocks and the true position. Right: the "
+            "estimates of x, y and M after each observation.",
         ),
     ),
     "story/the-search.qmd": (
@@ -1945,10 +1945,10 @@ def test_the_2d_captions_are_the_archives() -> None:
         f"far. Right: the {COUNT[len(names)]} estimates after each observation."
     )
     landing = (
-        "One simulated run: a particle filter finding a hidden mass on a plane "
-        "from clock rates alone. Left: the cloud of hypotheses, the "
-        f"{COUNT[clocks]} clocks and the true position. Right: the estimates of "
-        f"{_listing(names)} after each observation."
+        "One simulated run: a particle filter estimating the position and mass of "
+        "a hidden mass on a plane from clock rates alone. Left: the cloud of "
+        f"hypotheses, the {COUNT[clocks]} clocks and the true position. Right: "
+        f"the estimates of {_listing(names)} after each observation."
     )
     (page_embed,) = REPLAY_EMBEDS["story/where-to-put-the-clocks.qmd"]
     (landing_embed,) = REPLAY_EMBEDS["index.qmd"]
@@ -3190,16 +3190,26 @@ def test_page_2_fixed_geometry_is_the_archives() -> None:
     assert x_truth == pytest.approx((centre + right) / 2, rel=1e-12)
 
 
-def _page_4_right_circles() -> list[tuple[tuple[int, int], float, float]]:
-    """The right panel's circles as F3 draws them: (pair, centre x, radius)."""
+_Locus = tuple[tuple[int, int], tuple[float, float], float]
+
+
+def _page_4_circles() -> tuple[list[_Locus], list[_Locus]]:
+    """F3's circles as drawn, left panel then right: (pair, centre, radius)."""
     with style("light") as colors:
         fig = equal_ratio_figure(load_replay(ARCHIVES / "demo_2d.npz"), colors)
     try:
-        loci = [patch for patch in fig.axes[1].patches if patch.get_gid() == "locus"]
-        return [
-            (pair, float(locus.center[0]), float(locus.radius))
-            for pair, locus in zip(RIGHT_PAIRS, loci, strict=True)
-        ]
+        left, right = (
+            [
+                (pair, (float(p.center[0]), float(p.center[1])), float(p.radius))
+                for pair, p in zip(
+                    pairs,
+                    [p for p in ax.patches if p.get_gid() == "locus"],
+                    strict=True,
+                )
+            ]
+            for ax, pairs in zip(fig.axes, (LEFT_PAIRS, RIGHT_PAIRS), strict=True)
+        )
+        return left, right
     finally:
         plt.close(fig)
 
@@ -3217,16 +3227,24 @@ def test_page_4_counts_and_named_clocks_are_the_figures() -> None:
     assert len(RIGHT_PAIRS) == len(LEFT_PAIRS)
     assert replay.meta["param_names"] == ["x", "y", "M"]  # "one more unknown"
     assert load_replay(ARCHIVES / "demo_1d.npz").meta["param_names"] == ["x", "M"]
-    (pair, centre, radius), *_ = sorted(_page_4_right_circles(), key=lambda c: c[2])
+    left, right = _page_4_circles()
+    (pair, (centre, _), radius), *_ = sorted(right, key=lambda c: c[2])
     named = tuple(ROW_X[i] for i in pair)
     # "not to the clock inside it": exactly one row clock is inside the
     # smallest circle, and it is not one of the circle's pair
     (inside,) = [i for i, x in enumerate(ROW_X) if abs(x - centre) < radius]
     assert inside not in pair
+    # "run off the edge of the box and show only as arcs": every left circle
+    # reaches past the prior box on at least one side
+    box = replay.meta["prior_ranges"][:2]
+    for _, point, r in left:
+        assert any(
+            c - r < lo or c + r > hi for c, (lo, hi) in zip(point, box, strict=True)
+        )
     page = SITE / "story/where-to-put-the-clocks.qmd"
     text = " ".join(page.read_text("utf-8").split())
     for phrase in (
-        f"the demo's {scattered} clocks stand at irregular places",
+        f"the demo's {scattered} clocks are spread across it.",
         f"{pairs} such circles for each of two layouts",
         f"near a row of {row} clocks",
         f"the smallest circle belongs to the clocks at x = {named[0]:g} and "
@@ -3244,7 +3262,10 @@ def test_page_4_counts_and_named_clocks_are_the_figures() -> None:
     assert scattered == row  # the alt counts both panels at once
     assert f"each showing {scattered} clocks as squares" in alt
     assert f"and {pairs} circles." in alt
-    assert f"the {pairs} circles meet only at the true position" in alt
+    assert (
+        f"the {pairs} circles run off the edge of the box and show only as arcs, "
+        "and they meet only at the true position"
+    ) in alt
 
 
 # What each F1 panel conditions on, by its channels, as the caption names it.

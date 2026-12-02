@@ -5,8 +5,8 @@ aliases:
 ---
 
 On the last page the mass hid on a line, beside a short row of clocks. Now it
-can hide anywhere on a plane, and the demo's eight clocks stand at irregular
-places across it. Why not a neat row?
+can hide anywhere on a plane, and the demo's eight clocks are spread across
+it. Why not a neat row?
 
 ## Two worlds a row cannot tell apart
 
@@ -54,13 +54,13 @@ the plane at all, as a pair of noisy readings can. When $k = 1$ the mass is as
 far from one clock as from the other, and the circle opens into a straight
 line, the perpendicular bisector of the two clocks.
 
-GPS offers an analogy. A receiver works out its distance to each satellite from
-the signal's travel time, but its own clock is far less accurate than the
-satellites' clocks, so every such distance, a pseudorange, carries the same
-unknown error from the receiver's clock bias. A fourth satellite adds one more
-measurement than the three coordinates of position need, and the receiver
-solves for the bias as well. Here the unknown mass plays the part of the bias:
-it scales every clock's potential alike, and taking ratios removes it.
+GPS offers an analogy. A receiver times each satellite's signal and turns the
+travel time into an apparent range, a pseudorange. Its own clock is far less
+accurate than the satellites' clocks, so every pseudorange carries the same
+unknown error from the receiver's clock offset. A fourth satellite adds one
+more measurement than the three coordinates of position need, and the receiver
+solves for the offset as well. Here the unknown mass plays the part of that
+offset: it scales every clock's potential alike, and taking ratios removes it.
 
 ## Circles for two layouts
 
@@ -85,11 +85,11 @@ replay = load_replay(Path("../../assets/replays/demo_2d.npz"))
 #| code-fold: true
 #| renderings: [light, dark]
 #| fig-cap:
-#|   - "Circles of equal ratio for three pairs of clocks, from noise-free rates, on the demo's prior box. Each circle holds every mass position that gives its two clocks the true mass's ratio of potentials; rings in the circle's colour and line style mark the two clocks. Left: the demo's eight scattered clocks. Right: a row of eight clocks. The dot is the true position, the diamond its mirror image across the row."
-#|   - "Circles of equal ratio for three pairs of clocks, from noise-free rates, on the demo's prior box. Each circle holds every mass position that gives its two clocks the true mass's ratio of potentials; rings in the circle's colour and line style mark the two clocks. Left: the demo's eight scattered clocks. Right: a row of eight clocks. The dot is the true position, the diamond its mirror image across the row."
+#|   - "Circles of equal ratio for three pairs of clocks, from noise-free rates, on the demo's prior box. Every mass position on a circle, within the box, gives its two clocks the true mass's ratio of potentials; rings in the circle's colour and line style mark the two clocks. Left: the demo's eight scattered clocks. Right: a row of eight clocks. The dot is the true position, the diamond its mirror image across the row."
+#|   - "Circles of equal ratio for three pairs of clocks, from noise-free rates, on the demo's prior box. Every mass position on a circle, within the box, gives its two clocks the true mass's ratio of potentials; rings in the circle's colour and line style mark the two clocks. Left: the demo's eight scattered clocks. Right: a row of eight clocks. The dot is the true position, the diamond its mirror image across the row."
 #| fig-alt:
-#|   - "Two square panels side by side, position x across and position y up, each showing eight clocks as squares, a dot at the true mass position and three circles. Each circle holds every mass position that gives one pair of clocks the same ratio of potentials as the true mass, and rings round two clocks, in the colour and line style of that circle, mark its pair. On the left the clocks are scattered, and the three circles meet only at the true position. On the right the clocks stand in a row along the x axis, every circle is centred on the row, and each passes through both the true position and a diamond at its mirror image across the row."
-#|   - "Two square panels side by side, position x across and position y up, each showing eight clocks as squares, a dot at the true mass position and three circles. Each circle holds every mass position that gives one pair of clocks the same ratio of potentials as the true mass, and rings round two clocks, in the colour and line style of that circle, mark its pair. On the left the clocks are scattered, and the three circles meet only at the true position. On the right the clocks stand in a row along the x axis, every circle is centred on the row, and each passes through both the true position and a diamond at its mirror image across the row."
+#|   - "Two square panels side by side, position x across and position y up, each showing eight clocks as squares, a dot at the true mass position and three circles. Every mass position on a circle gives one pair of clocks the same ratio of potentials as the true mass, and rings round two clocks, in the colour and line style of that circle, mark its pair. On the left the clocks are scattered, the three circles run off the edge of the box and show only as arcs, and they meet only at the true position. On the right the clocks stand in a row along the x axis, every circle is centred on the row, and each passes through both the true position and a diamond at its mirror image across the row."
+#|   - "Two square panels side by side, position x across and position y up, each showing eight clocks as squares, a dot at the true mass position and three circles. Every mass position on a circle gives one pair of clocks the same ratio of potentials as the true mass, and rings round two clocks, in the colour and line style of that circle, mark its pair. On the left the clocks are scattered, the three circles run off the edge of the box and show only as arcs, and they meet only at the true position. On the right the clocks stand in a row along the x axis, every circle is centred on the row, and each passes through both the true position and a diamond at its mirror image across the row."
 for theme in THEMES:
     with style(theme) as colors:
         fig = equal_ratio_figure(replay, colors)
@@ -101,8 +101,10 @@ true position, as it must, and the three circles meet nowhere else. On the
 right the same mass lies near a row of eight clocks. The rings matter here:
 the smallest circle belongs to the clocks at x = 3 and x = 7, not to the clock
 inside it. Every circle is centred on the row, so each one passes
-through the true position and through its mirror image too. Another pair from
-the row would only add another circle of the same kind. The row's readings
+through the true position and through its mirror image too. The same holds
+for any other pair from the row, whether its locus is a circle or, for two
+clocks equally far from the mass, a straight line: the reflection keeps both
+positions on it, so both stay possible. The row's readings
 leave the mass on one side of the line or the other, and nothing in them says
 which.
 

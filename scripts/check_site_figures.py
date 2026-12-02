@@ -196,14 +196,14 @@ EXPECTED_ALT: dict[str, tuple[str, ...]] = {
     "story/where-to-put-the-clocks.html": (
         "Two square panels side by side, position x across and position y up, "
         "each showing eight clocks as squares, a dot at the true mass position "
-        "and three circles. Each circle holds every mass position that gives "
-        "one pair of clocks the same ratio of potentials as the true mass, and "
-        "rings round two clocks, in the colour and line style of that circle, "
-        "mark its pair. On the left the clocks are scattered, and the three "
-        "circles meet only at the true position. On the right the clocks stand "
-        "in a row along the x axis, every circle is centred on the row, and "
-        "each passes through both the true position and a diamond at its mirror "
-        "image across the row.",
+        "and three circles. Every mass position on a circle gives one pair of "
+        "clocks the same ratio of potentials as the true mass, and rings round "
+        "two clocks, in the colour and line style of that circle, mark its "
+        "pair. On the left the clocks are scattered, the three circles run off "
+        "the edge of the box and show only as arcs, and they meet only at the "
+        "true position. On the right the clocks stand in a row along the x "
+        "axis, every circle is centred on the row, and each passes through both "
+        "the true position and a diamond at its mirror image across the row.",
     ),
     "story/how-many-masses.html": (
         "Strip chart for the one-mass case. For each candidate count, one, two "

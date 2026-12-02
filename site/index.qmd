@@ -25,7 +25,7 @@ and a series of increasingly hard detection puzzles.
 <figure class="replay">
 <video class="light-content" aria-label="Animation: the 2D search" aria-describedby="demo-2d-text" src="media/demo_2d.light.mp4" poster="media/demo_2d.light.png" width="750" height="450" controls playsinline preload="none"></video>
 <video class="dark-content" aria-label="Animation: the 2D search" aria-describedby="demo-2d-text" src="media/demo_2d.dark.mp4" poster="media/demo_2d.dark.png" width="750" height="450" controls playsinline preload="none"></video>
-<figcaption>One simulated run: a particle filter finding a hidden mass on a plane from clock rates alone. Left: the cloud of hypotheses, the eight clocks and the true position. Right: the estimates of x, y and M after each observation.</figcaption>
+<figcaption>One simulated run: a particle filter estimating the position and mass of a hidden mass on a plane from clock rates alone. Left: the cloud of hypotheses, the eight clocks and the true position. Right: the estimates of x, y and M after each observation.</figcaption>
 </figure>
 ```
 
