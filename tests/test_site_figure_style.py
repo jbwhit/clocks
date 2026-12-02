@@ -410,6 +410,7 @@ PRIVATE_FIGURE_MODULES: tuple[str, ...] = (
     "clocks._worlds_figures",
     "clocks._circles",
     "clocks._blob_figures",
+    "clocks._labels_figure",
 )
 PRIVATE_FIGURE_HEIGHTS: dict[str, int] = {
     "surviving_worlds_figure": 300,
@@ -418,6 +419,7 @@ PRIVATE_FIGURE_HEIGHTS: dict[str, int] = {
     "equal_ratio_figure": 400,
     "twin_profiles_figure": 540,
     "ridge_figure": 420,
+    "label_switch_figure": 500,
 }
 PRIVATE_FIGURE_INPUTS: dict[str, Callable[[], object]] = {
     "surviving_worlds_figure": lambda: load_replay(ARCHIVES / "demo_1d.npz"),
@@ -426,6 +428,7 @@ PRIVATE_FIGURE_INPUTS: dict[str, Callable[[], object]] = {
     "equal_ratio_figure": lambda: load_replay(ARCHIVES / "demo_2d.npz"),
     "twin_profiles_figure": lambda: load_replay(ARCHIVES / "demo_density.npz"),
     "ridge_figure": lambda: load_replay(ARCHIVES / "demo_density.npz"),
+    "label_switch_figure": lambda: load_replay(ARCHIVES / "demo_multi_mass.npz"),
 }
 
 # Retired image files and library modules that draw figures; later tasks add to
@@ -445,6 +448,7 @@ LIBRARY_DRAWING_MODULES: tuple[str, ...] = (
     "src/clocks/_worlds_figures.py",
     "src/clocks/_circles.py",
     "src/clocks/_blob_figures.py",
+    "src/clocks/_labels_figure.py",
     "src/clocks/_demos/demo_density.py",
     "src/clocks/_echo_study.py",
     "src/clocks/_model_study.py",
