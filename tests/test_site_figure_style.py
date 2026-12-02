@@ -51,8 +51,11 @@ changes a clip or its page.
 
 import ast
 import builtins
+import enum
+import functools
 import html
 import importlib.util
+import inspect
 import re
 import string
 import sys
@@ -400,8 +403,9 @@ FIGURE_FUNCTION_HEIGHTS: dict[str, int] = {
     "range_study_figure": 540,
 }
 # Heights of the figures drawn by builders a page imports from a private module
-# (CSS pixels), by name, and the replay archive each is drawn on. Only
-# ``_cell_height`` reads them: the facade-only builder pins do not.
+# (CSS pixels), by name, and a loader for the input each is drawn on (the
+# builder's first argument: a replay, or a study). Only ``_cell_height`` reads
+# the heights: the facade-only builder pins do not.
 PRIVATE_FIGURE_MODULES: tuple[str, ...] = ("clocks._worlds_figures", "clocks._circles")
 PRIVATE_FIGURE_HEIGHTS: dict[str, int] = {
     "surviving_worlds_figure": 300,
@@ -409,11 +413,11 @@ PRIVATE_FIGURE_HEIGHTS: dict[str, int] = {
     "convergence_figure": 540,
     "equal_ratio_figure": 400,
 }
-PRIVATE_FIGURE_ARCHIVES: dict[str, str] = {
-    "surviving_worlds_figure": "demo_1d",
-    "search_frames_figure": "demo_1d",
-    "convergence_figure": "demo_1d",
-    "equal_ratio_figure": "demo_2d",
+PRIVATE_FIGURE_INPUTS: dict[str, Callable[[], object]] = {
+    "surviving_worlds_figure": lambda: load_replay(ARCHIVES / "demo_1d.npz"),
+    "search_frames_figure": lambda: load_replay(ARCHIVES / "demo_1d.npz"),
+    "convergence_figure": lambda: load_replay(ARCHIVES / "demo_1d.npz"),
+    "equal_ratio_figure": lambda: load_replay(ARCHIVES / "demo_2d.npz"),
 }
 
 # Retired image files and library modules that draw figures; later tasks add to
@@ -3364,8 +3368,9 @@ def test_f2_caption_and_alt_leave_the_reading_counts_to_the_titles() -> None:
     caption = _option_entries(f2, "fig-cap")[0]
     alt = _option_entries(f2, "fig-alt")[0]
     assert "computed on a grid" in caption
+    inner, outer = (f"{round(100 * mass)}%" for mass in sorted(CONTOUR_MASSES))
     for text in (caption, alt):
-        levels = text.replace("50%", "").replace("90%", "")
+        levels = text.replace(inner, "").replace(outer, "")
         assert STRAY.search(levels) is None, text
         assert _READING_COUNT.search(text) is None, text
 
@@ -3384,6 +3389,66 @@ def test_f1_and_f2_name_the_contour_levels_the_builders_draw(page: str) -> None:
     for text in texts:
         assert f"about {inner} and {outer} of the" in text, text
         assert re.findall(r"\d+%", text) == [inner, outer], text
+
+
+_LEVEL_TERMS = re.compile(r"\b(outer|inner)\b|(\d+)%", re.IGNORECASE)
+
+
+def _contour_level_pairs(text: str) -> list[tuple[str | None, int]]:
+    """Pair each percentage in a page's prose with the nearest preceding
+    "outer" or "inner" (None before either), in source order. Fenced blocks and
+    inline expressions are left out: the captions have their own test, and a
+    generated sentence its own pattern."""
+    prose = _INLINE.sub("", _masked_fences(text))
+    pairs: list[tuple[str | None, int]] = []
+    word = None
+    for match in _LEVEL_TERMS.finditer(prose):
+        if match.group(1) is not None:
+            word = match.group(1).lower()
+        else:
+            pairs.append((word, int(match.group(2))))
+    return pairs
+
+
+@pytest.mark.parametrize(
+    ("page", "words"),
+    [
+        ("story/one-clock-is-not-enough.qmd", ("outer", "outer", "inner")),
+        ("story/the-search.qmd", ("outer", "inner")),
+    ],
+)
+def test_pages_2_and_3_name_the_contour_levels_in_order(
+    page: str, words: tuple[str, ...]
+) -> None:
+    """Only this catches pages 2 and 3's prose naming a contour level that
+    ``CONTOUR_MASSES`` no longer draws, or naming the inner contour's level for
+    the outer one: the caption test reads the figure options, not the prose."""
+    inner, outer = (round(100 * mass) for mass in sorted(CONTOUR_MASSES))
+    level = {"inner": inner, "outer": outer}
+    text = (SITE / page).read_text(encoding="utf-8")
+    assert _contour_level_pairs(text) == [(word, level[word]) for word in words]
+
+
+@pytest.mark.parametrize(
+    ("prose", "expected"),
+    [
+        pytest.param(
+            "The outer contour holds 90%, the inner one 50%.",
+            [("outer", 90), ("inner", 50)],
+            id="in_order",
+        ),
+        pytest.param(
+            "About 90% lies inside the Outer one.\n\n"
+            "```{python}\nx = '50%'\n```\n\nIt reads `{python} f'{50}%'`.",
+            [(None, 90)],
+            id="fences_and_expressions_left_out",
+        ),
+    ],
+)
+def test_contour_level_pairs(
+    prose: str, expected: list[tuple[str | None, int]]
+) -> None:
+    assert _contour_level_pairs(prose) == expected
 
 
 @pytest.mark.parametrize(
@@ -3488,9 +3553,9 @@ def test_a_private_builder_that_no_module_defines_is_reported() -> None:
 
 @pytest.mark.parametrize("name", sorted(PRIVATE_FIGURE_HEIGHTS))
 def test_private_figure_heights_are_the_drawn_ones(name: str) -> None:
-    replay = load_replay(ARCHIVES / f"{PRIVATE_FIGURE_ARCHIVES[name]}.npz")
+    drawn_on = PRIVATE_FIGURE_INPUTS[name]()
     with style("light") as colors:
-        fig = _private_builder(name)(replay, colors)
+        fig = _private_builder(name)(drawn_on, colors)
     try:
         assert round(fig.get_figheight() * 100) == PRIVATE_FIGURE_HEIGHTS[name]
         assert round(fig.get_figwidth() * 100) == 750
@@ -3643,13 +3708,24 @@ class PinnedCell(NamedTuple):
 
 
 # The pages this pull request rewrites, independent of the pins below, so a
-# missing pin fails instead of going uncollected.
+# missing pin fails instead of going uncollected. Pages 5, 6 and 8 are skipped
+# until the task that rewrites each removes its mark. Page 7 is not listed: its
+# ``PAGE_SENTENCES`` would run the build-time study inside the unit suite, so it
+# keeps its own ``PAGE_7_*`` pins.
 REWRITTEN_PAGES = (
     "index.qmd",
     "story/clocks-as-gravimeters.qmd",
     "story/one-clock-is-not-enough.qmd",
     "story/the-search.qmd",
     "story/where-to-put-the-clocks.qmd",
+    pytest.param("story/point-or-blob.qmd", marks=pytest.mark.skip(reason="Task 7")),
+    pytest.param(
+        "story/two-hidden-masses.qmd", marks=pytest.mark.skip(reason="Task 8")
+    ),
+    pytest.param(
+        "story/gravitational-echolocation.qmd",
+        marks=pytest.mark.skip(reason="Task 10"),
+    ),
 )
 _LANDING_ROUND_TRIP = """\
 import numpy as np
@@ -4202,3 +4278,501 @@ def test_prose_manifest_violations(
     patterns: tuple[re.Pattern[str], ...], sentences: list[str], expected: list[str]
 ) -> None:
     assert _prose_manifest_violations(patterns, ["f(x)"], sentences) == expected
+
+
+# --- numbers in prose, pages 5-8: one binder per number ----------------------
+
+
+class BoundBy(NamedTuple):
+    """A dedicated test, named by its function, that pins the literal's passage."""
+
+    test: str
+
+
+class External(NamedTuple):
+    """A cited real-world fact; the URL must be a link in the anchor's paragraph."""
+
+    url: str
+
+
+class Model(enum.Enum):
+    """The model restated in math, such as ``$1/R^2$``: allowed only in ``$…$``."""
+
+    MODEL = "model"
+
+
+MODEL = Model.MODEL
+
+
+class ProseNumber(NamedTuple):
+    """One number in a page's reader-facing prose and what binds it.
+
+    ``anchor`` is text found in exactly one paragraph of the prose the guard
+    reads; ``literal`` is the exact span the row claims there.
+    """
+
+    anchor: str
+    literal: str
+    source: Callable[[], str] | BoundBy | External | Model
+
+
+# Pages 5-8, each skipped until the task that rewrites it fills its table.
+PROSE_NUMBER_PAGES = (
+    pytest.param("story/point-or-blob.qmd", marks=pytest.mark.skip(reason="Task 7")),
+    pytest.param(
+        "story/two-hidden-masses.qmd", marks=pytest.mark.skip(reason="Task 8")
+    ),
+    pytest.param("story/how-many-masses.qmd", marks=pytest.mark.skip(reason="Task 9")),
+    pytest.param(
+        "story/gravitational-echolocation.qmd",
+        marks=pytest.mark.skip(reason="Task 10"),
+    ),
+)
+# Page -> the rows binding the numbers its prose states, in any order; rows on
+# one paragraph claim their literals' occurrences in row order.
+PROSE_NUMBERS: dict[str, tuple[ProseNumber, ...]] = {
+    "story/point-or-blob.qmd": (),
+    "story/two-hidden-masses.qmd": (),
+    "story/how-many-masses.qmd": (),
+    "story/gravitational-echolocation.qmd": (),
+}
+
+_FRONT_MATTER = re.compile(r"\A---[ \t]*\n.*?\n---[ \t]*(?:\n|\Z)", re.DOTALL)
+_PARAGRAPH_BREAK = re.compile(r"\n[ \t]*\n")
+# A link's destination, with an optional title; one level of parentheses
+# inside the URL is allowed. What it leaves behind is the label's ``]``.
+_LINK_DESTINATION = re.compile(
+    r"\]\(\s*((?:[^()\s]|\([^()\s]*\))*)(?:\s+\"[^\"]*\")?\s*\)"
+)
+_MATH = re.compile(r"\$\$.+?\$\$|\$[^$]+\$")
+_CLIP_DESCRIPTION_IDS = frozenset(_description_id(clip) for clip in CLIP_HEIGHTS)
+
+
+def _prose_number_violations(text: str, rows: Sequence[ProseNumber]) -> list[str]:
+    """Return how a page's prose departs from one binder per number.
+
+    Order matters, and is: mask what is not checked here (``_reader_prose``);
+    split into paragraphs; check each ``External`` URL against the link
+    destinations of its anchor's paragraph; only then strip link
+    destinations, so a DOI's digits are not prose but its label's are; let
+    each row claim its span; report every digit no row claimed. Every row's
+    source is checked by ``_source_violations``.
+    """
+    paragraphs = _paragraphs(_reader_prose(text))
+    visible = [_LINK_DESTINATION.sub("]", paragraph) for paragraph in paragraphs]
+    claimed: list[list[tuple[int, int]]] = [[] for _ in visible]
+    messages: list[str] = []
+    for row in rows:
+        messages += _source_violations(row)
+        where = [index for index, prose in enumerate(visible) if row.anchor in prose]
+        if len(where) != 1:
+            count = len(where) or "no"
+            messages.append(f"anchor {row.anchor!r}: in {count} paragraphs")
+            continue
+        (index,) = where
+        if isinstance(row.source, External):
+            destinations = _LINK_DESTINATION.findall(paragraphs[index])
+            if row.source.url not in destinations:
+                messages.append(
+                    f"{row.literal!r}: no link to {row.source.url} in its paragraph"
+                )
+        messages += _claim(visible[index], row, claimed[index])
+    for number, (prose, spans) in enumerate(zip(visible, claimed, strict=True), 1):
+        messages += [
+            f"paragraph {number}: unclaimed {match.group()!r} in "
+            f"{_word_at(prose, match.start())!r}"
+            for match in STRAY.finditer(prose)
+            if not any(start <= match.start() < end for start, end in spans)
+        ]
+    return messages
+
+
+def _reader_prose(text: str) -> str:
+    """The page with everything this guard does not read removed.
+
+    Front matter goes, and every fenced block (clip embeds are ``{=html}``
+    fences) except that a ``{python}`` cell is replaced by its first
+    ``fig-cap`` and first ``fig-alt`` entries, each a paragraph of its own.
+    Clip descriptions go (they have the whole-description rule), and so does
+    each inline expression's generated output.
+    """
+    text = _FRONT_MATTER.sub("", text)
+    pieces, offset = [], 0
+    for _, block in sorted(_fences(text), key=lambda found: found[1].start):
+        pieces.append(text[offset : block.start])
+        if block.info.startswith("{python}"):
+            entries = [
+                found[0]
+                for found in (
+                    _option_entries(block.body, "fig-cap"),
+                    _option_entries(block.body, "fig-alt"),
+                )
+                if found
+            ]
+            pieces.append("\n\n" + "\n\n".join(entries) + "\n\n")
+        else:
+            pieces.append("\n\n")
+        offset = block.end
+    pieces.append(text[offset:])
+    return _INLINE.sub(" ", _without_clip_descriptions("".join(pieces)))
+
+
+def _without_clip_descriptions(text: str) -> str:
+    kept: list[str] = []
+    inside = False
+    for line in text.split("\n"):
+        opening = _DIV_OPEN.match(line)
+        if not inside and opening and opening.group(1) in _CLIP_DESCRIPTION_IDS:
+            inside = True
+        elif inside and _DIV_CLOSE.match(line):
+            inside = False
+        elif not inside:
+            kept.append(line)
+            continue
+        kept.append("")
+    return "\n".join(kept)
+
+
+def _paragraphs(text: str) -> list[str]:
+    """The text's blank-line-separated blocks, each whitespace-folded."""
+    folded = (" ".join(block.split()) for block in _PARAGRAPH_BREAK.split(text))
+    return [paragraph for paragraph in folded if paragraph]
+
+
+def _claim(prose: str, row: ProseNumber, spans: list[tuple[int, int]]) -> list[str]:
+    """Claim the row's next free whole occurrence in ``prose``; record its span.
+
+    An occurrence is whole when no digit touches a digit at its ends, so
+    ``1.5`` does not claim the start of ``1.55``; free when it overlaps no span
+    claimed before.
+    """
+    start = prose.find(row.literal)
+    while start != -1:
+        end = start + len(row.literal)
+        free = all(end <= low or high <= start for low, high in spans)
+        if free and _is_whole(prose, start, end):
+            spans.append((start, end))
+            if row.source is MODEL and not any(
+                formula.start() <= start and end <= formula.end()
+                for formula in _MATH.finditer(prose)
+            ):
+                return [f"{row.literal!r}: MODEL outside $…$"]
+            return []
+        start = prose.find(row.literal, start + 1)
+    return [f"{row.literal!r}: no free occurrence in the paragraph of {row.anchor!r}"]
+
+
+def _is_whole(prose: str, start: int, end: int) -> bool:
+    def digit(index: int) -> bool:
+        return 0 <= index < len(prose) and STRAY.match(prose[index]) is not None
+
+    return not (digit(start) and digit(start - 1)) and not (
+        digit(end - 1) and digit(end)
+    )
+
+
+def _word_at(prose: str, index: int) -> str:
+    start = prose.rfind(" ", 0, index) + 1
+    end = prose.find(" ", index)
+    return prose[start : end if end != -1 else len(prose)]
+
+
+def _source_violations(row: ProseNumber) -> list[str]:
+    """Return how a row's source fails to bind its literal.
+
+    A ``BoundBy`` must name a test function in ``tests/``; that the test pins
+    this literal is the reviewer's to check. A callable must be a plain
+    function (``inspect.isfunction``) that reads at least one module-level or
+    closure name, by ``inspect.getclosurevars``, and returns the literal.
+    That read check is a heuristic against a hardcoded constant, not a proof
+    that the value comes from data: it refuses ``lambda: "30"``,
+    ``lambda: f"{30}"`` and ``lambda: "30".strip()`` (an attribute or a
+    builtin is not a module name), but passes ``lambda: str(np.int64(30))``,
+    which reads the module ``np`` and still returns a constant. It is also a
+    restriction on supported sources: one that reads its data only through a
+    default argument is refused and must read a module name instead.
+    ``External`` and ``MODEL`` need the page, so the caller checks them.
+    """
+    source = row.source
+    if isinstance(source, BoundBy):
+        if source.test not in _test_function_names():
+            return [f"{row.literal!r}: no test function {source.test} in tests/"]
+        return []
+    if isinstance(source, (External, Model)):
+        return []
+    if not inspect.isfunction(source):
+        kind = type(source).__name__
+        return [f"{row.literal!r}: source is a {kind}, not a plain function"]
+    names = inspect.getclosurevars(source)
+    if not names.globals and not names.nonlocals:
+        return [f"{row.literal!r}: source reads no module or closure name"]
+    value = source()
+    if value != row.literal:
+        return [f"{row.literal!r}: source returns {value!r}"]
+    return []
+
+
+@functools.cache
+def _test_function_names() -> frozenset[str]:
+    return frozenset(
+        node.name
+        for path in sorted((REPO / "tests").rglob("*.py"))
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.name.startswith("test_")
+    )
+
+
+@pytest.mark.parametrize("page", PROSE_NUMBER_PAGES)
+def test_prose_numbers_are_bound(page: str) -> None:
+    """Every digit in pages 5-8's reader-facing prose has one binder.
+
+    The prose read is the paragraphs and headings, and each ``{python}``
+    cell's first caption and alt entry. Generated output, fenced blocks
+    otherwise, front matter, clip embeds and their descriptions, and link
+    destinations are not read; a number generated by a sentence function or
+    pinned by a dedicated test is bound that way, and others need a
+    ``PROSE_NUMBERS`` row (see ``_prose_number_violations``).
+
+    Limits. A spelled-out number is invisible to the digit scan: the prose
+    reviewer reads for spelled numbers that carry data. The guard checks
+    values, not the units, signs or predicates around them. The source check
+    on a callable is a heuristic (``_source_violations``); a ``BoundBy`` is
+    checked to exist, not to pin this literal; an ``External`` is checked to
+    be linked from its paragraph, not to say what the page says. Markup the
+    guard does not parse (an HTML comment, a reference-style link, a URL with
+    nested parentheses) stays in the prose, so its digits fail loudly rather
+    than pass.
+    """
+    text = (SITE / page).read_text(encoding="utf-8")
+    assert _prose_number_violations(text, PROSE_NUMBERS[page]) == []
+
+
+def test_prose_number_tables_are_the_guarded_pages() -> None:
+    assert set(PROSE_NUMBERS) == {param.values[0] for param in PROSE_NUMBER_PAGES}
+
+
+_X_VALUE = 1.5
+_OTHER_VALUE = 2.5
+_RUNS = 3
+_FLOOR = "10⁻¹²"
+_DOI = "https://doi.org/10.1038/x123"
+_AT_X = ProseNumber("sits at", "$x = 1.5$", lambda: f"$x = {_X_VALUE:g}$")
+_UNCLAIMED_X = [
+    "paragraph 1: unclaimed '1' in '1.5$.'",
+    "paragraph 1: unclaimed '5' in '1.5$.'",
+]
+_PLOT_CELL = """\
+```{python}
+#| fig-cap:
+#|   - "Panels after 4 readings."
+#|   - "Panels after 5 readings."
+#| fig-alt:
+#|   - "Four panels, 2 by 2."
+#|   - "Four panels, 3 by 3."
+#| renderings: [light, dark]
+x = 10
+```
+"""
+_EXCLUDED = (
+    '---\ntitle: "Page 5"\n---\n\n'
+    "It reads `{python} sentence(7)` now.\n\n"
+    '```{=html}\n<video src="media/demo_2d.light.mp4" width="750"></video>\n```\n'
+    "::: {#demo-2d-text}\nThe 2D search: 8 clocks.\n:::\n\n"
+    "```bash\nuv run demo-2d\n```\n"
+)
+_CAPTION_ROWS = (
+    ProseNumber("Panels after", "4", lambda: str(_RUNS + 1)),
+    ProseNumber("by 2", "2", lambda: str(_RUNS - 1)),
+    ProseNumber("by 2", "2", lambda: str(_RUNS - 1)),
+)
+
+
+@pytest.mark.parametrize(
+    ("text", "rows", "expected"),
+    [
+        pytest.param(
+            "The floor is 10⁻¹² of the rate.\n",
+            (),
+            [
+                "paragraph 1: unclaimed '1' in '10⁻¹²'",
+                "paragraph 1: unclaimed '0' in '10⁻¹²'",
+                "paragraph 1: unclaimed '¹' in '10⁻¹²'",
+                "paragraph 1: unclaimed '²' in '10⁻¹²'",
+            ],
+            id="unclaimed_digits_superscripts_included",
+        ),
+        pytest.param(
+            "The floor is 10⁻¹² of the rate.\n",
+            (ProseNumber("The floor", "10⁻¹²", lambda: _FLOOR),),
+            [],
+            id="a_claimed_superscript",
+        ),
+        pytest.param("It sits at $x = 1.5$.\n", (_AT_X,), [], id="bound"),
+        pytest.param(
+            "It sits at $x = -1.5$.\n",
+            (_AT_X,),
+            [
+                "'$x = 1.5$': no free occurrence in the paragraph of 'sits at'",
+                "paragraph 1: unclaimed '1' in '-1.5$.'",
+                "paragraph 1: unclaimed '5' in '-1.5$.'",
+            ],
+            id="a_sign_edit_breaks_the_span",
+        ),
+        pytest.param(
+            "It sits at the centre.\n\nIt is at $x = 1.5$.\n",
+            (_AT_X,),
+            [
+                "'$x = 1.5$': no free occurrence in the paragraph of 'sits at'",
+                "paragraph 2: unclaimed '1' in '1.5$.'",
+                "paragraph 2: unclaimed '5' in '1.5$.'",
+            ],
+            id="a_literal_in_another_paragraph",
+        ),
+        pytest.param(
+            "It sits at $x = 1.55$.\n",
+            (_AT_X._replace(literal="$x = 1.5", source=lambda: _AT_X.literal[:-1]),),
+            [
+                "'$x = 1.5': no free occurrence in the paragraph of 'sits at'",
+                "paragraph 1: unclaimed '1' in '1.55$.'",
+                "paragraph 1: unclaimed '5' in '1.55$.'",
+                "paragraph 1: unclaimed '5' in '1.55$.'",
+            ],
+            id="a_literal_cut_inside_a_number",
+        ),
+        pytest.param(
+            "It sits at $x = 1.5$.\n",
+            (_AT_X._replace(source=lambda: f"$x = {_OTHER_VALUE:g}$"),),
+            ["'$x = 1.5$': source returns '$x = 2.5$'"],
+            id="a_source_with_another_value",
+        ),
+        pytest.param(
+            "It sits at $x = 1.5$.\n",
+            (_AT_X._replace(source=lambda: "$x = 1.5$"),),
+            ["'$x = 1.5$': source reads no module or closure name"],
+            id="a_constant_lambda",
+        ),
+        pytest.param(
+            "It sits at $x = 1.5$.\n",
+            (_AT_X._replace(source=lambda: f"$x = {1.5}$"),),
+            ["'$x = 1.5$': source reads no module or closure name"],
+            id="a_constant_f_string",
+        ),
+        pytest.param(
+            "It sits at $x = 1.5$.\n",
+            (_AT_X._replace(source=lambda: "$x = 1.5$".strip()),),
+            ["'$x = 1.5$': source reads no module or closure name"],
+            id="a_constant_through_a_method",
+        ),
+        pytest.param(
+            "It sits at $x = 1.5$.\n",
+            (_AT_X._replace(source=functools.partial(str, "$x = 1.5$")),),
+            ["'$x = 1.5$': source is a partial, not a plain function"],
+            id="a_partial",
+        ),
+        pytest.param(
+            "It sits at $x = 1.5$.\n",
+            (_AT_X._replace(source=lambda value=_X_VALUE: f"$x = {value:g}$"),),
+            ["'$x = 1.5$': source reads no module or closure name"],
+            id="a_default_argument_source",
+        ),
+        pytest.param(
+            "It sits at $x = 1.5$.\n\nIt sits still.\n",
+            (_AT_X._replace(anchor="It sits"),),
+            ["anchor 'It sits': in 2 paragraphs", *_UNCLAIMED_X],
+            id="an_anchor_in_two_paragraphs",
+        ),
+        pytest.param(
+            "It sits at $x = 1.5$.\n",
+            (_AT_X._replace(anchor="stands at"),),
+            ["anchor 'stands at': in no paragraphs", *_UNCLAIMED_X],
+            id="an_anchor_in_no_paragraph",
+        ),
+        pytest.param(
+            "The pull falls as $1/R^2$.\n",
+            (ProseNumber("pull falls", "1/R^2", MODEL),),
+            [],
+            id="model_inside_math",
+        ),
+        pytest.param(
+            "The pull falls as 1/R^2.\n",
+            (ProseNumber("pull falls", "1/R^2", MODEL),),
+            ["'1/R^2': MODEL outside $…$"],
+            id="model_outside_math",
+        ),
+        pytest.param(
+            "Galle found it in 1846.\n",
+            (ProseNumber("Galle", "1846", External("https://example.org/neptune")),),
+            ["'1846': no link to https://example.org/neptune in its paragraph"],
+            id="an_external_url_with_no_link",
+        ),
+        pytest.param(
+            f"Smith measured it in 2022.\n\nSee [the paper]({_DOI}).\n",
+            (ProseNumber("Smith", "2022", External(_DOI)),),
+            [f"'2022': no link to {_DOI} in its paragraph"],
+            id="an_external_url_linked_only_from_another_paragraph",
+        ),
+        pytest.param(
+            "Galle found it in 1846.\n",
+            (ProseNumber("Galle", "1846", BoundBy("test_no_such_thing")),),
+            ["'1846': no test function test_no_such_thing in tests/"],
+            id="an_unknown_bound_by_test",
+        ),
+        pytest.param(
+            "Galle found it in 1846.\n",
+            (ProseNumber("Galle", "1846", BoundBy("test_prose_numbers_are_bound")),),
+            [],
+            id="a_known_bound_by_test",
+        ),
+        pytest.param(
+            f"[Smith, 2022]({_DOI}) measured it.\n",
+            (),
+            [
+                "paragraph 1: unclaimed '2' in '2022]'",
+                "paragraph 1: unclaimed '0' in '2022]'",
+                "paragraph 1: unclaimed '2' in '2022]'",
+                "paragraph 1: unclaimed '2' in '2022]'",
+            ],
+            id="a_doi_label_needs_a_row_and_its_destination_does_not",
+        ),
+        pytest.param(
+            f"[Smith, 2022]({_DOI}) measured it.\n",
+            (ProseNumber("Smith", "2022", External(_DOI)),),
+            [],
+            id="a_doi_label_bound_by_its_link",
+        ),
+        pytest.param(
+            "It ran 3 times, then 3 more.\n",
+            (ProseNumber("It ran", "3", lambda: str(_RUNS)),),
+            ["paragraph 1: unclaimed '3' in '3'"],
+            id="a_repeated_literal_with_one_row",
+        ),
+        pytest.param(
+            "It ran 3 times, then 3 more.\n",
+            (
+                ProseNumber("It ran", "3", lambda: str(_RUNS)),
+                ProseNumber("It ran", "3", lambda: str(_RUNS)),
+            ),
+            [],
+            id="a_repeated_literal_with_two_rows",
+        ),
+        pytest.param(_EXCLUDED, (), [], id="excluded_text_is_not_read"),
+        pytest.param(
+            _EXCLUDED + "\n" + _PLOT_CELL,
+            (),
+            [
+                "paragraph 2: unclaimed '4' in '4'",
+                "paragraph 3: unclaimed '2' in '2'",
+                "paragraph 3: unclaimed '2' in '2.'",
+            ],
+            id="a_first_caption_or_alt_entry_needs_rows",
+        ),
+        pytest.param(
+            _EXCLUDED + "\n" + _PLOT_CELL, _CAPTION_ROWS, [], id="caption_rows"
+        ),
+    ],
+)
+def test_prose_number_violations(
+    text: str, rows: tuple[ProseNumber, ...], expected: list[str]
+) -> None:
+    assert _prose_number_violations(text, rows) == expected

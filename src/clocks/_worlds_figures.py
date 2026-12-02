@@ -36,10 +36,22 @@ F2_SIZE = (7.5, 5.4)
 CONVERGENCE_SIZE = (7.5, 5.4)
 GRID_SHAPE = (581, 801)
 # The probability each contour encloses, inner to outer; the captions and alt
-# text of F1 and F2 name these as percentages.
+# text of F1 and F2 name these as percentages, and the outer one is the region
+# of ``surviving_sentence`` (``region_mass``).
 CONTOUR_MASSES = (0.5, 0.9)
 
 _PANEL_TITLES = ("centre clock", "centre and right clocks", "all three clocks")
+
+
+def region_mass() -> float:
+    """Return the probability the outer contour encloses, read at call time.
+
+    Page 2 calls the worlds inside the outer contour "the region"; the
+    sentence that names its percentage and the test that places each world
+    inside or outside it both read this, so a change to ``CONTOUR_MASSES``
+    moves them with the drawn contour.
+    """
+    return max(CONTOUR_MASSES)
 
 
 def panel_grid(replay: Replay, channels: Sequence[int]) -> GridPosterior:
@@ -163,7 +175,8 @@ def inside_region(
     n_readings: int = F1_READINGS,
     shape: tuple[int, int] = GRID_SHAPE,
 ) -> bool:
-    """Compare the point's exact density to the grid's 90% credible threshold."""
+    """Compare the point's exact density to the grid's credible threshold at the
+    outer contour's level, ``region_mass()``."""
     post = grid_posterior(replay, n_readings, channels, shape=shape)
     grid_x, grid_m = np.meshgrid(post.x, post.m)
     grid_points = np.column_stack((grid_x.ravel(), grid_m.ravel()))
@@ -176,19 +189,21 @@ def inside_region(
     if point_ll > peak:
         return True
     probability = np.exp(point_ll - peak) / np.exp(grid_ll - peak).sum()
-    return bool(probability >= credible_threshold(post, 0.9))
+    return bool(probability >= credible_threshold(post, region_mass()))
 
 
 def surviving_sentence(replay: Replay) -> str:
-    """Report whether the truth and its twin survive in each panel's 90% region."""
+    """Report whether the truth and its twin survive in each panel's region inside
+    the outer contour, named by its percentage, ``region_mass()``."""
     points = _world_points(replay)
     a, b, c, d, e, f = (
         "inside" if inside_region(replay, channels, point) else "outside"
         for channels in F1_PANELS
         for point in points
     )
+    region = f"{round(100 * region_mass())}% region"
     return (
-        f"With the centre clock alone, the truth is {a} the 90% region and its "
+        f"With the centre clock alone, the truth is {a} the {region} and its "
         f"twin is {b} it. With the centre and right clocks, they are {c} and "
         f"{d}; with all three, {e} and {f}."
     )

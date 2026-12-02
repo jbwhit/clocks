@@ -96,6 +96,7 @@ from PIL import Image, UnidentifiedImageError
 
 from clocks._replay import load_replay
 from clocks._video import FPS, EncoderNotFound, dwell_frames, find_encoder, probe
+from clocks._worlds_figures import region_mass
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "site" / "_output"
@@ -275,7 +276,8 @@ _SCALE = re.compile(
 
 # Page 2's sentences (`clocks._worlds_figures`): noise-free rates to six
 # decimals, clock positions as `:g` prints them, separations in noise standard
-# deviations to one decimal, and each world inside or outside a 90% region.
+# deviations to one decimal, and each world inside or outside the region the
+# outer contour encloses, named by its percentage (`region_mass`).
 _RATE = r"\d\.\d{6}"
 _X = r"-?\d+(?:\.\d+)?"
 _SIDE = r"(?:inside|outside)"
@@ -285,11 +287,21 @@ _TWIN = re.compile(
     rf"standard deviations apart; at x = {_X}, {_RATE} and {_RATE}, \d+\.\d "
     r"apart\."
 )
-_SURVIVING = re.compile(
-    rf"With the centre clock alone, the truth is {_SIDE} the 90% region and its "
-    rf"twin is {_SIDE} it\. With the centre and right clocks, they are {_SIDE} "
-    rf"and {_SIDE}; with all three, {_SIDE} and {_SIDE}\."
-)
+
+
+def _surviving_pattern() -> re.Pattern[str]:
+    """Return the pattern of page 2's surviving sentence, its percentage read
+    from ``region_mass()`` now: a test that patches the contour levels calls
+    this again rather than reading the pattern compiled at import."""
+    region = rf"{round(100 * region_mass())}% region"
+    return re.compile(
+        rf"With the centre clock alone, the truth is {_SIDE} the {region} and its "
+        rf"twin is {_SIDE} it\. With the centre and right clocks, they are {_SIDE} "
+        rf"and {_SIDE}; with all three, {_SIDE} and {_SIDE}\."
+    )
+
+
+_SURVIVING = _surviving_pattern()
 
 # Page 3's sentences (`clocks._worlds_figures`): a count of updates out of the
 # run's readings; spreads as whole percents after the first reading and to one
