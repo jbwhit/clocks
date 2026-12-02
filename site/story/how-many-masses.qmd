@@ -4,7 +4,7 @@ title: "How Many Masses?"
 
 ## The question behind the question
 
-In the point-mass searches so far, we supplied the number of masses in advance — detection with
+Who told you there were two? In the point-mass searches so far, we supplied the number of masses in advance — detection with
 the answer key half-open. Real detection must infer the *model*, not just
 its parameters. The Bayesian answer is to run a separate particle filter
 for each candidate count $K$ and compare **evidence**: the marginal

@@ -9,7 +9,7 @@ clocks embedded in her head — twenty-seven of them, arranged in a neat
 3×3×3 grid. Every mass in
 the world dents spacetime, and clocks deeper in the dent tick slower. Could
 such a person *feel* the masses around them, the way echolocation feels
-surfaces?
+surfaces? How far does the sense reach?
 
 One constraint makes this premise honest: the head carries no outside
 reference. There is no distant master clock to compare against — only the
@@ -18,7 +18,7 @@ the *differences* between their tick rates, never in their absolute values.
 
 That is a well-posed physics question, and everything on this site so far
 — the forward model, the particle filter, the degeneracy analysis — is
-already dimension-agnostic. So: how far can this sense reach?
+already dimension-agnostic.
 
 ## What an exterior mass shows the head
 

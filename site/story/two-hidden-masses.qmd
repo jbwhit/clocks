@@ -6,7 +6,7 @@ title: "Two Hidden Masses"
 
 Two masses in 1D means four unknowns ($x_1, x_2, M_1, M_2$); on a plane,
 six. The potential is just the sum of the two wells, but the inverse
-problem gets qualitatively harder, not merely bigger.
+problem gets qualitatively harder, not merely bigger. Which is which?
 
 ```{=html}
 <figure class="replay">

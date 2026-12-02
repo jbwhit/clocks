@@ -243,6 +243,67 @@ def test_each_hand_off_sentence_is_present() -> None:
     )
 
 
+def _landing_entries() -> dict[str, str]:
+    """Each landing-list entry, keyed by the page it links, whitespace folded.
+
+    An entry is a ``N. [Title](path)`` line plus its indented continuation
+    lines, up to the blank line that ends the list.
+    """
+    lines = (SITE / "index.qmd").read_text("utf-8").splitlines()
+    start = lines.index("## Read the idea in eight pages") + 1
+    entries: list[str] = []
+    for line in lines[start:]:
+        if re.match(r"\d+\. ", line):
+            entries.append(line)
+        elif entries and line.strip():
+            entries[-1] += " " + line
+        elif entries:
+            break
+    keyed: dict[str, str] = {}
+    for entry in entries:
+        link = re.search(r"\]\((story/[^)]+\.qmd)\)", entry)
+        assert link is not None, f"landing entry without a story link: {entry!r}"
+        keyed[link.group(1)] = re.sub(r"\s+", " ", entry).strip()
+    return keyed
+
+
+def _first_paragraph(path: str) -> str:
+    """The page's first paragraph in the source, whitespace folded.
+
+    It starts after the front matter and at most one ``## `` heading line,
+    skipping the blank lines after each, and runs to the next blank line.
+    """
+    text = (SITE / path).read_text("utf-8")
+    match = re.match(r"---\n.*?\n---\n", text, re.DOTALL)
+    assert match is not None, f"{path} has no front matter"
+    lines = text[match.end() :].splitlines()
+    i = 0
+    while i < len(lines) and not lines[i].strip():
+        i += 1
+    if i < len(lines) and lines[i].startswith("## "):
+        i += 1
+        while i < len(lines) and not lines[i].strip():
+            i += 1
+    paragraph: list[str] = []
+    while i < len(lines) and lines[i].strip():
+        paragraph.append(lines[i])
+        i += 1
+    return re.sub(r"\s+", " ", " ".join(paragraph)).strip()
+
+
+def test_each_page_states_its_landing_question() -> None:
+    entries = _landing_entries()
+    assert len(_CHECK.QUESTIONS) == len(STORY)
+    for (_, path), question in zip(STORY, _CHECK.QUESTIONS, strict=True):
+        assert path in entries, f"no landing entry links {path}"
+        assert entries[path].endswith(f"— {question}"), entries[path]
+        paragraph = _first_paragraph(path)
+        assert _CHECK.states_question(paragraph, question), (
+            f"{path}: first paragraph does not state {question!r} as a sentence: "
+            f"{paragraph!r}"
+        )
+
+
 def test_page_8_makes_no_claim_about_every_earlier_page() -> None:
     """Page 8 once opened this paragraph with a claim about every earlier
     page, which a rewrite of any of them could make false; the paragraph now

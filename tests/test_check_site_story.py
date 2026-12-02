@@ -19,14 +19,27 @@ assert _SPEC is not None and _SPEC.loader is not None
 check = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(check)
 
-# The real render's opening paragraph, written out rather than built from
-# check.OPENING, so that a weaker OPENING would let the tail mutation pass.
-_OPENING_PARAGRAPH = (
-    "In the point-mass searches so far, we supplied the number of masses in "
-    "advance — detection with the answer key half-open. Real detection must "
-    "infer the model, not just its parameters."
+# The landing list's questions and page 7's opening paragraph, written out
+# rather than built from check.QUESTIONS, so that a weaker QUESTIONS would let
+# the tail mutation pass.
+_QUESTIONS = (
+    "Is this real?",
+    "Near and light, or far and heavy?",
+    "How does a machine do what the last page did by hand?",
+    "Why not a neat row?",
+    "Is it even a point?",
+    "Which is which?",
+    "Who told you there were two?",
+    "How far does the sense reach?",
 )
-OK_LINE = "Story contract OK: 8 pages, 7 transitions, 4 hand-offs, 3 redirects."
+_PAGE_7 = "story/how-many-masses.html"
+_PAGE_7_OPENING = (
+    "Who told you there were two? In the point-mass searches so far, the number "
+    "of masses was fixed in advance."
+)
+OK_LINE = (
+    "Story contract OK: 8 pages, 7 transitions, 4 hand-offs, 8 questions, 3 redirects."
+)
 STUB = """<html><head><title>Redirect</title><script type="text/javascript">
     var redirects = {redirects};
     window.location.replace(redirects[""]);
@@ -72,11 +85,9 @@ def _page(index: int) -> str:
     slugs = [p.removeprefix("story/").removesuffix(".html") for _, p in check.STORY]
     previous = slugs[index - 1] if index > 0 else None
     nxt = slugs[index + 1] if index < 7 else None
-    body = "<p>Some prose.</p>\n"
-    if path == check.OPENING_PAGE:
-        body = (
-            f"<h2>The question behind the question</h2>\n<p>{_OPENING_PARAGRAPH}</p>\n"
-        )
+    body = f"<p>Some prose. {_QUESTIONS[index]}</p>\n"
+    if path == _PAGE_7:
+        body = f"<h2>The question behind the question</h2>\n<p>{_PAGE_7_OPENING}</p>\n"
     for hand_off in check.HAND_OFFS:
         if hand_off.page != path:
             continue
@@ -124,8 +135,8 @@ def _sidebar(prefix: str) -> str:
 
 def _index() -> str:
     items = "".join(
-        f'<li><a href="./{path}">{title}</a> — blurb.</li>\n'
-        for title, path in check.STORY
+        f'<li><a href="./{path}">{title}</a> — {question}</li>\n'
+        for (title, path), question in zip(check.STORY, _QUESTIONS, strict=True)
     )
     return (
         f"<html><body>{_sidebar('./')}"
@@ -241,9 +252,9 @@ def _alter_sentence(out: Path) -> None:
 
 def _opening_in_code(out: Path) -> None:
     _edit(
-        "story/how-many-masses.html",
-        f"<p>{check.OPENING}",
-        f"<pre><code>{check.OPENING}</code></pre><p>x",
+        _PAGE_7,
+        f"<p>{_PAGE_7_OPENING}",
+        f"<pre><code>{_PAGE_7_OPENING}</code></pre><p>x",
     )(out)
 
 
@@ -285,23 +296,19 @@ def _real_sentence_in_code(out: Path) -> None:
 
 def _opening_after_list(out: Path) -> None:
     _edit(
-        "story/how-many-masses.html",
-        f"<p>{check.OPENING}",
-        f"<ul><li>x</li></ul><p>{check.OPENING}",
+        _PAGE_7,
+        f"<p>{_PAGE_7_OPENING}",
+        f"<ul><li>x</li></ul><p>{_PAGE_7_OPENING}",
     )(out)
 
 
 def _opening_in_details(out: Path) -> None:
     _edit(
-        "story/how-many-masses.html",
-        f"<p>{check.OPENING}",
-        f"<details><p>{check.OPENING}",
+        _PAGE_7,
+        f"<p>{_PAGE_7_OPENING}",
+        f"<details><p>{_PAGE_7_OPENING}",
     )(out)
-    _edit(
-        "story/how-many-masses.html",
-        "its parameters.</p>",
-        "its parameters.</p></details>",
-    )(out)
+    _edit(_PAGE_7, "in advance.</p>", "in advance.</p></details>")(out)
 
 
 _FIRST_LINK = (
@@ -316,22 +323,18 @@ _ITEM = (
 
 def _opening_after_subheading(out: Path) -> None:
     _edit(
-        "story/how-many-masses.html",
-        f"<p>{check.OPENING}",
-        f"<section><h3>An aside</h3>\n<p>{check.OPENING}",
+        _PAGE_7,
+        f"<p>{_PAGE_7_OPENING}",
+        f"<section><h3>An aside</h3>\n<p>{_PAGE_7_OPENING}",
     )(out)
-    _edit(
-        "story/how-many-masses.html",
-        "its parameters.</p>",
-        "its parameters.</p></section>",
-    )(out)
+    _edit(_PAGE_7, "in advance.</p>", "in advance.</p></section>")(out)
 
 
-def _opening_tail_changed(out: Path) -> None:
+def _question_in_second_paragraph(out: Path) -> None:
     _edit(
-        "story/how-many-masses.html",
-        " — detection with the answer key half-open.",
-        " only in the two-mass examples.",
+        "story/two-hidden-masses.html",
+        "<p>Some prose. Which is which?</p>",
+        "<p>Some prose.</p>\n<p>Which is which?</p>",
     )(out)
 
 
@@ -493,9 +496,9 @@ CASES: list[tuple[str, Callable[[Path], None], str]] = [
     (
         "opening-with-an-image-before-the-sentence",
         _edit(
-            "story/how-many-masses.html",
-            f"<p>{check.OPENING}",
-            f'<p><img src="x.png" alt="x">{check.OPENING}',
+            _PAGE_7,
+            f"<p>{_PAGE_7_OPENING}",
+            f'<p><img src="x.png" alt="x">{_PAGE_7_OPENING}',
         ),
         "first block",
     ),
@@ -568,15 +571,49 @@ CASES: list[tuple[str, Callable[[Path], None], str]] = [
         "redirect goes to",
     ),
     ("opening-after-a-nested-subheading", _opening_after_subheading, "first block"),
-    ("opening-sentence-tail-changed", _opening_tail_changed, "first block"),
     (
         "opening-under-a-leading-h3",
         _edit(
-            "story/how-many-masses.html",
+            _PAGE_7,
             "<h2>The question behind the question</h2>",
             "<h3>The question behind the question</h3>",
         ),
         "first block",
+    ),
+    (
+        "landing-description-changed",
+        _edit("index.html", "— Which is which?", "— Who is who?"),
+        "landing entry 6 reads",
+    ),
+    (
+        "question-missing",
+        _edit(
+            "story/point-or-blob.html",
+            "<p>Some prose. Is it even a point?</p>",
+            "<p>Some prose.</p>",
+        ),
+        "story/point-or-blob.html: the first block",
+    ),
+    (
+        "question-only-in-second-paragraph",
+        _question_in_second_paragraph,
+        "story/two-hidden-masses.html: the first block",
+    ),
+    (
+        "question-after-a-comma",
+        _edit(
+            "story/point-or-blob.html",
+            "Some prose. Is it even a point?",
+            "Some prose, Is it even a point?",
+        ),
+        "story/point-or-blob.html: the first block",
+    ),
+    (
+        "question-tail-changed",
+        _edit(
+            _PAGE_7, "Who told you there were two?", "Who told you there were three?"
+        ),
+        "story/how-many-masses.html: the first block",
     ),
     (
         "page-title-changed",
@@ -712,48 +749,62 @@ def test_check_accepts_an_earlier_paragraph_with_the_same_link(out: Path) -> Non
 
 def test_check_accepts_an_image_after_the_opening_sentence(out: Path) -> None:
     _edit(
-        "story/how-many-masses.html",
-        f"<p>{check.OPENING}",
-        f'<p>{check.OPENING}<img src="x.png" alt="x">',
+        _PAGE_7,
+        f"<p>{_PAGE_7_OPENING}",
+        f'<p>{_PAGE_7_OPENING}<img src="x.png" alt="x">',
     )(out)
     assert check.main(out) == 0
 
 
 def test_check_accepts_an_opening_with_no_heading(out: Path) -> None:
-    _edit(
-        "story/how-many-masses.html", "<h2>The question behind the question</h2>", ""
-    )(out)
+    _edit(_PAGE_7, "<h2>The question behind the question</h2>", "")(out)
     assert check.main(out) == 0
 
 
 def test_check_accepts_an_opening_above_the_heading(out: Path) -> None:
-    paragraph = f"<p>{_OPENING_PARAGRAPH}</p>\n"
-    _edit("story/how-many-masses.html", paragraph, "")(out)
-    _edit("story/how-many-masses.html", "<section>", paragraph + "<section>")(out)
+    paragraph = f"<p>{_PAGE_7_OPENING}</p>\n"
+    _edit(_PAGE_7, paragraph, "")(out)
+    _edit(_PAGE_7, "<section>", paragraph + "<section>")(out)
     assert check.main(out) == 0
 
 
 def test_check_accepts_a_subtitle_in_the_title_block(out: Path) -> None:
-    _edit(
-        "story/how-many-masses.html",
-        "</h1>",
-        '</h1><p class="subtitle lead">A subtitle</p>',
-    )(out)
+    _edit(_PAGE_7, "</h1>", '</h1><p class="subtitle lead">A subtitle</p>')(out)
     assert check.main(out) == 0
 
 
 def test_check_accepts_an_emphasised_opening(out: Path) -> None:
     _edit(
-        "story/how-many-masses.html",
-        f"<p>{check.OPENING}",
-        f"<p><em>In the point-mass</em>{check.OPENING[len('In the point-mass') :]}",
+        _PAGE_7,
+        f"<p>{_PAGE_7_OPENING}",
+        f"<p><em>Who told you</em>{_PAGE_7_OPENING[len('Who told you') :]}",
     )(out)
     assert check.main(out) == 0
 
 
 def test_check_accepts_an_opening_wrapped_across_lines(out: Path) -> None:
-    wrapped = check.OPENING.replace(" so far, ", "\n  so far,\n").replace(
-        " in ", "\n in "
-    )
-    _edit("story/how-many-masses.html", check.OPENING, wrapped)(out)
+    question = "Who told you there were two?"
+    wrapped = _PAGE_7_OPENING.replace(question, "Who told you\n  there were\n two?")
+    assert wrapped != _PAGE_7_OPENING
+    _edit(_PAGE_7, _PAGE_7_OPENING, wrapped)(out)
     assert check.main(out) == 0
+
+
+def test_questions_are_the_landing_questions() -> None:
+    assert check.QUESTIONS == _QUESTIONS
+    assert len(_QUESTIONS) == len(check.STORY)
+
+
+def test_check_reads_a_curled_apostrophe_as_a_straight_one(
+    out: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Pandoc renders ``'`` as ``’``; a question with one must still match."""
+    questions = list(check.QUESTIONS)
+    questions[5] = "Which isn't which?"
+    monkeypatch.setattr(check, "QUESTIONS", tuple(questions))
+    curled = "Which isn’t which?"
+    _edit("index.html", "— Which is which?", f"— {curled}")(out)
+    _edit("story/two-hidden-masses.html", "Which is which?", curled)(out)
+    assert check.main(out) == 0
+    _edit("story/two-hidden-masses.html", curled, "Which is which?")(out)
+    assert check.main(out) == 1
