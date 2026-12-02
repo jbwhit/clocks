@@ -4,8 +4,8 @@ aliases:
   - the-search-in-one-dimension.html
 ---
 
-The last page weighed every world in the demo's box against a reading, one
-point of a grid at a time. That works for two unknowns, but the number of grid
+The last page scored each point of a grid over the demo's box of worlds
+against a reading. That works for two unknowns, but the number of grid
 points multiplies with every unknown added. How does a machine do what the last
 page did by hand? The setup here is the last page's: the same clocks, the same
 hidden mass, and the same two unknowns, position $x$ and mass $M$, now with a
@@ -21,12 +21,13 @@ animated:
 ```
 
 ::: {#demo-1d-text}
-Before any reading the dots span the prior range: positions along the whole
-track and masses from the lightest the prior allows to the heaviest. As
+Before any reading the dots spread over the prior range, reaching near both
+ends of it in position and in mass. As
 readings arrive, the title counts them, the cloud is redrawn after each one,
 and the traces on the right grow by one point per reading. Under the cloud,
-clock by clock, three marks show the true slowing, the slowing the filter
-predicts and the measured slowing, averaged over the readings so far. After 50
+clock by clock, marks show the true slowing, the slowing the filter predicts
+and, once there is a reading, the measured slowing, averaged over the readings
+so far. After 50
 readings the run ends at x = 2.48 ± 0.04 and M = 0.101 ± 0.001, against a true
 x = 2.50 and M = 0.100. Each ± is one standard deviation of the final cloud:
 how far the surviving hypotheses still disagree in this one run, not an error
@@ -53,20 +54,25 @@ replay = load_replay(Path("../../assets/replays/demo_1d.npz"))
 
 The machine is a **particle filter**. It keeps a cloud of guesses, or
 hypotheses, each one a world with its own $(x, M)$: one thousand of them in the
-run animated above, which shows a sample of five hundred. After every reading,
-each guess is re-scored by how well it predicts what every clock just measured,
-and the scores become the guesses' weights.
+run animated above, which shows a sample of five hundred. Each guess carries a
+weight. After every reading, the filter adjusts each weight by how well that
+guess predicts what every clock just measured, so guesses that keep predicting
+well gain weight against those that do not.
 
-Re-scoring alone, reading after reading, tends to leave most guesses with
-almost no weight. So when the scores grow too uneven, the filter takes a second
-step: the bad guesses are dropped, and the good ones are copied and nudged, so
-the cloud keeps its size. `{python} moves_sentence(replay)`
+Adjusting weights alone, reading after reading, tends to leave most guesses
+with almost no weight. So when the weights grow too uneven, the filter takes a
+second step. It draws a new cloud of the same size from the old one, copying
+higher-weight guesses more often, so that many low-weight guesses drop out.
+Then it proposes a small nudge to each copy, which may be accepted or refused.
+`{python} moves_sentence(replay)`
 
-The weighted cloud is the filter's approximation to the probability of each
-world, and its spread is the filter's own statement of what the readings have
-not yet settled. How the re-scoring is eased in, so that one sharp reading does
-not wipe out the cloud at once, and how the nudges are made without changing
-the probabilities the cloud stands for, is told in
+The weighted cloud is the filter's approximation to the
+[posterior](../method/notation-and-glossary.qmd#term-posterior): how plausible
+each world is, given the readings so far. Its spread is the filter's own
+statement of what the readings have not yet settled. How the weights are
+adjusted in stages, so that one sharp reading does not wipe out the cloud at
+once, and how the nudges are accepted or refused without changing what the
+cloud approximates, is told in
 [The Particle Filter](../method/the-particle-filter.qmd).
 
 ## The cloud beside the grid
@@ -75,9 +81,11 @@ With only two unknowns, the last page's grid still works, so the two methods
 can be set side by side. In each panel below, the dots are the sample the
 animation shows, picked from the filter's cloud in proportion to weight, after
 the readings that the panel's title counts. The shading and contours behind
-them are the exact posterior: the probability of each world given the same
-readings at every clock, computed on a grid from the model, as on the last
-page. The outer contour encloses 90% of that probability, the inner one 50%.
+them are the posterior of the same model, for the same readings at every clock,
+computed directly on a fine grid as on the last page: each grid point is scored
+by how well its world predicts those readings. The shading shows how plausible
+each world is relative to the most plausible one. The outer contour encloses
+about 90% of the posterior probability, the inner one about 50%.
 
 Before any reading, the posterior is the prior. It allows every world in the
 box except those the
@@ -89,11 +97,11 @@ that edge. Each later panel is zoomed to its own range.
 #| code-fold: true
 #| renderings: [light, dark]
 #| fig-cap:
-#|   - "The search as readings arrive, in position x and mass M, each panel titled with the readings so far and zoomed to its own range. Top left: the cloud drawn from the prior, below the outline of the weak-field limit. The other panels: the cloud over the exact posterior for the same readings, computed on a grid, with contours enclosing 50% and 90%. The circle is the truth."
-#|   - "The search as readings arrive, in position x and mass M, each panel titled with the readings so far and zoomed to its own range. Top left: the cloud drawn from the prior, below the outline of the weak-field limit. The other panels: the cloud over the exact posterior for the same readings, computed on a grid, with contours enclosing 50% and 90%. The circle is the truth."
+#|   - "The search as readings arrive, in position x and mass M, each panel titled with the readings so far. Top left: the cloud drawn from the prior over the whole box, with the edge of the weak-field limit outlined. The other panels, each zoomed to its own range: the cloud over the posterior of the same model for the same readings, computed on a grid, with contours enclosing about 50% and 90% of the posterior probability. The circle is the truth."
+#|   - "The search as readings arrive, in position x and mass M, each panel titled with the readings so far. Top left: the cloud drawn from the prior over the whole box, with the edge of the weak-field limit outlined. The other panels, each zoomed to its own range: the cloud over the posterior of the same model for the same readings, computed on a grid, with contours enclosing about 50% and 90% of the posterior probability. The circle is the truth."
 #| fig-alt:
-#|   - "Four panels in a two by two grid, position x across and mass M up, each zoomed to its own range and titled with how many readings it follows. The top left panel shows a sample of the cloud of hypotheses before any reading, spread below a scalloped outline that marks the weak-field limit near each clock. The other three show the sample over shading and contours of the exact posterior for the same readings, enclosing 50% and 90% of the probability. A circle marks the truth in every panel."
-#|   - "Four panels in a two by two grid, position x across and mass M up, each zoomed to its own range and titled with how many readings it follows. The top left panel shows a sample of the cloud of hypotheses before any reading, spread below a scalloped outline that marks the weak-field limit near each clock. The other three show the sample over shading and contours of the exact posterior for the same readings, enclosing 50% and 90% of the probability. A circle marks the truth in every panel."
+#|   - "Four panels in a two by two grid, position x across and mass M up, each titled with how many readings it follows. The top left panel shows a sample of the cloud of hypotheses before any reading, over the whole prior box, with an outline marking the weak-field limit. The other three, each zoomed to its own range, show the sample over shading and contours of the posterior computed on a grid for the same readings, enclosing about 50% and 90% of the posterior probability. A circle marks the truth in every panel."
+#|   - "Four panels in a two by two grid, position x across and mass M up, each titled with how many readings it follows. The top left panel shows a sample of the cloud of hypotheses before any reading, over the whole prior box, with an outline marking the weak-field limit. The other three, each zoomed to its own range, show the sample over shading and contours of the posterior computed on a grid for the same readings, enclosing about 50% and 90% of the posterior probability. A circle marks the truth in every panel."
 for theme in THEMES:
     with style(theme) as colors:
         fig = search_frames_figure(replay, colors)
@@ -101,7 +109,8 @@ for theme in THEMES:
 ```
 
 The grid and the filter reach their answers in different ways: the grid
-scores every world, while the filter only re-scores and moves its guesses. The
+scores each point of a fixed grid, while the filter re-weights, copies and
+nudges its guesses. The
 figure sets them side by side; it does not measure how closely they agree.
 Both describe what the readings so far allow, not where the truth must be, and
 with noisy readings the truth need not sit at the centre of either.
@@ -131,10 +140,10 @@ for theme in THEMES:
 
 `{python} relative_spread_sentence(replay)`
 
-The yardstick is the simplest case: average $n$ independent readings of one
-quantity, and the noise of the average shrinks by a factor of $\sqrt{n}$. The
-filter's case is different: it combines the readings of every clock into two
-unknowns at once. The pattern of slowing across the clocks constrains both: its
+The yardstick is the simplest case: average $n$ independent, equally noisy
+readings of one quantity, and the spread of the average is smaller than that of
+one reading by a factor of $\sqrt{n}$. The filter's case is different: it
+combines the readings of every clock into two unknowns at once. The pattern of slowing across the clocks constrains both: its
 shape constrains position, and its depth constrains mass once the position is
 known.
 

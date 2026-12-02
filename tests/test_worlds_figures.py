@@ -302,7 +302,7 @@ def test_relative_spread_sentence_is_the_archives(replay: Replay) -> None:
         f"weighted cloud is {a:.0f}% of the true value for x and {b:.0f}% for M; "
         f"after {total} readings it is {c:.1f}% and {d:.1f}%. That is a narrowing "
         f"by factors of {fx:.1f} and {fm:.1f}, against √{total} ≈ {root:.1f} "
-        f"for averaging {total} independent readings."
+        f"for averaging {total} independent, equally noisy readings."
     )
     assert worlds.relative_spread_sentence(replay) == expected
     negative_truth = Replay(replay.meta, {**replay.arrays, "true_params": -truth})

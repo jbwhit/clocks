@@ -180,12 +180,13 @@ EXPECTED_ALT: dict[str, tuple[str, ...]] = {
     ),
     "story/the-search.html": (
         "Four panels in a two by two grid, position x across and mass M up, each "
-        "zoomed to its own range and titled with how many readings it follows. The "
-        "top left panel shows a sample of the cloud of hypotheses before any "
-        "reading, spread below a scalloped outline that marks the weak-field limit "
-        "near each clock. The other three show the sample over shading and "
-        "contours of the exact posterior for the same readings, enclosing 50% and "
-        "90% of the probability. A circle marks the truth in every panel.",
+        "titled with how many readings it follows. The top left panel shows a "
+        "sample of the cloud of hypotheses before any reading, over the whole prior "
+        "box, with an outline marking the weak-field limit. The other three, each "
+        "zoomed to its own range, show the sample over shading and contours of the "
+        "posterior computed on a grid for the same readings, enclosing about 50% "
+        "and 90% of the posterior probability. A circle marks the truth in every "
+        "panel.",
         "Two stacked line charts sharing a reading axis, position x above and mass "
         "M below. Each shows the weighted mean of the cloud after every reading, "
         "inside a shaded band one standard deviation either side, and a "
@@ -288,7 +289,8 @@ _SPREAD_1D = re.compile(
     r"After the first reading, the standard deviation of the filter’s weighted "
     r"cloud is \d+% of the true value for x and \d+% for M; after (\d+) readings "
     r"it is \d+\.\d% and \d+\.\d%\. That is a narrowing by factors of \d+\.\d and "
-    r"\d+\.\d, against √\1 ≈ \d+\.\d for averaging \1 independent readings\."
+    r"\d+\.\d, against √\1 ≈ \d+\.\d for averaging \1 independent, equally noisy "
+    r"readings\."
 )
 
 # Page -> patterns for its computed sentences, in rendered order.

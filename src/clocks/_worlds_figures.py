@@ -305,7 +305,7 @@ def relative_spread_sentence(replay: Replay) -> str:
         f"after {total} readings it is {c:.1f}% and {d:.1f}%. That is a narrowing "
         f"by factors of {fx:.1f} and {fm:.1f}, "
         f"against √{total} ≈ {math.sqrt(total):.1f} for averaging {total} "
-        "independent readings."
+        "independent, equally noisy readings."
     )
 
 

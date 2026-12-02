@@ -1690,22 +1690,22 @@ def _sentences_1d(replay: Replay) -> list[str]:
     """Every sentence of the 1D description, in order (a whole description)."""
     cloud = replay.arrays["cloud"][0]
     for j, (lo, hi) in enumerate(replay.meta["prior_ranges"]):
-        # "span the prior range": the dots reach within 5% of both ends
+        # "reaching near both ends": the dots reach within 5% of each end
         assert cloud[:, j].min() - lo < 0.05 * (hi - lo)
         assert hi - cloud[:, j].max() < 0.05 * (hi - lo)
     assert replay.meta["param_names"] == ["x", "M"]  # "positions" and "masses"
     return [
-        # checked: the prior-range assertions above
-        "Before any reading the dots span the prior range: positions along the "
-        "whole track and masses from the lightest the prior allows to the "
-        "heaviest.",
+        # checked: the prior-range assertions above ("near both ends")
+        "Before any reading the dots spread over the prior range, reaching near "
+        "both ends of it in position and in mass.",
         # structural: what the clip draws as readings arrive
         "As readings arrive, the title counts them, the cloud is redrawn after "
         "each one, and the traces on the right grow by one point per reading.",
-        # structural: the three marks of the slowing panel, clock by clock
-        "Under the cloud, clock by clock, three marks show the true slowing, "
-        "the slowing the filter predicts and the measured slowing, averaged "
-        "over the readings so far.",
+        # structural: the slowing panel's marks, clock by clock; the measured
+        # one is hidden at row 0, which has no reading
+        "Under the cloud, clock by clock, marks show the true slowing, the "
+        "slowing the filter predicts and, once there is a reading, the measured "
+        "slowing, averaged over the readings so far.",
         # checked: built from the archive's last row and its truth
         _run_ends(replay) + _against_a_true(replay),
         # checked: _run_ends prints the final row's standard deviations
@@ -3290,8 +3290,11 @@ def test_spread_1d_pattern_refuses_unequal_reading_counts(index: int) -> None:
     assert not check_site_figures._SPREAD_1D.fullmatch(changed)
 
 
-# A reading count in words, "three readings" or "the tenth noisy reading": what
-# F2's caption and alt leave to the panel titles, which F2_ROWS generates.
+# A reading count spelled as one listed word, "three readings" or "the tenth
+# noisy reading": what F2's caption and alt leave to the panel titles, which
+# F2_ROWS generates. The list is not exhaustive: "a dozen readings", "half the
+# readings" or a number word it omits passes, so this guards the common
+# spellings only.
 _READING_COUNT = re.compile(
     r"\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve"
     r"|twenty|thirty|forty|fifty|first|second|third|fourth|fifth|tenth|single"
@@ -3303,7 +3306,8 @@ _READING_COUNT = re.compile(
 def test_f2_caption_and_alt_leave_the_reading_counts_to_the_titles() -> None:
     """Only this catches F2's caption or alt naming a reading count that a
     later change to ``F2_ROWS`` would leave stale. Digits are refused outright,
-    apart from the two contour levels."""
+    apart from the two contour levels; counts in words are caught only in the
+    spellings ``_READING_COUNT`` lists."""
     f2, _ = _plot_cells(SITE / "story/the-search.qmd")
     caption = _option_entries(f2, "fig-cap")[0]
     alt = _option_entries(f2, "fig-alt")[0]
