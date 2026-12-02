@@ -85,10 +85,13 @@ from clocks._clips import CLIP_HEIGHTS
 from clocks._figures import trace_decimals
 from clocks._grid_posterior import clock_array_of, twin_of_truth
 from clocks._population_study import (
+    PopulationStudy,
     bands_sentence,
     load_population_study,
     overall_sentence,
+    read_population_study,
 )
+from clocks._reliability import load_manifest
 from clocks._replay import Replay, load_replay
 from clocks._scale import scale_sentence
 from clocks._style import style
@@ -411,6 +414,7 @@ PRIVATE_FIGURE_MODULES: tuple[str, ...] = (
     "clocks._circles",
     "clocks._blob_figures",
     "clocks._labels_figure",
+    "clocks._reach_figure",
 )
 PRIVATE_FIGURE_HEIGHTS: dict[str, int] = {
     "surviving_worlds_figure": 300,
@@ -420,7 +424,18 @@ PRIVATE_FIGURE_HEIGHTS: dict[str, int] = {
     "twin_profiles_figure": 540,
     "ridge_figure": 420,
     "label_switch_figure": 500,
+    "reach_figure": 540,
 }
+
+
+def _load_population_release() -> PopulationStudy:
+    assets = REPO / "assets"
+    manifest = load_manifest(assets / "echolocation_population_manifest.json")
+    return read_population_study(
+        assets / "echolocation_population_study.json", manifest
+    )
+
+
 PRIVATE_FIGURE_INPUTS: dict[str, Callable[[], object]] = {
     "surviving_worlds_figure": lambda: load_replay(ARCHIVES / "demo_1d.npz"),
     "search_frames_figure": lambda: load_replay(ARCHIVES / "demo_1d.npz"),
@@ -429,6 +444,7 @@ PRIVATE_FIGURE_INPUTS: dict[str, Callable[[], object]] = {
     "twin_profiles_figure": lambda: load_replay(ARCHIVES / "demo_density.npz"),
     "ridge_figure": lambda: load_replay(ARCHIVES / "demo_density.npz"),
     "label_switch_figure": lambda: load_replay(ARCHIVES / "demo_multi_mass.npz"),
+    "reach_figure": _load_population_release,
 }
 
 # Retired image files and library modules that draw figures; later tasks add to
@@ -449,6 +465,7 @@ LIBRARY_DRAWING_MODULES: tuple[str, ...] = (
     "src/clocks/_circles.py",
     "src/clocks/_blob_figures.py",
     "src/clocks/_labels_figure.py",
+    "src/clocks/_reach_figure.py",
     "src/clocks/_demos/demo_density.py",
     "src/clocks/_echo_study.py",
     "src/clocks/_model_study.py",
