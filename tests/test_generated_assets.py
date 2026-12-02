@@ -289,6 +289,10 @@ def test_the_cloud_size_in_the_prose_is_the_archives() -> None:
     captions = [line for line in page.splitlines() if caption in line]
     assert len(captions) == 2
     assert all(trace in line for line in captions)
+    # The density cell's two alt entries describe the same trace.
+    alts = [line for line in page.splitlines() if "A wide panel above three" in line]
+    assert len(alts) == 2
+    assert all(trace in line for line in alts)
     for archive in sorted((ASSETS / "replays").glob("*.npz")):
         replay = load_replay(archive)
         if "cloud" in replay.arrays:
