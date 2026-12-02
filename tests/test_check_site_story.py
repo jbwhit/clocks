@@ -793,18 +793,3 @@ def test_check_accepts_an_opening_wrapped_across_lines(out: Path) -> None:
 def test_questions_are_the_landing_questions() -> None:
     assert check.QUESTIONS == _QUESTIONS
     assert len(_QUESTIONS) == len(check.STORY)
-
-
-def test_check_reads_a_curled_apostrophe_as_a_straight_one(
-    out: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Pandoc renders ``'`` as ``’``; a question with one must still match."""
-    questions = list(check.QUESTIONS)
-    questions[5] = "Which isn't which?"
-    monkeypatch.setattr(check, "QUESTIONS", tuple(questions))
-    curled = "Which isn’t which?"
-    _edit("index.html", "— Which is which?", f"— {curled}")(out)
-    _edit("story/two-hidden-masses.html", "Which is which?", curled)(out)
-    assert check.main(out) == 0
-    _edit("story/two-hidden-masses.html", curled, "Which is which?")(out)
-    assert check.main(out) == 1

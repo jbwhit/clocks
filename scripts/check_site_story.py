@@ -29,8 +29,7 @@ Run after ``quarto render``. It reads Quarto 1.11.9's markup in
   the paragraph's first text fails; any other heading (``h1``, ``h3`` or
   deeper, a second ``h2``, a nested section's heading) or any other block
   before it fails, while the paragraph may sit above that ``h2`` or stand
-  without it; a typographic apostrophe (U+2019) counts as ``'`` in the
-  landing and opening comparisons, since Pandoc curls straight ones;
+  without it;
 - that each redirect map holds only the plain-URL entry, pointing at the new
   page.
 
@@ -283,19 +282,14 @@ def _resolve(page: str, href: str) -> str:
     return posixpath.normpath(posixpath.join(posixpath.dirname(page), href))
 
 
-def _straight(text: str) -> str:
-    """``text`` with Pandoc's curled apostrophe (U+2019) straightened."""
-    return text.replace("\u2019", "'")
-
-
 def states_question(text: str, question: str) -> bool:
     """True if folded ``text`` holds ``question``, exact, as a whole sentence.
 
     The question starts the text or follows ``.``, ``?``, ``!`` or ``:`` and
     a space, and ends the text or is followed by a space.
     """
-    pattern = rf"(?:^|(?<=[.?!:]) ){re.escape(_straight(question))}(?= |$)"
-    return re.search(pattern, _straight(text)) is not None
+    pattern = rf"(?:^|(?<=[.?!:]) ){re.escape(question)}(?= |$)"
+    return re.search(pattern, text) is not None
 
 
 def _content(root: Node) -> Node | None:
@@ -339,7 +333,7 @@ def check_landing(root: Node, errors: list[str]) -> None:
             errors.append(f"landing entry {i + 1} is {got}, expected {(title, path)}")
         text = entries[i].text()
         expected = f"{title} — {QUESTIONS[i]}"
-        if _straight(text) != _straight(expected):
+        if text != expected:
             errors.append(
                 f"landing entry {i + 1} reads {text!r}, expected {expected!r}"
             )
