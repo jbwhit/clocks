@@ -101,7 +101,7 @@ def twin_profiles_figure(replay: Replay, colors: Palette) -> Figure:
         truth_rates + noise_std,
         colors=colors.threshold,
         linestyles="dashed",
-        label="one observation-noise standard deviation",
+        label="truth rate ± one observation-noise standard deviation",
         gid="noise",
     )
     rates.plot(
@@ -112,6 +112,7 @@ def twin_profiles_figure(replay: Replay, colors: Palette) -> Figure:
         markersize=4,
         linestyle="none",
         zorder=3,
+        label="truth rate",
         gid="rates-truth",
     )
     rates.plot(
@@ -123,11 +124,12 @@ def twin_profiles_figure(replay: Replay, colors: Palette) -> Figure:
         markerfacecolor="none",
         linestyle="none",
         zorder=3,
+        label="twin rate",
         gid="rates-twin",
     )
     rates.set_xlabel("position along the track")
     rates.set_ylabel("tick rate")
-    rates.legend(loc="upper center")
+    rates.legend(loc="upper right")
     return fig
 
 

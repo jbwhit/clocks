@@ -138,11 +138,16 @@ def test_twin_profiles_figure_draws_both_worlds(replay: Replay) -> None:
             )
 
             truth, twin = _archive_rates(replay)
-            for world, expected in (("truth", truth), ("twin", twin)):
+            for world, expected, color, marker in (
+                ("truth", truth, colors.truth, "o"),
+                ("twin", twin, colors.belief_alt, "D"),
+            ):
                 marks = one(rates, f"rates-{world}")
                 assert isinstance(marks, Line2D)
                 assert_shown(marks, "marks")
                 assert marks.get_linestyle() == "None"
+                assert marks.get_color() == color
+                assert marks.get_marker() == marker
                 np.testing.assert_array_equal(marks.get_xdata(), clock_x)
                 np.testing.assert_allclose(
                     marks.get_ydata(), expected, rtol=0, atol=1e-12
@@ -152,7 +157,13 @@ def test_twin_profiles_figure_draws_both_worlds(replay: Replay) -> None:
             assert isinstance(noise, LineCollection)
             fig.canvas.draw()
             assert_shown(noise, "segments")
-            assert noise.get_label() == "one observation-noise standard deviation"
+            noise_label = "truth rate ± one observation-noise standard deviation"
+            assert noise.get_label() == noise_label
+            assert [text.get_text() for text in rates.get_legend().get_texts()] == [
+                noise_label,
+                "truth rate",
+                "twin rate",
+            ]
             np.testing.assert_array_equal(
                 noise.get_colors(), [to_rgba(colors.threshold)]
             )
