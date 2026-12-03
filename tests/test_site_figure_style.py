@@ -187,12 +187,12 @@ REPLAY_EMBEDS: dict[str, tuple[Embed, ...]] = {
         Embed(
             "demo_multi_mass",
             "Animation: two masses on a line",
-            "Two masses in 1D: five clocks, four unknowns. One simulated run.",
+            "Two masses on a line: five clocks, four unknowns. One simulated run.",
         ),
         Embed(
             "demo_multi_mass_2d",
             "Animation: two masses on a plane",
-            "Two masses in 2D: ten randomly placed clocks, six unknowns. "
+            "Two masses on a plane: ten randomly placed clocks, six unknowns. "
             "One simulated run.",
         ),
     ),
@@ -1788,29 +1788,97 @@ def _sentences_2d(replay: Replay) -> list[str]:
 
 
 def _sentences_multi_mass(replay: Replay) -> list[str]:
+    """Every sentence of the two-mass track description, in order (a whole
+    description)."""
     sd = standard_deviations(replay)
     mean = replay.arrays["mean"]
-    assert sd[1, 1] > 1.5 * sd[1, 0]  # the second "takes longer"
+    ranges = replay.meta["prior_ranges"]
+    assert replay.meta["param_names"][:2] == ["x₁", "x₂"]
+    assert ranges[0] == ranges[1]  # both positions lie on the one "track"
+    lo, hi = ranges[0]
+    together = replay.arrays["cloud"][0][:, :2]
+    # "taken together, spread along the whole track": the two position
+    # columns, as one set, reach within 5% of each end (x₁ alone does not)
+    assert together.min() - lo < 0.05 * (hi - lo)
+    assert hi - together.max() < 0.05 * (hi - lo)
+    # "narrowed at once": after one reading x₁'s spread is below a fifth of
+    # its start; "takes longer": x₂'s first falls below a fifth of its start
+    # only some readings later, and after one reading it is still more than
+    # half again as wide as x₁'s
+    assert sd[1, 0] < 0.2 * sd[0, 0]
+    assert np.flatnonzero(sd[:, 1] < 0.2 * sd[0, 1])[0] > 1
+    assert sd[1, 1] > 1.5 * sd[1, 0]
+    traces = COUNT[len(replay.meta["param_names"])]
     early = (
-        f"after one reading its position is x₂ = {_number(replay, 1, mean[1, 1])} "
+        "The position of mass one is narrowed at once; that of mass two takes "
+        f"longer: after one reading it is x₂ = {_number(replay, 1, mean[1, 1])} "
         f"± {_number(replay, 1, sd[1, 1])}, and after eight it is "
         f"{_number(replay, 1, mean[8, 1])} ± {_number(replay, 1, sd[8, 1])}."
     )
-    # Two of the ± values are from readings 1 and 8, not from the final cloud.
-    at_reading = (
-        "Each ± is one standard deviation of the cloud for that parameter at that "
-        "reading."
-    )
-    return [early, _run_ends(replay) + _against_true_values(replay), at_reading]
+    return [
+        # checked: the union assertions above
+        "Before any reading the dots of the two clouds, taken together, spread "
+        "along the whole track.",
+        # structural: how the clip draws the two masses
+        "Mass one is drawn as circles and mass two as triangles, each with a "
+        "covariance ellipse and its own fixed zoom inset.",
+        # structural: what the clip redraws as readings arrive; the trace count
+        # is one per parameter
+        "As readings arrive, the title counts them, both clouds are redrawn after "
+        f"each one, and each of the {traces} traces on the right grows by one "
+        "point per reading.",
+        # structural: the slowing panel's marks, as in the one-mass clip
+        "Under the clouds, clock by clock, marks show the true slowing, the "
+        "slowing the filter predicts and, once there is a reading, the measured "
+        "slowing, averaged over the readings so far.",
+        # checked: the narrowing assertions above; built from rows 1 and 8
+        early,
+        # checked: built from the archive's last row and its truth
+        _run_ends(replay) + _against_true_values(replay),
+        # checked: two of the ± values are from readings 1 and 8, the rest
+        # from the final cloud
+        "Each ± is one standard deviation of the cloud for that parameter at "
+        "that reading.",
+    ]
 
 
 def _sentences_multi_mass_2d(replay: Replay) -> list[str]:
+    """Every sentence of the two-mass map description, in order (a whole
+    description)."""
     sd = standard_deviations(replay)
-    # "narrow them only partly, and they remain broad": after three readings
-    # every position's spread is below its prior's, yet above 40% of it.
+    ranges = replay.meta["prior_ranges"]
+    assert replay.meta["param_names"][:4] == ["x₁", "y₁", "x₂", "y₂"]
+    # the box is a "square", and both masses share it
+    assert ranges[0] == ranges[1] == ranges[2] == ranges[3]
+    cloud = replay.arrays["cloud"][0]
+    for j, (lo, hi) in enumerate(ranges[:4]):
+        # "both clouds cover the whole square": each position column reaches
+        # within 5% of each end
+        assert cloud[:, j].min() - lo < 0.05 * (hi - lo)
+        assert hi - cloud[:, j].max() < 0.05 * (hi - lo)
+    # "After three readings the clouds have narrowed only partly": every
+    # position's spread is below its start, yet above 40% of it.
     assert (sd[3, :4] < sd[0, :4]).all()
     assert (sd[3, :4] > 0.4 * sd[0, :4]).all()
-    return [_run_ends(replay) + _against_true_values(replay)]
+    traces = COUNT[len(replay.meta["param_names"])]
+    return [
+        # checked: the span assertions above
+        "Before any reading both clouds cover the whole square.",
+        # structural: how the clip draws the two masses and the clocks
+        "Mass one is drawn as circles and mass two as triangles, each with a "
+        "covariance ellipse; the squares are the clocks.",
+        # structural: what the clip redraws as readings arrive; the trace count
+        # is one per parameter
+        "As readings arrive, the line at the top counts them, both clouds are "
+        f"redrawn after each one, and each of the {traces} traces on the right "
+        "grows by one point per reading.",
+        # checked: the reading-three assertions above
+        "After three readings the clouds have narrowed only partly.",
+        # checked: built from the archive's last row and its truth
+        _run_ends(replay) + _against_true_values(replay),
+        # checked: _run_ends prints the final row's standard deviations
+        "Each ± is one standard deviation of the final cloud.",
+    ]
 
 
 def _sentences_model_comparison(replay: Replay) -> list[str]:
@@ -1872,7 +1940,9 @@ EMBED_CASES = [
 
 # The clips whose description must be exactly its pinned sentences. The rest
 # keep the older rule: their numeric sentences are pinned and no other digit is.
-WHOLE_DESCRIPTION_CLIPS = frozenset({"demo_1d", "demo_2d"})
+WHOLE_DESCRIPTION_CLIPS = frozenset(
+    {"demo_1d", "demo_2d", "demo_multi_mass", "demo_multi_mass_2d"}
+)
 
 
 def _description_text_violations(
@@ -1929,24 +1999,23 @@ def test_a_whole_description_refuses_an_edit(edit: str) -> None:
 
 
 def test_a_legacy_description_still_refuses_a_stray_number() -> None:
-    assert "demo_multi_mass" not in WHOLE_DESCRIPTION_CLIPS
+    # A made-up clip, never in the set, keeps the legacy branch exercised.
+    assert "legacy_clip" not in WHOLE_DESCRIPTION_CLIPS
     pinned = ["It ends at x = 1.5."]
     assert (
-        _description_text_violations(
-            "demo_multi_mass", "B. It ends at x = 1.5.", pinned
-        )
+        _description_text_violations("legacy_clip", "B. It ends at x = 1.5.", pinned)
         == []
     )
     assert _description_text_violations(
-        "demo_multi_mass", "It ends at x = 1.5. B 2.", pinned
-    ) == ["demo_multi_mass: unpinned digits ['2']"]
+        "legacy_clip", "It ends at x = 1.5. B 2.", pinned
+    ) == ["legacy_clip: unpinned digits ['2']"]
 
 
 def test_every_whole_description_clip_has_sentences() -> None:
     assert WHOLE_DESCRIPTION_CLIPS <= set(DESCRIPTION_SENTENCES)
 
 
-COUNT = {3: "three", 8: "eight"}
+COUNT = {3: "three", 4: "four", 5: "five", 6: "six", 8: "eight", 10: "ten"}
 
 
 def test_the_1d_caption_is_the_archives() -> None:
@@ -2004,6 +2073,39 @@ def test_the_2d_captions_are_the_archives() -> None:
     (landing_embed,) = REPLAY_EMBEDS["index.qmd"]
     assert page_embed.caption == page_4
     assert landing_embed.caption == landing
+
+
+# A clip's dimension, from its clocks' coordinates, as its caption says it.
+WHERE = {1: "on a line", 2: "on a plane"}
+
+
+def _multi_mass_caption(replay: Replay, placed: str) -> str:
+    """The whole caption of a two-mass clip, built from its archive."""
+    clock_positions = replay.arrays["clock_positions"]
+    dimension = clock_positions.shape[1]
+    names = replay.meta["param_names"]
+    # "Two masses": a position and a mass for each of two
+    assert len(names) == 2 * (dimension + 1)
+    return (
+        f"Two masses {WHERE[dimension]}: {COUNT[clock_positions.shape[0]]} "
+        f"{placed}clocks, {COUNT[len(names)]} unknowns. One simulated run."
+    )
+
+
+def test_the_multi_mass_captions_are_the_archives() -> None:
+    """Only this catches either two-mass caption naming the wrong dimension,
+    clock count or unknown count. "Randomly placed" is tied elsewhere: the
+    archive's clocks to the scenario by ``test_archive_matches_its_scenario``,
+    and the scenario to the seeded generator by
+    ``test_two_mass_2d_clocks_come_from_the_seed``."""
+    line, plane = REPLAY_EMBEDS["story/two-hidden-masses.qmd"]
+    assert (line.clip, plane.clip) == ("demo_multi_mass", "demo_multi_mass_2d")
+    assert line.caption == _multi_mass_caption(
+        load_replay(ARCHIVES / "demo_multi_mass.npz"), ""
+    )
+    assert plane.caption == _multi_mass_caption(
+        load_replay(ARCHIVES / "demo_multi_mass_2d.npz"), "randomly placed "
+    )
 
 
 def test_the_model_caption_counts_the_archives_observations() -> None:
