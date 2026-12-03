@@ -4,9 +4,15 @@ title: "Two Hidden Masses"
 
 ## The problem doubles
 
-Two masses in 1D means four unknowns ($x_1, x_2, M_1, M_2$); on a plane,
-six. The potential is just the sum of the two wells, but the inverse
-problem gets qualitatively harder, not merely bigger. Which is which?
+Two masses on a line mean four unknowns, a position and a mass for each; on a
+plane, six. The clocks see only the sum of the two potentials, so the inverse
+problem gets harder, not merely bigger. And any answer can be written as two
+worlds that fit every clock reading equally well: the same pair of masses, with
+the labels "mass one" and "mass two" swapped. Which is which?
+
+The two runs below are the particle filter of the earlier pages with two
+masses to find, first on a line, then on a plane. Each animation is one
+simulated run, not a success rate.
 
 ```{=html}
 <figure class="replay">
@@ -52,31 +58,67 @@ M₂ = 0.028 ± 0.003, against true values of -3.00, 2.00, 4.00, -1.00, 0.050 an
 0.030. Each ± is one standard deviation of the final cloud.
 :::
 
-Each animation is one simulated run, not a success rate.
+## One pair, two labelings
 
-## Label switching — an honest limitation
+"Mass one" and "mass two" are our names; the physics has none. Swap the two
+complete sources, the position and mass of mass one for those of mass two, and
+every clock's predicted rate stays the same: the likelihood is exactly
+symmetric under that swap, whatever the prior. A prior that treated the two
+labels alike would give the
+[posterior](../method/notation-and-glossary.qmd#term-posterior) the same
+symmetry. The library's prior does not: it names the masses in order, so that
+mass one always has the smaller x-coordinate, and the filter accepts only
+hypotheses in that order, rejecting any
+[move](../method/the-particle-filter.qmd#sec-resampling) that would cross it.
 
-"Mass 1" and "mass 2" are *our* labels; the physics doesn't care. A
-hypothesis with the masses swapped predicts identical clock rates, so the
-true [posterior](../method/notation-and-glossary.qmd#term-posterior) is perfectly bimodal — and the mean of a bimodal cloud lands
-meaninglessly between the modes. The library breaks the tie by naming the
-masses in order of their $x$-coordinate, so that $x_1 < x_2$ always, and the
-filter's
-[moves](../method/the-particle-filter.qmd#sec-resampling) never cross that
-line.
+The figure below plots a sample from the final cloud of the run on a line by
+its two positions, beside the same sample with its labels swapped.
 
-What this does **not** solve: when the two masses nearly share an
-x-coordinate, the sort boundary slices right through the posterior, and
-sampling can become difficult. The 1D demo's
-second mass originally sat at $x_2 = 3.0$, exactly on top of a clock and
-close enough to cause trouble, and was moved to $4.5$ to keep the demo
-crisp. Ordering is an identifiable parameterization, not evidence that the
-physical masses have intrinsic labels.
+```{python}
+#| code-fold: true
+from pathlib import Path
+
+from clocks._labels_figure import label_average_sentence, label_switch_figure
+from clocks.viz import THEMES, load_replay, show, style
+
+# A cell runs in its page's directory: the archive is two levels up.
+replay = load_replay(Path("../../assets/replays/demo_multi_mass.npz"))
+```
+
+```{python}
+#| code-fold: true
+#| renderings: [light, dark]
+#| fig-cap:
+#|   - "A sample from the final cloud of the run on a line, each hypothesis plotted by the position of mass one across and of mass two up, beside the same sample with its labels swapped. The dashed line marks equal positions, the rings mark the truth under either labeling, and the diamond marks the average over both labelings."
+#|   - "A sample from the final cloud of the run on a line, each hypothesis plotted by the position of mass one across and of mass two up, beside the same sample with its labels swapped. The dashed line marks equal positions, the rings mark the truth under either labeling, and the diamond marks the average over both labelings."
+#| fig-alt:
+#|   - "Scatter plot of the position of mass one across and the position of mass two up, both over the prior range, with a legend. Small dots, a sample of the final cloud, all lie above a dashed diagonal line of equal positions; dots in a second colour, the same sample with its labels swapped, all lie below it. Two open rings mark the truth under either labeling, one on each side of the line. A diamond on the line marks the average over both labelings."
+#|   - "Scatter plot of the position of mass one across and the position of mass two up, both over the prior range, with a legend. Small dots, a sample of the final cloud, all lie above a dashed diagonal line of equal positions; dots in a second colour, the same sample with its labels swapped, all lie below it. Two open rings mark the truth under either labeling, one on each side of the line. A diamond on the line marks the average over both labelings."
+for theme in THEMES:
+    with style(theme) as colors:
+        fig = label_switch_figure(replay, colors)
+        show(fig)
+```
+
+In this plane, swapping the labels is a reflection across the diagonal of
+equal positions. The filter's cloud is a finite particle approximation to the
+ordered half, on one side of that line, and its reflection is the other half.
+Both halves describe the same physical configurations.
+`{python} label_average_sentence(replay)` The average of two right answers is
+a wrong one.
+
+Ordering does not remove every difficulty. When the two masses nearly share an
+x-coordinate, the configurations the readings favour lie near the ordering
+boundary, where sampling can become difficult. Ordering is a way to name the
+unknowns so that each configuration is counted once; it is not evidence that
+the physical masses carry labels.
 
 ## Superposition is the enemy
 
-Why is this hard at all? Because summed potentials hide their parts — and
-the clocks only see the tick rates the summed potential produces:
+Why is this hard at all? Because summed potentials hide their parts, and the
+clocks only see the tick rates the summed potential produces. The figure below
+sets the two demo masses beside a single mass of their combined weight, placed
+between them.
 
 ```{python}
 #| code-fold: true
@@ -84,6 +126,9 @@ the clocks only see the tick rates the summed potential produces:
 #| fig-cap:
 #|   - "Tick-rate profiles for the two demo masses against a single mass of the combined weight placed between them, with the clocks set back to `track_offset=2.0` so the combined mass stays inside the model's domain. The single mass makes one dip where the pair makes two, and at the five marked clock positions the curves differ by up to about three times the observation noise."
 #|   - "Tick-rate profiles for the two demo masses against a single mass of the combined weight placed between them, with the clocks set back to `track_offset=2.0` so the combined mass stays inside the model's domain. The single mass makes one dip where the pair makes two, and at the five marked clock positions the curves differ by up to about three times the observation noise."
+#| fig-alt:
+#|   - "Line chart of tick rate against position along the track, with a legend. One curve, with circles at the five clocks, is for the two demo masses; the other, with squares at the clocks, is for a single mass of their combined weight placed between them. The single mass makes one dip where the pair makes two, and at the five clocks the circles and squares differ by up to about three times the observation noise."
+#|   - "Line chart of tick rate against position along the track, with a legend. One curve, with circles at the five clocks, is for the two demo masses; the other, with squares at the clocks, is for a single mass of their combined weight placed between them. The single mass makes one dip where the pair makes two, and at the five clocks the circles and squares differ by up to about three times the observation noise."
 import matplotlib.pyplot as plt
 import numpy as np
 from clocks import ClockArray, MassConfig, clock_rates
@@ -123,17 +168,15 @@ for theme in THEMES:
         show(fig)
 ```
 
-The two curves differ in shape, one dip against two, and at $x = 0$ this
-pair and this combined mass differ by nearly three noise standard deviations
-in a single reading. A
-better-placed single mass comes closer across the array, so one noisy
-observation need not settle the question. Repeated independent observations
-from all five clocks make the remaining difference easier to resolve.
+The two curves differ in shape, one dip against two, and at the clock at
+$x = 0$ this pair and this combined mass differ by nearly three noise standard
+deviations in a single reading. That is the largest gap at any of the clocks.
+It compares the pair with one single mass, fixed by hand; the figure does not
+say how close a better-placed single mass could get.
 
 ::: {.callout-note title="The question behind the question"}
-This combined mass is a poor impostor for this pair. A better-chosen one
-would be harder to catch, and so would three masses posing as two. How would
-you ever know *how many* masses are out there? Fixing the number in advance
-was quietly cheating.
+Could a better-chosen single mass pass for this pair? Could three masses pass
+for two? How would you ever know *how many* masses are out there? Fixing the
+number in advance was quietly cheating.
 The [next page](how-many-masses.qmd) stops cheating.
 :::

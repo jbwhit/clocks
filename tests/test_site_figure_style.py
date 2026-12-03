@@ -94,6 +94,7 @@ from clocks._clip_parts import standard_deviations
 from clocks._clips import CLIP_HEIGHTS
 from clocks._figures import PROFILE_BAND, trace_decimals
 from clocks._grid_posterior import clock_array_of, twin_of_truth
+from clocks._labels_figure import label_average_sentence
 from clocks._population_study import (
     PopulationStudy,
     bands_sentence,
@@ -3804,6 +3805,163 @@ def test_page_5_says_the_demo_draws_fresh_noise_for_every_reading() -> None:
     assert len(np.unique(departures, axis=0)) == len(departures)
 
 
+# --- page 6: the two labelings and the superposition figure ------------------
+
+_PAGE_6 = SITE / "story/two-hidden-masses.qmd"
+
+
+def _demo_multi_mass() -> Replay:
+    return load_replay(ARCHIVES / "demo_multi_mass.npz")
+
+
+def test_label_average_pattern_fits_the_sentence() -> None:
+    assert check_site_figures._LABEL_AVERAGE.fullmatch(
+        label_average_sentence(_demo_multi_mass())
+    )
+
+
+@pytest.mark.parametrize("index", range(3))
+def test_label_average_pattern_refuses_a_position_with_one_decimal(index: int) -> None:
+    sentence = label_average_sentence(_demo_multi_mass())
+    edited = _replace_match(sentence, r"-?\d+\.\d{2}", index, "1.3")
+    assert edited != sentence
+    assert not check_site_figures._LABEL_AVERAGE.fullmatch(edited)
+
+
+def _superposition_cell() -> str:
+    """The one plot cell of page 6 that sets a single mass beside the pair."""
+    (cell,) = [cell for cell in _plot_cells(_PAGE_6) if "one_mass" in cell]
+    return cell
+
+
+def _run_to_theme_loop(cell: str) -> dict[str, object]:
+    """The namespace a cell leaves when it is run up to its theme loop."""
+    tree = ast.parse(cell)
+    loop = next(
+        index
+        for index, node in enumerate(tree.body)
+        if isinstance(node, ast.For) and _dotted(node.iter) == "THEMES"
+    )
+    namespace: dict[str, object] = {}
+    exec(compile(ast.Module(tree.body[:loop], []), "page-6", "exec"), namespace)
+    return namespace
+
+
+def _interior_minima(profile: np.ndarray) -> int:
+    """How many points of a sampled curve lie below both their neighbours."""
+    inner = profile[1:-1]
+    return int(np.count_nonzero((inner < profile[:-2]) & (inner < profile[2:])))
+
+
+def test_superposition_text_is_the_cells_numbers() -> None:
+    """Only this ties the superposition figure's words to the curves its cell
+    draws: the largest one-clock gap and the clock it is at, the one dip
+    against two, and the premise that the cell's pair is the demo's and its
+    single mass their sum.
+
+    The cell runs up to its theme loop, and its ``readings`` and ``profiles``
+    are read from what it leaves; gaps are in the demo archive's noise
+    standard deviations.
+    """
+    cell = _superposition_cell()
+    namespace = _run_to_theme_loop(cell)
+    replay = _demo_multi_mass()
+    truth = replay.arrays["true_params"]
+    clock_positions = namespace["clock_positions"]
+    clock_array = namespace["clock_array"]
+    pair, single = namespace["two_masses"], namespace["one_mass"]
+    series = namespace["series"]
+
+    # The premise: the demo's pair at the demo's clocks, against one mass of
+    # their combined weight "placed between them".
+    assert [config for _, _, config in series] == [pair, single]
+    np.testing.assert_allclose(pair.positions[:, 0], truth[:2], rtol=1e-12, atol=0)
+    np.testing.assert_allclose(pair.masses, truth[2:], rtol=1e-12, atol=0)
+    assert single.masses.shape == (1,)
+    assert single.masses[0] == pytest.approx(pair.masses.sum(), rel=1e-12)
+    assert pair.positions.min() < single.positions[0, 0] < pair.positions.max()
+    np.testing.assert_array_equal(clock_positions, replay.arrays["clock_positions"])
+    # "set back to track_offset=2.0 so the combined mass stays inside the
+    # model's domain": at the demo's own offset the single mass is outside it.
+    assert namespace["dense"].track_offset == clock_array.track_offset
+    assert replay.meta["track_offset"] < clock_array.track_offset
+    demo_clocks = clocks.ClockArray(
+        positions=clock_positions, track_offset=replay.meta["track_offset"]
+    )
+    with pytest.raises(ValueError, match="weak-field"):
+        clocks.clock_rates(single, demo_clocks)
+
+    pair_reading, single_reading = namespace["readings"]
+    gaps = np.abs(pair_reading - single_reading) / replay.meta["noise_std"]
+    widest = int(np.argmax(gaps))
+    clock, gap = float(clock_positions[widest, 0]), float(gaps[widest])
+    pair_profile, single_profile = namespace["profiles"]
+    assert _interior_minima(np.asarray(pair_profile)) == 2
+    assert _interior_minima(np.asarray(single_profile)) == 1
+    assert [marker for _, marker, _ in series] == ["o", "s"]  # circles, squares
+
+    count = COUNT[len(clock_positions)]
+    assert 2.5 <= gap < 3.5  # "up to about three times the observation noise"
+    for caption in _option_entries(cell, "fig-cap"):
+        assert f"`track_offset={clock_array.track_offset}`" in caption
+        assert "one dip where the pair makes two" in caption
+        assert (
+            f"at the {count} marked clock positions the curves differ by up to "
+            "about three times the observation noise"
+        ) in caption
+    for alt in _option_entries(cell, "fig-alt"):
+        assert f"with circles at the {count} clocks" in alt
+        assert "with squares at the clocks" in alt
+        assert "one dip where the pair makes two" in alt
+        assert (
+            f"at the {count} clocks the circles and squares differ by up to about "
+            "three times the observation noise"
+        ) in alt
+
+    prose = " ".join(_PAGE_6.read_text(encoding="utf-8").split())
+    assert "one dip against two" in prose
+    stating = [
+        sentence
+        for sentence in re.split(r"(?<=[.?!])\s+", prose)
+        if "nearly three noise standard deviations" in sentence
+    ]
+    assert len(stating) == 1
+    (sentence,) = stating
+    assert 2.5 <= gap < 3.0  # "nearly three"
+    assert f"at the clock at $x = {clock:g}$" in sentence
+    assert "in a single reading" in sentence
+    assert f"{sentence} That is the largest gap at any of the clocks." in prose
+
+
+def test_page_6_names_what_its_label_figure_draws() -> None:
+    """The fixed words of F6's alt text that read the archive hold for it, and
+    the claims the figure cannot support are gone from the page."""
+    replay = _demo_multi_mass()
+    sample = replay.arrays["cloud"][-1]
+    true_one, true_two = replay.arrays["true_params"][:2]
+    # "a sample of the final cloud"
+    assert len(sample) == replay.meta["cloud_size"] < replay.meta["n_particles"]
+    # "all lie above a dashed diagonal line", and so the swapped ones below it
+    assert np.all(sample[:, 0] < sample[:, 1])
+    # "two open rings ... one on each side of the line"
+    assert true_one < true_two
+    (cell,) = [cell for cell in _plot_cells(_PAGE_6) if "label_switch_figure" in cell]
+    for alt in _option_entries(cell, "fig-alt"):
+        assert "Small dots, a sample of the final cloud, all lie above a dashed" in alt
+        assert "the same sample with its labels swapped, all lie below it" in alt
+        assert "one on each side of the line" in alt
+
+    page = " ".join(_PAGE_6.read_text(encoding="utf-8").split())
+    for claim in (
+        "comes closer",
+        "harder to catch",
+        "bimodal",
+        "normalized ordered version",
+        "on top of a clock",
+    ):
+        assert claim not in page, claim
+
+
 # --- every plot of a story page carries its alt text -------------------------
 
 # The pages whose every plot cell carries a fig-alt pair that EXPECTED_ALT pins.
@@ -3813,6 +3971,7 @@ STORY_ALT_PAGES: tuple[str, ...] = (
     "story/the-search.qmd",
     "story/where-to-put-the-clocks.qmd",
     "story/point-or-blob.qmd",
+    "story/two-hidden-masses.qmd",
     "story/how-many-masses.qmd",
     "reproduce/reproducibility.qmd",
 )
@@ -4054,8 +4213,8 @@ class PinnedCell(NamedTuple):
 
 
 # The pages this pull request rewrites, independent of the pins below, so a
-# missing pin fails instead of going uncollected. Pages 6 and 8 are skipped
-# until the task that rewrites each removes its mark. Page 7 is not listed: its
+# missing pin fails instead of going uncollected. Page 8 is skipped until the
+# task that rewrites it removes its mark. Page 7 is not listed: its
 # ``PAGE_SENTENCES`` would run the build-time study inside the unit suite, so it
 # keeps its own ``PAGE_7_*`` pins.
 REWRITTEN_PAGES = (
@@ -4065,9 +4224,7 @@ REWRITTEN_PAGES = (
     "story/the-search.qmd",
     "story/where-to-put-the-clocks.qmd",
     "story/point-or-blob.qmd",
-    pytest.param(
-        "story/two-hidden-masses.qmd", marks=pytest.mark.skip(reason="Task 8")
-    ),
+    "story/two-hidden-masses.qmd",
     pytest.param(
         "story/gravitational-echolocation.qmd",
         marks=pytest.mark.skip(reason="Task 10"),
@@ -4266,6 +4423,61 @@ for theme in THEMES:
         show(fig)
 """
 
+_PAGE_6_SETUP = """\
+from pathlib import Path
+
+from clocks._labels_figure import label_average_sentence, label_switch_figure
+from clocks.viz import THEMES, load_replay, show, style
+
+# A cell runs in its page's directory: the archive is two levels up.
+replay = load_replay(Path("../../assets/replays/demo_multi_mass.npz"))
+"""
+_PAGE_6_LABELS = """\
+for theme in THEMES:
+    with style(theme) as colors:
+        fig = label_switch_figure(replay, colors)
+        show(fig)
+"""
+_PAGE_6_SUPERPOSITION = """\
+import matplotlib.pyplot as plt
+import numpy as np
+from clocks import ClockArray, MassConfig, clock_rates
+from clocks.viz import THEMES, show, style
+
+clock_positions = np.array([[-6.0], [-3.0], [0.0], [3.0], [6.0]])
+clock_array = ClockArray(positions=clock_positions, track_offset=2.0)
+two_masses = MassConfig(
+    positions=np.array([[-2.0], [4.5]]), masses=np.array([0.045, 0.030])
+)
+one_mass = MassConfig(positions=np.array([[0.6]]), masses=np.array([0.075]))
+
+xs = np.linspace(-8, 8, 300).reshape(-1, 1)
+dense = ClockArray(positions=xs, track_offset=2.0)
+series = [
+    ("two masses (truth)", "o", two_masses),
+    ("one combined mass", "s", one_mass),
+]
+profiles = [clock_rates(config, dense) for _, _, config in series]
+readings = [clock_rates(config, clock_array) for _, _, config in series]
+
+for theme in THEMES:
+    with style(theme) as colors:
+        fig, ax = plt.subplots()
+        handles = []
+        for (label, marker, _), profile, reading, color in zip(
+            series, profiles, readings, (colors.truth, colors.belief)
+        ):
+            (curve,) = ax.plot(xs[:, 0], profile, color=color)
+            (points,) = ax.plot(
+                clock_positions[:, 0], reading, marker, color=color,
+            )
+            handles.append((curve, points))
+        ax.set_xlabel("position")
+        ax.set_ylabel("tick rate")
+        ax.legend(handles, [label for label, _, _ in series])
+        show(fig)
+"""
+
 # Page -> its whole inventory of executable cells, in source order.
 PAGE_CELLS: dict[str, tuple[PinnedCell, ...]] = {
     "index.qmd": (PinnedCell("#| code-fold: true", _LANDING_ROUND_TRIP),),
@@ -4298,6 +4510,13 @@ PAGE_CELLS: dict[str, tuple[PinnedCell, ...]] = {
         PinnedCell(None, _PAGE_5_TWIN),
         PinnedCell(None, _PAGE_5_RIDGE),
     ),
+    # The setup cell binds ``replay``, which F6 and the inline expression reuse;
+    # the superposition cell is the page's earlier one, its program unchanged.
+    "story/two-hidden-masses.qmd": (
+        PinnedCell("#| code-fold: true", _PAGE_6_SETUP),
+        PinnedCell(None, _PAGE_6_LABELS),
+        PinnedCell(None, _PAGE_6_SUPERPOSITION),
+    ),
 }
 # Page -> its inline ``{python}`` expressions, in source order.
 PAGE_EXPRESSIONS: dict[str, list[str]] = {
@@ -4316,6 +4535,7 @@ PAGE_EXPRESSIONS: dict[str, list[str]] = {
         "twin_gap_sentence(replay)",
         "ridge_sentence(replay)",
     ],
+    "story/two-hidden-masses.qmd": ["label_average_sentence(replay)"],
 }
 # Page -> the sentences its inline expressions produce, as the library makes
 # them, in rendered order.
@@ -4335,6 +4555,7 @@ PAGE_SENTENCES: dict[str, Callable[[], list[str]]] = {
         twin_gap_sentence(_demo_density()),
         ridge_sentence(_demo_density()),
     ],
+    "story/two-hidden-masses.qmd": lambda: [label_average_sentence(_demo_multi_mass())],
 }
 
 
@@ -4756,9 +4977,7 @@ class ProseNumber(NamedTuple):
 # Pages 5-8, each skipped until the task that rewrites it fills its table.
 PROSE_NUMBER_PAGES = (
     pytest.param("story/point-or-blob.qmd"),
-    pytest.param(
-        "story/two-hidden-masses.qmd", marks=pytest.mark.skip(reason="Task 8")
-    ),
+    pytest.param("story/two-hidden-masses.qmd"),
     pytest.param("story/how-many-masses.qmd", marks=pytest.mark.skip(reason="Task 9")),
     pytest.param(
         "story/gravitational-echolocation.qmd",
@@ -4782,7 +5001,20 @@ PROSE_NUMBERS: dict[str, tuple[ProseNumber, ...]] = {
             lambda: f"{PROFILE_BAND[1] - PROFILE_BAND[0]}%",
         ),
     ),
-    "story/two-hidden-masses.qmd": (),
+    # The superposition figure's offset and its widest clock, each pinned with
+    # the words around it by the test that reruns the cell.
+    "story/two-hidden-masses.qmd": (
+        ProseNumber(
+            "so the combined mass stays inside",
+            "2.0",
+            BoundBy("test_superposition_text_is_the_cells_numbers"),
+        ),
+        ProseNumber(
+            "nearly three noise standard deviations",
+            "x = 0",
+            BoundBy("test_superposition_text_is_the_cells_numbers"),
+        ),
+    ),
     "story/how-many-masses.qmd": (),
     "story/gravitational-echolocation.qmd": (),
 }

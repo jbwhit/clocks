@@ -152,6 +152,7 @@ EXPECTED_FIGURES: dict[str, tuple[Fig, ...]] = {
     "story/two-hidden-masses.html": (
         Fig("clip", 500, "demo_multi_mass"),
         Fig("clip", 550, "demo_multi_mass_2d"),
+        Fig("plot", 500),
         Fig("plot", 420),
     ),
     "story/how-many-masses.html": (
@@ -233,6 +234,20 @@ EXPECTED_ALT: dict[str, tuple[str, ...]] = {
         "of the final cloud of hypotheses, slope down from left to right: wider "
         "hypotheses tend to have lower amplitudes. One larger dot marks the true width "
         "and amplitude.",
+    ),
+    "story/two-hidden-masses.html": (
+        "Scatter plot of the position of mass one across and the position of mass two "
+        "up, both over the prior range, with a legend. Small dots, a sample of the "
+        "final cloud, all lie above a dashed diagonal line of equal positions; dots in "
+        "a second colour, the same sample with its labels swapped, all lie below it. "
+        "Two open rings mark the truth under either labeling, one on each side of the "
+        "line. A diamond on the line marks the average over both labelings.",
+        "Line chart of tick rate against position along the track, with a legend. One "
+        "curve, with circles at the five clocks, is for the two demo masses; the "
+        "other, with squares at the clocks, is for a single mass of their combined "
+        "weight placed between them. The single mass makes one dip where the pair "
+        "makes two, and at the five clocks the circles and squares differ by up to "
+        "about three times the observation noise.",
     ),
     "story/how-many-masses.html": (
         "Strip chart for the one-mass case. For each candidate count, one, two "
@@ -363,12 +378,22 @@ _RIDGE = re.compile(
     r"lower peaks\."
 )
 
+# Page 6's sentence (`clocks._labels_figure`): the label average and the two
+# true positions, each to two decimals.
+_POSITION = r"-?\d+\.\d{2}"
+_LABEL_AVERAGE = re.compile(
+    rf"Averaged over both labelings, the cloud puts each mass at x = {_POSITION}, "
+    rf"on the diagonal, while the true masses sit at x = {_POSITION} and "
+    rf"x = {_POSITION}\."
+)
+
 # Page -> patterns for its computed sentences, in rendered order.
 EXPECTED_PROSE: dict[str, tuple[re.Pattern[str], ...]] = {
     "story/clocks-as-gravimeters.html": (_SCALE,),
     "story/one-clock-is-not-enough.html": (_TWIN, _SURVIVING),
     "story/the-search.html": (_MOVES, _SPREAD_1D),
     "story/point-or-blob.html": (_TWIN_GAP, _RIDGE),
+    "story/two-hidden-masses.html": (_LABEL_AVERAGE,),
     "story/how-many-masses.html": (
         _SPREAD,
         _RANKING,
