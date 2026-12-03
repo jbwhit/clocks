@@ -59,6 +59,11 @@ closed `<details>`, Quarto's code fold, among them), inline `<code>` included:
 A key of either that `EXPECTED_FIGURES` does not list is a failure, and so is an
 `EXPECTED_ALT` entry with one string too few or too many for the page's plots.
 
+Alt coverage is a check of the manifests alone, which `main` reports beside
+the site's failures (`_alt_coverage_failures`; `figure_failures` does not make
+it): every page of `EXPECTED_FIGURES` with at least one plot must have an
+`EXPECTED_ALT` entry, and no string of an entry may be blank.
+
 A page not in the manifest must hold no themed element at all. Images outside
 the wrappers are ignored. The output's `media/` must hold only
 the clips and posters of the clips the manifest lists. When the manifest lists
@@ -181,6 +186,7 @@ EXPECTED_FIGURES: dict[str, tuple[Fig, ...]] = {
 }
 
 # Page -> the alt text of each of its plots, in plot order; clips are skipped.
+# Every page with a plot has an entry (`_alt_coverage_failures`).
 EXPECTED_ALT: dict[str, tuple[str, ...]] = {
     "story/clocks-as-gravimeters.html": (
         "Line chart of tick rate against distance from a point mass, in "
@@ -292,6 +298,13 @@ EXPECTED_ALT: dict[str, tuple[str, ...]] = {
         "square the median posterior standard deviation, each series joined by a "
         "line. A dashed line in each panel marks the pass limit, and counts along "
         "the top give the runs within both limits.",
+    ),
+    "method/the-particle-filter.html": (
+        "Two stacked panels sharing an axis that numbers the observations. The "
+        "top panel is a line chart of the final effective sample size after each "
+        "observation, with a dot at each, and a dashed horizontal line labeled "
+        "ESS target. The bottom panel draws the number of tempering stages each "
+        "observation took as a step line, on a vertical axis of whole numbers.",
     ),
     "reproduce/reproducibility.html": (
         "Dot plot of success rate across six bands on a logarithmic range axis in "
@@ -876,6 +889,27 @@ def _manifest_failures() -> list[str]:
     ]
 
 
+def _alt_coverage_failures() -> list[str]:
+    """Every page with a plot needs an ``EXPECTED_ALT`` entry, none of it blank.
+
+    A check of the manifests alone, which ``main`` reports with
+    ``figure_failures``. It is not called inside ``figure_failures``, whose
+    fixture tests build pages without alt text on purpose.
+    """
+    failures: list[str] = []
+    for page, figures in EXPECTED_FIGURES.items():
+        alts = EXPECTED_ALT.get(page)
+        plots = sum(figure.kind == "plot" for figure in figures)
+        if alts is None and plots:
+            failures.append(f"{page}: has {plots} plot(s) but no EXPECTED_ALT entry")
+        failures.extend(
+            f"{page}: alt {number} is blank"
+            for number, alt in enumerate(alts or (), start=1)
+            if not alt.strip()
+        )
+    return failures
+
+
 def _listed_clips() -> set[str]:
     return {
         str(figure.clip)
@@ -1426,7 +1460,7 @@ def _read_poster(path: Path) -> tuple[tuple[int, int] | None, str | None]:
 
 
 def main() -> int:
-    failures = figure_failures(OUTPUT)
+    failures = _alt_coverage_failures() + figure_failures(OUTPUT)
     if failures:
         print("Figure contract failures:")
         for failure in failures:

@@ -63,6 +63,9 @@ Fig = check_site_figures.Fig
 # fixtures below run against the real patterns.
 PAGE_7 = "story/how-many-masses.html"
 REAL_PROSE = check_site_figures.EXPECTED_PROSE[PAGE_7]
+# The real manifests, for the alt-coverage tests at the end of the file.
+REAL_FIGURES = check_site_figures.EXPECTED_FIGURES
+REAL_ALT_MAP = check_site_figures.EXPECTED_ALT
 
 PAGE = "story/demo.html"
 CAPTION = "Rate of <code>x</code> versus distance."
@@ -1835,3 +1838,133 @@ def test_a_page_8_sentence_outside_body_prose_is_not_found(
     parser.feed(f"<main>{around[0]}{sentence}{around[1]}</main>")
     failures = check_site_figures._prose_failures(PAGE_8, parser)
     assert failures == ([] if found else [f"{PAGE_8}: prose 1: not found in order"])
+
+
+# --- alt coverage: a check of the manifests alone, made by ``main`` ---------
+
+A_PLOT = Fig("plot", 420)
+
+
+def _plot_count(figures: Iterable[tuple[object, ...]]) -> int:
+    return sum(kind == "plot" for kind, *_ in figures)
+
+
+def test_every_plot_page_has_alt_text_on_the_real_manifests(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only this catches a page of the real site that draws a plot and has no
+    ``EXPECTED_ALT`` entry, which ``figure_failures`` passes."""
+    monkeypatch.setattr(check_site_figures, "EXPECTED_FIGURES", REAL_FIGURES)
+    monkeypatch.setattr(check_site_figures, "EXPECTED_ALT", REAL_ALT_MAP)
+    assert check_site_figures._alt_coverage_failures() == []
+
+    plot_pages = [page for page, figs in REAL_FIGURES.items() if _plot_count(figs)]
+    assert len(plot_pages) == 10
+    # A clip-only page needs no entry, and the landing page is one.
+    assert [fig.kind for fig in REAL_FIGURES["index.html"]] == ["clip"]
+    assert "index.html" not in REAL_ALT_MAP
+    for page in plot_pages:
+        without = {key: alts for key, alts in REAL_ALT_MAP.items() if key != page}
+        monkeypatch.setattr(check_site_figures, "EXPECTED_ALT", without)
+        assert check_site_figures._alt_coverage_failures() == [
+            f"{page}: has {_plot_count(REAL_FIGURES[page])} plot(s) "
+            "but no EXPECTED_ALT entry"
+        ]
+    # The message once as literal text. Its count is of the page's plots, not
+    # its figures: The Search has a clip and two plots.
+    search = "story/the-search.html"
+    monkeypatch.setattr(
+        check_site_figures,
+        "EXPECTED_ALT",
+        {key: alts for key, alts in REAL_ALT_MAP.items() if key != search},
+    )
+    assert check_site_figures._alt_coverage_failures() == [
+        "story/the-search.html: has 2 plot(s) but no EXPECTED_ALT entry"
+    ]
+
+
+@pytest.mark.parametrize(
+    "figures",
+    [(), (CLIP,), (CLIP, Fig("clip", 450, "demo_1d"))],
+    ids=["no_figures", "one_clip", "two_clips"],
+)
+def test_a_page_without_a_plot_needs_no_alt_entry(
+    monkeypatch: pytest.MonkeyPatch, figures: tuple[object, ...]
+) -> None:
+    _set_manifest(monkeypatch, figures)
+    assert check_site_figures._alt_coverage_failures() == []
+
+
+def test_alt_coverage_names_each_uncovered_page_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        check_site_figures,
+        "EXPECTED_FIGURES",
+        {
+            "a.html": (A_PLOT,),
+            "b.html": (CLIP,),
+            "c.html": (CLIP, A_PLOT, A_PLOT, A_PLOT),
+            "d.html": (A_PLOT,),
+        },
+    )
+    monkeypatch.setattr(check_site_figures, "EXPECTED_ALT", {"a.html": ("A chart.",)})
+    assert check_site_figures._alt_coverage_failures() == [
+        "c.html: has 3 plot(s) but no EXPECTED_ALT entry",
+        "d.html: has 1 plot(s) but no EXPECTED_ALT entry",
+    ]
+
+
+@pytest.mark.parametrize(
+    "blank",
+    ["", " ", "\n\t ", "\N{NO-BREAK SPACE}"],
+    ids=["empty", "a_space", "mixed", "nbsp"],
+)
+def test_a_blank_expected_alt_string_is_reported(
+    monkeypatch: pytest.MonkeyPatch, blank: str
+) -> None:
+    """An entry whose string is blank covers its page in name only."""
+    _set_manifest(monkeypatch, (CLIP, *TWO_PLOTS))
+    monkeypatch.setattr(
+        check_site_figures, "EXPECTED_ALT", {PAGE: ("A line chart.", blank)}
+    )
+    assert check_site_figures._alt_coverage_failures() == [f"{PAGE}: alt 2 is blank"]
+    monkeypatch.setattr(check_site_figures, "EXPECTED_ALT", {PAGE: (blank, blank)})
+    assert check_site_figures._alt_coverage_failures() == [
+        f"{PAGE}: alt 1 is blank",
+        f"{PAGE}: alt 2 is blank",
+    ]
+
+
+def test_main_reports_missing_alt_coverage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Only this catches ``main`` dropping the coverage call: the rendered
+    fixture passes ``figure_failures``, and its one plot page has no
+    ``EXPECTED_ALT`` entry (the autouse manifests)."""
+    site = _build(tmp_path)
+    monkeypatch.setattr(check_site_figures, "OUTPUT", site)
+    assert check_site_figures.figure_failures(site) == []
+
+    assert check_site_figures.main() == 1
+    assert capsys.readouterr().out == (
+        "Figure contract failures:\n"
+        f"  {PAGE}: has 1 plot(s) but no EXPECTED_ALT entry\n"
+    )
+
+
+def test_main_passes_a_covered_site(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    alt = "A line chart."
+    wrappers = [
+        _wrapper(theme, [(f"demo_files/{theme}1.png", 750)], [CAPTION], 420, alt=alt)
+        for theme in ("light", "dark")
+    ]
+    monkeypatch.setattr(check_site_figures, "OUTPUT", _page(tmp_path, wrappers))
+    monkeypatch.setattr(check_site_figures, "EXPECTED_ALT", {PAGE: (alt,)})
+
+    assert check_site_figures.main() == 0
+    assert (
+        capsys.readouterr().out == "Figure contract OK: 1 pages, 1 figures checked.\n"
+    )

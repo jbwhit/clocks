@@ -242,8 +242,8 @@ REPLAY_EMBEDS: dict[str, tuple[Embed, ...]] = {
     ),
 }
 FIGURE_PAGES: tuple[str, ...] = tuple(sorted(set(PLOT_PAGES) | set(REPLAY_EMBEDS)))
-# A digit, ASCII, subscript or superscript: what a description's leftover text
-# may not hold.
+# A digit, ASCII, subscript or superscript: what the prose-number guard scans
+# reader-facing prose for (``_prose_number_violations``).
 STRAY = re.compile(r"[0-9₀-₉¹²³⁰⁴-⁹]")
 _EXCLUDED_DIRS = {"_output", ".quarto"}
 # A CommonMark fence line: up to three spaces, then three or more backticks or
@@ -2013,10 +2013,9 @@ def _sentences_echolocation(replay: Replay) -> list[str]:
 
 
 # Clip -> the sentences of its description, built from the archive (with the
-# qualitative words checked against it on the way). For a clip in
-# ``WHOLE_DESCRIPTION_CLIPS`` that is every sentence, in order: each one either
-# checked against the archive or a structural literal saying what the clip
-# draws. For the others it is only the sentences that hold a number.
+# qualitative words checked against it on the way): every sentence, in order,
+# each one either checked against the archive or a structural literal saying
+# what the clip draws.
 DESCRIPTION_SENTENCES = {
     "demo_1d": _sentences_1d,
     "demo_2d": _sentences_2d,
@@ -2032,45 +2031,26 @@ EMBED_CASES = [
 ]
 
 
-# The clips whose description must be exactly its pinned sentences. The rest
-# keep the older rule: their numeric sentences are pinned and no other digit is.
-WHOLE_DESCRIPTION_CLIPS = frozenset(
-    {
-        "demo_1d",
-        "demo_2d",
-        "demo_multi_mass",
-        "demo_multi_mass_2d",
-        "demo_model_comparison",
-        "demo_echolocation_3d",
-    }
-)
-
-
 def _description_text_violations(
     clip: str, description: str, sentences: Sequence[str]
 ) -> list[str]:
     """Return how a whitespace-folded description departs from its sentences.
 
-    For a clip in ``WHOLE_DESCRIPTION_CLIPS`` the description must equal the
-    sentences joined by single spaces, in order, so a reordered, added or
-    edited sentence is a violation. For any other clip, the pinned sentences
-    are removed and the rest may hold no digit (``_without`` raises when a
-    pinned sentence is missing).
+    Every clip's description must equal its sentences joined by single
+    spaces, in order, so a reordered, added, dropped or edited sentence is a
+    violation.
     """
-    if clip in WHOLE_DESCRIPTION_CLIPS:
-        whole = " ".join(sentences)
-        if description == whole:
-            return []
-        return [f"{clip}: description {description!r} is not {whole!r}"]
-    stray = STRAY.findall(_without(description, sentences))
-    return [f"{clip}: unpinned digits {stray}"] if stray else []
+    whole = " ".join(sentences)
+    if description == whole:
+        return []
+    return [f"{clip}: description {description!r} is not {whole!r}"]
 
 
 @pytest.mark.parametrize(("page", "embed"), EMBED_CASES)
 def test_description_numbers_are_the_archives(page: str, embed: Embed) -> None:
     """Only this catches a description whose numbers belong to another run, a
-    number added to a description without a check, or, for a whole-description
-    clip, any sentence added, dropped, reordered or edited."""
+    number added to a description without a check, or any sentence added,
+    dropped, reordered or edited."""
     text = (SITE / page).read_text(encoding="utf-8")
     description = _descriptions(text)[_description_id(embed.clip)]
     replay = load_replay(ARCHIVES / f"{embed.clip}.npz")
@@ -2099,21 +2079,12 @@ def test_a_whole_description_refuses_an_edit(edit: str) -> None:
     assert _description_text_violations("demo_1d", edited, sentences) != []
 
 
-def test_a_legacy_description_still_refuses_a_stray_number() -> None:
-    # A made-up clip, never in the set, keeps the legacy branch exercised.
-    assert "legacy_clip" not in WHOLE_DESCRIPTION_CLIPS
-    pinned = ["It ends at x = 1.5."]
-    assert (
-        _description_text_violations("legacy_clip", "B. It ends at x = 1.5.", pinned)
-        == []
-    )
-    assert _description_text_violations(
-        "legacy_clip", "It ends at x = 1.5. B 2.", pinned
-    ) == ["legacy_clip: unpinned digits ['2']"]
-
-
 def test_every_whole_description_clip_has_sentences() -> None:
-    assert WHOLE_DESCRIPTION_CLIPS <= set(DESCRIPTION_SENTENCES)
+    """Every embedded clip is a whole description: the clips with sentences
+    are exactly the clips the pages embed."""
+    assert set(DESCRIPTION_SENTENCES) == {
+        embed.clip for embeds in REPLAY_EMBEDS.values() for embed in embeds
+    }
 
 
 COUNT = {3: "three", 4: "four", 5: "five", 6: "six", 8: "eight", 10: "ten"}
@@ -4625,24 +4596,13 @@ def test_page_8_verdict_is_a_sample_result() -> None:
     ) in paragraph
 
 
-# --- every plot of a story page carries its alt text -------------------------
-
-# The pages whose every plot cell carries a fig-alt pair that EXPECTED_ALT pins.
-STORY_ALT_PAGES: tuple[str, ...] = (
-    "story/clocks-as-gravimeters.qmd",
-    "story/one-clock-is-not-enough.qmd",
-    "story/the-search.qmd",
-    "story/where-to-put-the-clocks.qmd",
-    "story/point-or-blob.qmd",
-    "story/two-hidden-masses.qmd",
-    "story/how-many-masses.qmd",
-    "story/gravitational-echolocation.qmd",
-    "reproduce/reproducibility.qmd",
-)
+# --- every plot of every page carries its alt text ---------------------------
 
 
-@pytest.mark.parametrize("page", STORY_ALT_PAGES)
+@pytest.mark.parametrize("page", PLOT_PAGES)
 def test_alt_manifest_is_each_pages_fig_alt(page: str) -> None:
+    """Every plot cell of every page with a plot carries a fig-alt pair, and
+    ``EXPECTED_ALT`` pins it."""
     alts = []
     for cell in _plot_cells(SITE / page):
         entries = _option_entries(cell, "fig-alt")

@@ -131,6 +131,9 @@ inference results retain those diagnostics in each history entry.
 #| fig-cap:
 #|   - "Final ESS and internal tempering-stage count for each public observation update."
 #|   - "Final ESS and internal tempering-stage count for each public observation update."
+#| fig-alt:
+#|   - "Two stacked panels sharing an axis that numbers the observations. The top panel is a line chart of the final effective sample size after each observation, with a dot at each, and a dashed horizontal line labeled ESS target. The bottom panel draws the number of tempering stages each observation took as a step line, on a vertical axis of whole numbers."
+#|   - "Two stacked panels sharing an axis that numbers the observations. The top panel is a line chart of the final effective sample size after each observation, with a dot at each, and a dashed horizontal line labeled ESS target. The bottom panel draws the number of tempering stages each observation took as a step line, on a vertical axis of whole numbers."
 import matplotlib.pyplot as plt
 import numpy as np
 from clocks import (
