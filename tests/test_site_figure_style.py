@@ -3950,31 +3950,162 @@ def test_superposition_text_is_the_cells_numbers() -> None:
         "hand; the figure does not say how close a better-placed single mass could "
         "get."
     )
-    paragraphs = _visible_paragraphs(_PAGE_6)
-    assert gap_paragraph in paragraphs
+    # The paragraph and the lead-in are body prose: a caption on a cell that
+    # draws nothing, or an alt entry, would hold them where no reader sees.
+    body = _body_paragraphs(_PAGE_6)
+    assert gap_paragraph in body
+    assert sum(block.count(lead_in) for block in body) == 1
     # The gap's statistic is named in that one paragraph and nowhere else, so
-    # no other sentence can restate it for another statistic; the lead-in
-    # occurs once in all the visible prose, wherever a copy would sit.
-    visible = " ".join(paragraphs)
-    assert visible.count(lead_in) == 1
-    assert visible.count("noise standard deviation") == 1
-    assert visible.count("nearly three") == 1
+    # no other sentence can restate it for another statistic, in a caption or
+    # an alt entry either; the lead-in is read once in all of it. The counts
+    # are of words as read (``_read_count``), so a capital, emphasis or a
+    # no-break space does not let a restatement past.
+    everything = _visible_paragraphs(_PAGE_6)
+    assert _read_count(everything, lead_in) == 1
+    assert _read_count(everything, "nearly three") == 1
+    assert (
+        _read_count(everything, "noise standard deviation", "noise standard deviations")
+        == 1
+    )
 
 
 def _visible_paragraphs(path: Path) -> list[str]:
     """The reader-facing blocks of a guarded page, whitespace-folded, as the
-    prose-number guard reads them (``_reader_prose``, ``_paragraphs``).
+    prose-number guard reads them (``_reader_prose``, ``_paragraphs``): the
+    body prose, and each ``{python}`` cell's caption and alt entries.
 
     A binder that matches whole text must match text the reader sees, so
     this fails when the page leaves the guard's Markdown subset: an HTML
     comment, at a line start or inline, is outside it, and so is any other
-    construct that could hide a block a binder would otherwise accept.
+    construct that could hide a block a binder would otherwise accept. A
+    caption or alt entry is among the blocks though a reader may not see it;
+    ``_body_paragraphs`` leaves those out.
     """
+    return _blocks(_subset_source(path))
+
+
+def _body_paragraphs(path: Path) -> list[str]:
+    """The blocks of ``_visible_paragraphs`` that are body prose: the same
+    reading of the page with every ``{python}`` cell emptied first, so no
+    caption or alt entry is among them.
+
+    Quarto renders no caption for a cell that draws no figure and never
+    renders alt text as text (both measured with Quarto 1.11.9), and the
+    guard allows either option on any cell. So a binder that needs the reader
+    to see a paragraph looks for it here.
+    """
+    return _blocks(_CELL.sub(_emptied_cell, _subset_source(path)))
+
+
+def _subset_source(path: Path) -> str:
+    """A guarded page's text, which must keep to the guard's Markdown subset."""
     text = _guarded_source(path)
     found = _prose_number_violations(text, ())
     assert [message for message in found if message.startswith(_U)] == []
+    return text
+
+
+def _blocks(text: str) -> list[str]:
     paragraphs, _ = _paragraphs(_reader_prose(text))
     return [block.replace(_EXPRESSION_MARK, " ") for block in paragraphs]
+
+
+def _emptied_cell(cell: re.Match[str]) -> str:
+    """A ``{python}`` cell with nothing left to read; any other masked block
+    as it stands."""
+    return "\n\n" if cell.group(1) == "{python}" else cell.group(0)
+
+
+_READ_WORD = re.compile(r"[^\W_]+")
+
+
+def _as_read(text: str) -> str:
+    """The words of ``text`` as a reader meets them, one space apart and
+    casefolded. Link destinations go and entities are decoded; whatever is
+    not a letter or digit only separates words, so a capital, emphasis
+    markers, a code span's backticks, punctuation, and any whitespace or a
+    no-break space, all read the same."""
+    plain = html.unescape(_without_destinations(text))
+    return " ".join(_READ_WORD.findall(plain.casefold()))
+
+
+def _read_count(blocks: Sequence[str], *phrases: str) -> int:
+    """How many times any of ``phrases`` is read in ``blocks``: as whole
+    words, in order, within one block (``_as_read``). So "nearly threefold"
+    is no reading of "nearly three", and a plural is another phrase.
+
+    A paraphrase is not counted, and neither is a word broken by a character
+    no reader sees: the first is the prose reviewer's to catch, and the
+    second is no honest mistake.
+    """
+    wanted = "|".join(re.escape(_as_read(phrase)) for phrase in phrases)
+    pattern = re.compile(rf"\b(?:{wanted})\b")
+    return sum(len(pattern.findall(_as_read(block))) for block in blocks)
+
+
+@pytest.mark.parametrize(
+    ("block", "count"),
+    [
+        pytest.param("They differ by nearly three of them.", 1, id="as_written"),
+        pytest.param("Nearly three times the noise is the gap.", 1, id="a_capital"),
+        pytest.param("They differ by nearly *three* of them.", 1, id="emphasis"),
+        pytest.param("They differ by __nearly__ three.", 1, id="strong_emphasis"),
+        pytest.param("They differ by nearly&nbsp;three.", 1, id="an_entity"),
+        pytest.param(
+            "They differ by nearly\N{NO-BREAK SPACE}three.", 1, id="a_no_break_space"
+        ),
+        pytest.param("They differ by nearly \t three.", 1, id="a_tab"),
+        pytest.param("They differ by nearly `three` of them.", 1, id="a_code_span"),
+        pytest.param(
+            "They differ by nearly [three](three.html) of them.", 1, id="a_link"
+        ),
+        pytest.param("Nearly three here, and nearly three there.", 2, id="twice"),
+        pytest.param("The gap grew nearly threefold.", 0, id="a_longer_word_after"),
+        pytest.param("It grew linearly three times.", 0, id="a_longer_word_before"),
+        pytest.param("They differ by three, nearly.", 0, id="another_order"),
+    ],
+)
+def test_read_count_reads_words_not_markup(block: str, count: int) -> None:
+    assert _read_count([block], "nearly three") == count
+
+
+def test_read_count_reads_each_block_alone_and_any_of_its_phrases() -> None:
+    assert _read_count(["They differ by nearly", "three of them."], "nearly three") == 0
+    blocks = ["One noise standard deviation.", "Two Noise *standard* deviations."]
+    assert _read_count(blocks, "noise standard deviation") == 1
+    assert (
+        _read_count(blocks, "noise standard deviation", "noise standard deviations")
+        == 2
+    )
+
+
+def test_body_paragraphs_leave_out_captions_and_alt_text(tmp_path: Path) -> None:
+    """A caption or an alt entry is a block of ``_visible_paragraphs`` and
+    none of ``_body_paragraphs``, whose other blocks are the same."""
+    page = tmp_path / "page.qmd"
+    page.write_text(
+        "The body says this.\n\n"
+        "```{python}\n#| code-fold: true\n"
+        '#| fig-cap:\n#|   - "The caption says this."\n'
+        '#| fig-alt:\n#|   - "The alt text says this."\nx = None\n```\n\n'
+        "- A bullet says this.\n",
+        encoding="utf-8",
+    )
+    body = ["The body says this.", "- A bullet says this."]
+    assert _body_paragraphs(page) == body
+    assert _visible_paragraphs(page) == [
+        body[0],
+        "The caption says this.",
+        "The alt text says this.",
+        body[1],
+    ]
+
+
+def test_body_paragraphs_need_the_guards_subset(tmp_path: Path) -> None:
+    page = tmp_path / "page.qmd"
+    page.write_text("Shown.\n\n<!-- The body says this. -->\n", encoding="utf-8")
+    with pytest.raises(AssertionError):
+        _body_paragraphs(page)
 
 
 def test_page_6_names_what_its_label_figure_draws() -> None:
@@ -5175,7 +5306,8 @@ def _prose_number_violations(text: str, rows: Sequence[ProseNumber]) -> list[str
     split into blocks, reporting each line outside the supported forms
     (``_paragraphs``), each block's inline markup outside them
     (``_inline_problems``), each cell's options outside theirs
-    (``_cell_problems``) and each control character (``_control_problems``);
+    (``_cell_problems``), each control character (``_control_problems``) and
+    each shortcode (``_shortcode_problems``);
     blank each inline expression's generated output;
     check each ``External`` URL against the link destinations of its anchor's
     block; only then strip link destinations, so a DOI's digits are not prose
@@ -5187,6 +5319,7 @@ def _prose_number_violations(text: str, rows: Sequence[ProseNumber]) -> list[str
     paragraphs, messages = _paragraphs(prose)
     messages = (
         _control_problems(text)
+        + _shortcode_problems(text)
         + _front_matter_problems(text)
         + _cell_problems(text)
         + _numeral_problems(prose)
@@ -5367,6 +5500,21 @@ def _front_matter_problems(text: str) -> list[str]:
         _unsupported("front matter other than a plain-text title and aliases", line)
         for line in lines
         if not _FRONT_MATTER_LINE.fullmatch(line)
+    ]
+
+
+def _shortcode_problems(text: str) -> list[str]:
+    """Report each line holding a shortcode's ``{{<``, wherever it is.
+
+    Outside code and math the braces are reported already; inside them they
+    were not, and Quarto expands a shortcode there too. Measured with Quarto
+    1.11.9: `` `{{< version >}}` `` renders ``1.11.9`` in running text and in
+    a caption, ``$v = {{< version >}}$`` renders it in a formula, and
+    `` `{{< meta title >}}` `` renders the front matter title. The page would
+    then show text, digits included, that its source does not hold.
+    """
+    return [
+        _unsupported("shortcode", line) for line in text.split("\n") if "{{<" in line
     ]
 
 
@@ -5736,6 +5884,9 @@ def test_prose_numbers_are_bound(page: str) -> None:
     - A numeral the digit scan misses is reported on any line
       (``_numeral_problems``), and so is a carriage return or any other
       control character but the tab (``_control_problems``).
+    - A shortcode's ``{{<`` is reported on any line (``_shortcode_problems``):
+      Quarto expands one inside a code span, a formula and a caption too, so
+      the page would show text its source does not hold.
 
     Limits. The guard is a lint over a documented subset for honest authors,
     tested against two reviewers' counterexamples; it is not proved
@@ -5781,7 +5932,10 @@ def test_prose_numbers_are_bound(page: str) -> None:
     on a callable is a heuristic (``_source_violations``); a ``BoundBy`` is
     checked to exist, not to pin this literal; an ``External`` is checked to
     be linked from its paragraph, not to say what the page says. Inline code
-    counts as visible text, never as a link or math. A masked ``{=html}``
+    counts as visible text, never as a link or math. A caption or an alt
+    entry is read as prose on any cell, though Quarto renders no caption for
+    a cell that draws nothing and never shows alt text: a binder that needs
+    a paragraph seen reads ``_body_paragraphs``. A masked ``{=html}``
     block is not read; it must be a canonical clip embed, and
     ``test_no_page_has_unpinned_video_markup`` pins which embeds a page
     holds.
@@ -6310,12 +6464,23 @@ _CAPTION_ROWS = (
             f'## Smith measured it in 2022 {{#when data-x="[the paper]({_DOI})"}}\n',
             (_SMITH,),
             [
+                _U + "shortcode; rewrite 'The run took {{< var runs >}} steps.'",
                 _MARKUP_OUTSIDE + "'{{<'",
                 _MARKUP_OUTSIDE + "'>}}'",
                 _MARKUP_OUTSIDE + "'{#when'",
                 _MARKUP_OUTSIDE + f"""'paper]({_DOI})"}}'""",
             ],
             id="unsupported_a_shortcode_or_attributes",
+        ),
+        pytest.param(
+            "Built with `{{< version >}}` of it.\n\n"
+            "The rate is $v = {{< version >}}$.\n",
+            (),
+            [
+                _U + "shortcode; rewrite 'Built with `{{< version >}}` of it.'",
+                _U + "shortcode; rewrite 'The rate is $v = {{< version >}}$.'",
+            ],
+            id="unsupported_a_shortcode_inside_code_or_math",
         ),
         pytest.param(
             "See [the [paper]](page.qmd) by Smith.\n\n"
