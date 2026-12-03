@@ -191,14 +191,15 @@ def test_jupiter_follows_its_hover_radius(monkeypatch: pytest.MonkeyPatch) -> No
 
 def test_horizon_sentence() -> None:
     horizon = math.sqrt(GM_SUN * BASELINE / (FLOOR * C2))
-    reach = (GM_SUN * BASELINE**2 / (FLOOR * C2)) ** (1 / 3)
+    surface = GM_SUN * BASELINE**2 / (6.957e8**3 * C2)
     assert round(horizon / AU, 2) == 0.08  # measured: 0.0812
     assert round(AU / horizon) == 12  # measured: 12.3
-    # the curvature example sits at the horizon: range over baseline there is
-    # 1.2e11, and the curvature term meets the floor at 2,453 km, far inside
-    # the Sun's 695,700 km
+    # the curvature example sits at the horizon, where range over baseline is
+    # 1.2e11; the exterior bound is the Sun's surface, where the term is
+    # 4.39e-26, 2.3e7 times beneath the floor
     assert math.floor(math.log10(horizon / BASELINE)) == 11
-    assert reach < 6.957e8
+    assert _coda.solar_surface_curvature() == pytest.approx(surface, rel=1e-12)
+    assert math.floor(math.log10(FLOOR / surface)) == 7
     assert horizon_sentence() == (
         "Setting the static solar gradient against the "
         f"10{str(round(math.log10(FLOOR))).translate(SUPERSCRIPT)} floor gives the "
@@ -206,10 +207,18 @@ def test_horizon_sentence() -> None:
         f"mass, and the Sun sits about {WORDS[round(AU / horizon)]} times beyond "
         "it. At the horizon, where the leading signal only just reaches the floor, "
         "the curvature term that separates mass from distance is weaker by a "
-        "further factor of range over baseline, more than a hundred billion; that "
-        f"term reaches the floor only within about {reach / 1e3:,.0f} km of a "
-        "Sun-sized mass, inside the Sun’s own radius of 695,700 km."
+        "further factor of range over baseline, more than a hundred billion. Even "
+        "at the Sun’s surface, 695,700 km from its center, that term is only "
+        f"{scientific(surface)}, more than ten million times beneath the floor."
     )
+
+
+def test_horizon_sentence_makes_no_claim_inside_the_sun() -> None:
+    """The exterior point-mass estimate stops at the Sun's surface: the
+    sentence names no distance inside it."""
+    text = horizon_sentence()
+    assert "within about" not in text
+    assert "inside the Sun" not in text
 
 
 @pytest.mark.parametrize(
@@ -217,15 +226,16 @@ def test_horizon_sentence() -> None:
     [
         ("FLOOR", 1e-21, "sun_sentence", "reaches the floor"),
         ("JUPITER_HOVER_M", 1.0e9, "jupiter_sentence", "does not clear the floor"),
-        ("R_SUN", 1.0e6, "horizon_sentence", "curvature term reaches the floor"),
+        ("R_SUN", 1.0e6, "horizon_sentence", "curvature term .* reaches the floor"),
     ],
 )
 def test_a_coda_claim_the_numbers_no_longer_support_is_refused(
     monkeypatch: pytest.MonkeyPatch, name: str, value: float, sentence: str, match: str
 ) -> None:
     """The fixed prose around each sentence says the static Sun stays beneath
-    the floor, the hovering head clears it, and the curvature term meets the
-    floor only inside the Sun; a sentence whose numbers say otherwise raises."""
+    the floor, the hovering head clears it, and the curvature term stays
+    beneath the floor even at the Sun's surface; a sentence whose numbers say
+    otherwise raises."""
     monkeypatch.setattr(_coda, name, value)
     with pytest.raises(ValueError, match=match):
         getattr(_coda, sentence)()

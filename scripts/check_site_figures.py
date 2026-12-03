@@ -50,9 +50,11 @@ closed `<details>`, Quarto's code fold, among them), inline `<code>` included:
   the n-th string;
 - `EXPECTED_PROSE` gives, for a listed page, patterns for its computed
   sentences in rendered order, each found after the one before in the visible
-  text of body paragraphs (inside a `<p>` and outside every `<figcaption>`),
-  outside `<code>`: so code never satisfies one, and neither does a caption,
-  a heading, a table cell or a list item.
+  text of body paragraphs (inside a `<p>` with no `figcaption`, `li`, `td`,
+  `th`, `dd`, `dt` or `blockquote` around it), outside `<code>`: so code never
+  satisfies one, and neither does a caption, a heading, a list item (bare or
+  as Pandoc's loose-list `<li><p>`), a table cell, a definition list or a
+  quotation.
 
 A key of either that `EXPECTED_FIGURES` does not list is a failure, and so is an
 `EXPECTED_ALT` entry with one string too few or too many for the page's plots.
@@ -119,6 +121,12 @@ _VOID_TAGS = frozenset(
     {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta"}
     | {"source", "track", "wbr"}
 )
+# Elements whose paragraphs are not body prose for `EXPECTED_PROSE`: a figure's
+# caption; a list item, which Pandoc writes as `<li><p>` in a loose list; a
+# table cell or header; a definition list's term or definition; and a block
+# quote, which quotes rather than states. A computed sentence belongs in a
+# paragraph of the page's own running text.
+_NOT_BODY_TAGS = frozenset({"figcaption", "li", "td", "th", "dd", "dt", "blockquote"})
 # Elements whose contents are code, never counted as a description's text.
 _RAW_TEXT_TAGS = frozenset({"style", "script"})
 
@@ -516,9 +524,8 @@ _HORIZON = re.compile(
     rf"the Sun sits about {_WORD} times beyond it\. At the horizon, where the "
     r"leading signal only just reaches the floor, the curvature term that "
     r"separates mass from distance is weaker by a further factor of range over "
-    rf"baseline, {_ORDER}; that term reaches the floor only within about "
-    rf"{_KILOMETRES} of a Sun-sized mass, inside the Sun’s own radius of "
-    rf"{_KILOMETRES}\."
+    rf"baseline, {_ORDER}\. Even at the Sun’s surface, {_KILOMETRES} from its "
+    rf"center, that term is only {_VALUE}, {_ORDER} times beneath the floor\."
 )
 
 # Page -> patterns for its computed sentences, in rendered order.
@@ -668,10 +675,11 @@ class _FigureParser(HTMLParser):
         self._in_pre = 0
         self._in_code = 0
         self._in_paragraph = 0  # inside a <p>
-        self._in_figcaption = 0  # inside a <figcaption>, a figure's caption
+        # open elements of each of `_NOT_BODY_TAGS`, by tag
+        self._not_body = dict.fromkeys(_NOT_BODY_TAGS, 0)
         self._visible: list[str] = []  # text a reader sees, inline code included
         # The same in body paragraphs only: inside a <p> and outside every
-        # <figcaption>, without inline code.
+        # element of `_NOT_BODY_TAGS`, without inline code.
         self._prose: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
@@ -683,8 +691,8 @@ class _FigureParser(HTMLParser):
             self._in_code += 1
         if tag == "p":
             self._in_paragraph += 1
-        if tag == "figcaption":
-            self._in_figcaption += 1
+        if tag in self._not_body:
+            self._not_body[tag] += 1
         for element in self._tracked():
             if element.tag == tag:
                 element.depth += 1
@@ -729,8 +737,8 @@ class _FigureParser(HTMLParser):
             self._in_code -= 1
         if tag == "p" and self._in_paragraph:
             self._in_paragraph -= 1
-        if tag == "figcaption" and self._in_figcaption:
-            self._in_figcaption -= 1
+        if self._not_body.get(tag):
+            self._not_body[tag] -= 1
         if tag == "figcaption" and self._caption is not None:
             sink, parts = self._caption
             sink.append(" ".join("".join(parts).split()))
@@ -751,7 +759,7 @@ class _FigureParser(HTMLParser):
             return  # style and script contents are not description text
         if not self._hiders and not self._in_pre:
             self._visible.append(data)
-            body = self._in_paragraph and not self._in_figcaption
+            body = self._in_paragraph and not any(self._not_body.values())
             self._prose.append(data if body and not self._in_code else _PROSE_GAP)
         else:
             self._prose.append(_PROSE_GAP)
@@ -770,8 +778,8 @@ class _FigureParser(HTMLParser):
     @property
     def prose_text(self) -> str:
         """The visible text of body paragraphs (inside a ``<p>``, outside every
-        ``<figcaption>``) outside inline ``<code>``, whitespace-normalised; any
-        other text leaves a gap."""
+        element of ``_NOT_BODY_TAGS``) outside inline ``<code>``,
+        whitespace-normalised; any other text leaves a gap."""
         return " ".join("".join(self._prose).split())
 
     def _tracked(self) -> Iterator[_Open]:

@@ -1713,6 +1713,12 @@ EXCLUSIONS = {
     ),
     "heading": ("<h2>", "</h2>"),
     "list_item": ("<ul><li>", "</li></ul>"),
+    "list_item_paragraph": ("<ul><li><p>", "</p></li></ul>"),
+    "table_cell_paragraph": ("<table><tr><td><p>", "</p></td></tr></table>"),
+    "table_header_paragraph": ("<table><tr><th><p>", "</p></th></tr></table>"),
+    "definition_paragraph": ("<dl><dt>x</dt><dd><p>", "</p></dd></dl>"),
+    "definition_term_paragraph": ("<dl><dt><p>", "</p></dt><dd>x</dd></dl>"),
+    "quoted_paragraph": ("<blockquote><p>", "</p></blockquote>"),
 }
 
 
@@ -1800,15 +1806,27 @@ def _page_8_sentence() -> str:
         (("<figure><figcaption>", "</figcaption></figure>"), False),
         (("<figure><figcaption><p>", "</p></figcaption></figure>"), False),
         (('<div class="quarto-figure"><figure><p>', "</p></figure></div>"), True),
+        (("<ul><li><p>", "</p></li></ul>"), False),
+        (("<table><tr><td><p>", "</p></td></tr></table>"), False),
+        (("<ul><li><p>x</p></li></ul><p>", "</p>"), True),
     ],
-    ids=["body", "caption", "paragraph_in_caption", "figure_body_paragraph"],
+    ids=[
+        "body",
+        "caption",
+        "paragraph_in_caption",
+        "figure_body_paragraph",
+        "list_item_paragraph",
+        "table_cell_paragraph",
+        "body_after_a_closed_list",
+    ],
 )
-def test_a_page_8_sentence_in_a_caption_is_not_found(
+def test_a_page_8_sentence_outside_body_prose_is_not_found(
     monkeypatch: pytest.MonkeyPatch, around: tuple[str, str], found: bool
 ) -> None:
     """Page 8's range-study sentence, rendered: in a body paragraph it is
-    found; moved into a figure's caption it is not, so a caption cannot stand
-    in for the paragraph the pattern binds."""
+    found, also after a list has closed; moved into a figure's caption, a
+    loose list's ``<li><p>`` or a table cell's ``<td><p>`` it is not, so none
+    of them can stand in for the paragraph the pattern binds."""
     monkeypatch.setattr(
         check_site_figures, "EXPECTED_PROSE", {PAGE_8: (check_site_figures._LOST,)}
     )

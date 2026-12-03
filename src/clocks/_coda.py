@@ -22,7 +22,7 @@ GM_SUN, GM_JUP = 1.327124e20, 1.266865e17  # m^3/s^2
 AU, R_EARTH, G_SURFACE = 1.495979e11, 6.371e6, 9.80665
 JUPITER_FROM_EARTH = 4.2 * AU  # m, Jupiter's distance from Earth near opposition
 JUPITER_HOVER_M = 1.0e8  # m, the hovering head's distance from Jupiter's center
-R_SUN = 6.957e8  # m, the IAU 2015 nominal solar radius
+R_SUN = 6.957e8  # m, the nominal solar radius of IAU 2015 Resolution B3
 MILLIMETRE = 1e-3  # m
 TARGET_SNR = 3  # the signal-to-noise ratio the Earth paragraph also asks for
 SECONDS_PER_YEAR = 3.156e7
@@ -184,17 +184,18 @@ def jupiter_sentence() -> str:
 
 def horizon_sentence() -> str:
     """The range at which the static solar gradient meets the floor, how much
-    weaker the curvature term is there, and how close a Sun-sized mass the
-    curvature term itself would reach the floor.
+    weaker the curvature term is there, and the curvature term at the Sun's
+    surface, the closest an exterior head can come.
 
     The curvature term is the gradient times baseline over range, an
-    order-of-magnitude scaling. The page says that reach lies inside the Sun,
-    so a reach at or beyond ``R_SUN`` is refused.
+    order-of-magnitude scaling of the exterior point-mass field, so it is
+    evaluated no closer than ``R_SUN``. The page says it stays beneath the
+    floor even there, so a surface value at or above the floor is refused.
     """
     horizon = math.sqrt(GM_SUN * BASELINE / (FLOOR * C2))
-    reach = (GM_SUN * BASELINE**2 / (FLOOR * C2)) ** (1 / 3)
-    if reach >= R_SUN:
-        raise ValueError(f"the curvature term reaches the floor at {reach!r} m")
+    surface = solar_surface_curvature()
+    if surface >= FLOOR:
+        raise ValueError(f"the curvature term {surface!r} reaches the floor")
     return (
         "Setting the static solar gradient against the "
         f"{_power_of_ten(FLOOR)} floor gives the head a detection horizon of about "
@@ -202,10 +203,17 @@ def horizon_sentence() -> str:
         f"{_about(AU / horizon)} times beyond it. At the horizon, where the "
         "leading signal only just reaches the floor, the curvature term that "
         "separates mass from distance is weaker by a further factor of range over "
-        f"baseline, {_more_than(horizon / BASELINE)}; that term reaches the floor "
-        f"only within about {reach / 1e3:,.0f} km of a Sun-sized mass, inside the "
-        f"Sun’s own radius of {R_SUN / 1e3:,.0f} km."
+        f"baseline, {_more_than(horizon / BASELINE)}. Even at the Sun’s surface, "
+        f"{R_SUN / 1e3:,.0f} km from its center, that term is only "
+        f"{_scientific(surface)}, {_more_than(FLOOR / surface)} times beneath the "
+        "floor."
     )
+
+
+def solar_surface_curvature() -> float:
+    """The curvature term across the baseline at the Sun's surface: the
+    static gradient there times baseline over range, GM·L²/(R³c²)."""
+    return gradient(GM_SUN, R_SUN) * BASELINE / R_SUN
 
 
 def _sitting_seconds(signal: float) -> float:
