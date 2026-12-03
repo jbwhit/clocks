@@ -83,21 +83,11 @@ for theme in THEMES:
         show(fig)
 ```
 
-The animation's panel of fitted against observed readings uses readings with
-the channel mean subtracted from each clock's rate, while the plot above and
-the likelihood use an exact orthonormal contrast transform. For $C$ labeled
-clocks, let $Q$ have
-$C-1$ orthonormal rows perpendicular to the all-ones vector. Then
-$Q\mathbf{1}=0$ and $QQ^T=I_{C-1}$. If the raw channel noise is
-$\epsilon\sim\mathcal N(0,\sigma^2 I_C)$, the contrast noise is therefore
-
-$$Q\epsilon\sim\mathcal N(0,\sigma^2 I_{C-1}).$$
-
-The $C-1$ coordinates preserve the iid variance and the likelihood's
-normalization after the unobservable common mode is discarded. Centered
-$C$-vectors remain useful for plotting, but treating their correlated
-components as independent would give the wrong absolute
-[evidence normalization](../method/the-particle-filter.qmd#sec-evidence).
+The plot and the likelihood read the clocks through contrasts: combinations
+of their rates that do not change when every clock shifts by the same amount,
+so the shared offset drops out. The
+[particle filter's evidence section](../method/the-particle-filter.qmd#sec-evidence)
+derives them and shows why they keep the evidence normalization right.
 
 ## Watching the head lock on
 

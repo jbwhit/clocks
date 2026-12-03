@@ -100,6 +100,24 @@ finite $N$ it has sampling error. It is neither deterministic nor an exact
 finite-particle marginal likelihood. Model comparison combines each
 model's estimate with its normalized model prior.
 
+That normalization depends on the likelihood counting each independent
+reading once, which matters when the common mode of the readings is
+discarded. The [echolocation page](../story/gravitational-echolocation.qmd)
+does this: its head has no outside reference, so its likelihood reads
+contrasts between clocks. For $C$ clocks, let $Q$ have $C-1$ orthonormal rows
+perpendicular to the all-ones vector. Then $Q\mathbf{1}=0$ and
+$QQ^T=I_{C-1}$, and if the raw channel noise is
+$\epsilon\sim\mathcal N(0,\sigma^2 I_C)$, the contrast noise is
+
+$$Q\epsilon\sim\mathcal N(0,\sigma^2 I_{C-1}).$$
+
+The $C-1$ contrasts keep the independent noise and the variance of the raw
+readings, so the evidence normalization is right after the unobservable
+common mode is discarded. Centered $C$-vectors, each clock's rate minus the
+mean of all of them, are what that page's animation plots; their components
+are correlated, and treating them as independent would give the wrong
+absolute evidence normalization.
+
 The filter exposes `log_evidence`, `log_evidence_history`, and the most
 recent `last_log_evidence_increments`. Per-update diagnostics report the
 number of tempering stages plus MH proposal and acceptance counts; public
