@@ -243,15 +243,15 @@ def test_population_mass_sentence(
         f"between the population’s mass bounds of {lo:.2f} and {hi:.2f}, would pass "
         f"the mass check for every mass between them. The check rejected {k} of the "
         f"{len(release.cases)} estimates, but every case that placed the mass within "
-        f"{p:g} also passed on mass, so in this study a case passed exactly when it "
-        "passed on position."
+        f"{p:g} model units of its true position also passed on mass, so in this "
+        "study a case passed exactly when it passed on position."
     )
     assert (
         "fixed guess of 0.05, halfway between the population’s mass bounds "
         "of 0.02 and 0.08" in actual
     )
     assert "rejected 106 of the 384 estimates" in actual
-    assert "within 1 also passed on mass" in actual
+    assert "within 1 model units of its true position also passed" in actual
     assert all(c.mass_error <= m for c in release.cases if c.position_error <= p)
 
 

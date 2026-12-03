@@ -111,6 +111,7 @@ from clocks._population_study import (
     overall_sentence,
     read_population_study,
 )
+from clocks._reach_figure import population_mass_sentence
 from clocks._reliability import load_manifest
 from clocks._replay import Replay, load_replay
 from clocks._scale import scale_sentence
@@ -4227,6 +4228,32 @@ def test_page_6_names_what_its_label_figure_draws() -> None:
         "on top of a clock",
     ):
         assert claim not in page, claim
+
+
+# --- page 8: the population study, the range study and the coda -------------
+
+_PAGE_8 = SITE / "story/gravitational-echolocation.qmd"
+
+
+def _population_manifest() -> dict:
+    return load_manifest(REPO / "assets" / "echolocation_population_manifest.json")
+
+
+def test_population_mass_pattern_fits_the_sentence() -> None:
+    sentence = population_mass_sentence(
+        _load_population_release(), _population_manifest()
+    )
+    assert check_site_figures._POPULATION_MASS.fullmatch(sentence)
+
+
+def test_population_mass_pattern_refuses_the_bare_tolerance() -> None:
+    """The clause names what was within the tolerance, and of what."""
+    sentence = population_mass_sentence(
+        _load_population_release(), _population_manifest()
+    )
+    edited = sentence.replace(" model units of its true position", "")
+    assert edited != sentence
+    assert not check_site_figures._POPULATION_MASS.fullmatch(edited)
 
 
 # --- every plot of a story page carries its alt text -------------------------

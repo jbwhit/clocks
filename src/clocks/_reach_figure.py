@@ -136,7 +136,9 @@ def reach_figure(study: PopulationStudy, colors: Palette) -> Figure:
             linewidths=0,
             gid=f"{name}-cases",
         )
-        for i, (band, (q25, median, q75)) in enumerate(zip(bands, quartiles)):
+        for i, (band, (q25, median, q75)) in enumerate(
+            zip(bands, quartiles, strict=True)
+        ):
             middle = math.sqrt(band.lower * band.upper)
             ax.vlines(
                 middle,
@@ -259,6 +261,6 @@ def population_mass_sentence(
         f"the population’s mass bounds of {lo:.2f} and {hi:.2f}, would pass the "
         f"mass check for every mass between them. The check rejected {len(rejected)} "
         f"of the {len(study.cases)} estimates, but every case that placed the mass "
-        f"within {p:g} also passed on mass, so in this study a case passed exactly "
-        "when it passed on position."
+        f"within {p:g} model units of its true position also passed on mass, so in "
+        "this study a case passed exactly when it passed on position."
     )

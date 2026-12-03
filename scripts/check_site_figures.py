@@ -387,6 +387,19 @@ _LABEL_AVERAGE = re.compile(
     rf"x = {_POSITION}\."
 )
 
+# Page 8's population mass sentence (`clocks._reach_figure`): the guess and the
+# population's mass bounds to two decimals, the rejected and total counts, and
+# the position tolerance as `:g` prints it.
+_MASS = r"\d+\.\d{2}"
+_POPULATION_MASS = re.compile(
+    rf"In the population study, a fixed guess of {_MASS}, halfway between the "
+    rf"population’s mass bounds of {_MASS} and {_MASS}, would pass the mass check "
+    r"for every mass between them\. The check rejected \d+ of the \d+ estimates, "
+    r"but every case that placed the mass within \d+(?:\.\d+)? model units of its "
+    r"true position also passed on mass, so in this study a case passed exactly "
+    r"when it passed on position\."
+)
+
 # Page -> patterns for its computed sentences, in rendered order.
 EXPECTED_PROSE: dict[str, tuple[re.Pattern[str], ...]] = {
     "story/clocks-as-gravimeters.html": (_SCALE,),
