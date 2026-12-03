@@ -6844,8 +6844,8 @@ _ENCODED_STYLE_FENCE = (
         # writes no alias into the page, takes only true or false for
         # code-fold, and puts a renderings value in an escaped attribute.
         pytest.param(
-            f'---\ntitle: "T"\naliases:\n  - old_*page*.html\n---\n\n{_HIDDEN}',
-            _FRONT_MATTER_REPORT + "'- old_*page*.html'",
+            f'---\ntitle: "T"\naliases:\n  - _old_.html\n---\n\n{_HIDDEN}',
+            _FRONT_MATTER_REPORT + "'- _old_.html'",
             id="alias_outside_a_slug",
         ),
         pytest.param(
@@ -6908,25 +6908,21 @@ _REFUSED_TITLE_CHARACTERS = (
     "\N{EN DASH}\N{EM DASH}\N{LATIN SMALL LETTER E WITH ACUTE}"
 )
 _REFUSED_TITLES = [
-    *(f"Two{character}masses" for character in _REFUSED_TITLE_CHARACTERS),
-    " Two",
-    "Two ",
-    "Two  masses",
-    "- Two",
-    "-Two",
-    "?",
-    "",
+    *(
+        pytest.param(f"Two{character}masses", id=f"U+{ord(character):04X}")
+        for character in _REFUSED_TITLE_CHARACTERS
+    ),
+    pytest.param(" Two", id="leading_space"),
+    pytest.param("Two ", id="trailing_space"),
+    pytest.param("Two  masses", id="doubled_space"),
+    pytest.param("- Two", id="bullet_marker"),
+    pytest.param("-Two", id="leading_hyphen"),
+    pytest.param("?", id="punctuation_alone"),
+    pytest.param("", id="empty"),
 ]
 
 
-@pytest.mark.parametrize(
-    "title",
-    _REFUSED_TITLES,
-    ids=[
-        "_".join(f"U+{ord(character):04X}" for character in title) or "empty"
-        for title in _REFUSED_TITLES
-    ],
-)
+@pytest.mark.parametrize("title", _REFUSED_TITLES)
 def test_a_title_outside_plain_text_is_reported(title: str) -> None:
     """A front matter title and a callout title are both ``_PLAIN_TEXT``:
     admitting any one more character or shape to it fails a case here."""
