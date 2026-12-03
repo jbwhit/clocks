@@ -5081,9 +5081,9 @@ _OPTION_LINE = re.compile(r"#[\s\ufeff]*\|")
 # A cell option naming a caption or alt text; its one supported form is the
 # key alone on its line, then entries of ``_STRICT_ENTRY``.
 _CAPTION_KEY = re.compile(r"(?<![\w-])(?:fig-cap|fig-alt|tbl-cap|fig-subcap)(?![\w-])")
-# The two other options the story pages use, each written ``#| key:`` and its
-# value on the same line.
-_PLAIN_OPTION = re.compile(r"#\| (?:code-fold|renderings):(?: .*)?")
+# The two other option lines the story pages use, each exactly: no other
+# value has a reason to be on a guarded page.
+_PLAIN_OPTION = re.compile(r"#\| (?:code-fold: true|renderings: \[light, dark\])")
 _OPTION_KEY = re.compile(r"#\| [A-Za-z][\w-]*:")
 _STRICT_ENTRY = re.compile(r'#\|   - "([^"]*)"')
 # Quarto's one-line inline expression: a single backtick, ``{python}``, one
@@ -5115,14 +5115,30 @@ _LIST_MARKER = r"\(?(?:\d+|[A-Za-z]|[ivxlcdmIVXLCDM]+|#)[.)](?:[ \t]|$)"
 _TEXT_START = rf"(?!{_LIST_MARKER})(?:[^\W_]|[*_]{{1,3}}[^\s*_]|[\"'“‘(\[$`—])"
 _TEXT_LINE = re.compile(_TEXT_START)
 _HEADING_LINE = re.compile(r"#{1,6} \S")
+# A title, in front matter or on a callout: plain text. These are the two
+# strings a page hands to a parse that can make markup of them. Pandoc reads a
+# front matter title as Markdown and passes its raw HTML through, so a
+# ``<style>`` element there is a stylesheet. Quarto parses a callout's
+# ``title`` attribute as Markdown after Pandoc has decoded its entities, so
+# ``&lt;style&gt;`` there is one too; it also drops a list marker from that
+# title, and reads no div at all when the title starts with a space. (Each was
+# measured with Quarto 1.11.9.) So a title is words of ASCII letters, digits
+# and ``,?!'-``, one space apart, the first starting with a letter or digit:
+# no ``<``, ``>``, ``&``, ``*``, ``_``, bracket, brace, backtick, backslash,
+# double quote, ``$``, ``~``, ``^``, colon or period, and so no tag, entity,
+# emphasis, span, shortcode, list marker or YAML escape. The story pages'
+# titles held only letters, spaces and ``?`` when this was written.
+_PLAIN_WORD = "[A-Za-z0-9,?!'-]"
+_PLAIN_TEXT = rf"[A-Za-z0-9]{_PLAIN_WORD}*(?: {_PLAIN_WORD}+)*"
 # A fenced div's fence: only the forms the story pages use, each exactly.
-# A closer is a bare ``:::``; an opener is a note callout with a plain title,
-# which the digit scan reads as prose, or a clip description's id alone. Any
-# other class, attribute, word class or colon count is reported, since a div
-# can hide what it holds (``style``, ``.hidden``, ``.content-hidden``,
-# ``.content-visible``, ``when-format``, a collapsed callout).
+# A closer is a bare ``:::``; an opener is a note callout with a plain-text
+# title (``_PLAIN_TEXT``), which the digit scan reads as prose, or a clip
+# description's id alone. Any other class, attribute, word class or colon
+# count is reported, since a div can hide what it holds (``style``,
+# ``.hidden``, ``.content-hidden``, ``.content-visible``, ``when-format``, a
+# collapsed callout).
 _DIV_FENCE_LINE = re.compile(
-    r":::(?: \{(?:\.callout-note title=\"[^\"" + _MARKUP_CHARACTERS + r"]+\""
+    rf':::(?: \{{(?:\.callout-note title="{_PLAIN_TEXT}"'
     r"|#demo-[a-z0-9]+(?:-[a-z0-9]+)*-text)\})?$"
 )
 _BULLET_ITEM = re.compile(f"- (?={_TEXT_START})")
@@ -5252,9 +5268,10 @@ def _cell_problems(text: str) -> list[str]:
     alone, and each option line under it, up to the next option, an entry of
     ``_STRICT_ENTRY``: Quarto reads many other YAML forms, and
     ``_option_entries`` reads none of them. Every other option line must be
-    ``#| code-fold:`` or ``#| renderings:`` with its value (``_PLAIN_OPTION``):
-    any other key (``code-summary`` and ``lst-cap`` render text), a quoted
-    key (YAML decodes ``"fig-\\x63ap"``) or another prefix is reported. An
+    exactly ``#| code-fold: true`` or ``#| renderings: [light, dark]``
+    (``_PLAIN_OPTION``): any other value, any other key (``code-summary`` and
+    ``lst-cap`` render text), a quoted key (YAML decodes ``"fig-\\x63ap"``)
+    or another prefix is reported. An
     entry may hold no backslash, since YAML decodes ``\\t`` or ``\\xbd``
     before Pandoc reads the caption; no ``{python}``, which Quarto does not
     run in a caption, and no ``:::``, which the guard would read as a div
@@ -5285,7 +5302,10 @@ def _cell_problems(text: str) -> list[str]:
     return problems
 
 
-_OTHER_OPTION = "cell option other than code-fold, renderings, fig-cap and fig-alt"
+_OTHER_OPTION = (
+    "cell option other than code-fold: true, renderings: [light, dark], "
+    "fig-cap and fig-alt"
+)
 _RAW_BLOCK = "raw HTML block other than a canonical clip embed"
 
 
@@ -5327,20 +5347,24 @@ def _unsupported(construct: str, text: str) -> str:
     return f"unsupported Markdown: {construct}; rewrite {shown!r}"
 
 
-# The front matter lines the story pages use: a plain title, and redirect
-# aliases. Any other key could restyle or hide the page (``css``,
-# ``include-in-header``, ``format``) behind the guard's back.
-_FRONT_MATTER_LINE = re.compile(r'title: "[^"\\]+"|aliases:|  - [\w.-]+\.html')
+# The front matter lines the story pages use: a plain-text title
+# (``_PLAIN_TEXT``), and redirect aliases, each a lowercase slug. Any other
+# key could restyle or hide the page (``css``, ``include-in-header``,
+# ``format``) behind the guard's back, and so could markup in the title.
+_FRONT_MATTER_LINE = re.compile(
+    rf'title: "{_PLAIN_TEXT}"|aliases:|  - [a-z0-9]+(?:-[a-z0-9]+)*\.html'
+)
 
 
 def _front_matter_problems(text: str) -> list[str]:
-    """Report each front matter line other than a title or an alias."""
+    """Report each front matter line other than a plain-text title or an
+    alias."""
     found = _FRONT_MATTER.match(text)
     if found is None:
         return []
     lines = found.group(0).split("\n")[1:-2]
     return [
-        _unsupported("front matter other than a title and aliases", line)
+        _unsupported("front matter other than a plain-text title and aliases", line)
         for line in lines
         if not _FRONT_MATTER_LINE.fullmatch(line)
     ]
@@ -5655,9 +5679,12 @@ def test_prose_numbers_are_bound(page: str) -> None:
 
     - Masked blocks (``_reader_prose``): front matter, a leading ``---``
       block whose every line is a YAML key or is indented under one, and
-      whose lines are only ``title: "…"``, ``aliases:`` and ``  - <page>.html``
-      (``_front_matter_problems``; any other key, such as ``css`` or
-      ``format``, could restyle or hide the page); a fenced block that opens
+      whose lines are only ``title: "…"``, the title plain text
+      (``_PLAIN_TEXT``), ``aliases:`` and ``  - <slug>.html``, the slug
+      lowercase letters, digits and hyphens (``_front_matter_problems``; any
+      other key, such as ``css`` or ``format``, could restyle or hide the
+      page, and so could a ``<style>`` element in the title); a fenced block
+      that opens
       with exactly three backticks and ``{python}`` or ``{=html}`` at column
       0 and closes with exactly three backticks at column 0, with LF line
       endings and no run of three backticks in between, where an ``{=html}``
@@ -5670,8 +5697,8 @@ def test_prose_numbers_are_bound(page: str) -> None:
     - Cell options (``_cell_problems``): an option line is any line Quarto
       reads as one, ``#``, any whitespace, ``|``. Only four are allowed:
       ``#| fig-cap:`` and ``#| fig-alt:`` alone on their line, then entries
-      written ``#|   - "…"``, and ``#| code-fold:`` and ``#| renderings:``
-      with a value on their line. Any other form of those four, any other
+      written ``#|   - "…"``, and exactly ``#| code-fold: true`` and
+      ``#| renderings: [light, dark]``. Any other form of those four, any other
       key, a quoted key, another prefix and any other line under them is
       reported; so is a backslash in an entry, which YAML decodes before
       Pandoc reads it, a ``{python}`` or ``:::`` in an entry, and a markup
@@ -5679,8 +5706,10 @@ def test_prose_numbers_are_bound(page: str) -> None:
     - Lines, each starting at column 0 (``_paragraphs``): a blank line; an
       ATX heading, ``#`` to ``######`` and a space; a fenced div's fence
       from an allowlist (``_DIV_FENCE_LINE``): a closer is ``:::`` alone, and
-      an opener is exactly ``::: {.callout-note title="…"}``, the title free
-      of quotes and markup characters and read by the digit scan, or exactly
+      an opener is exactly ``::: {.callout-note title="…"}``, the title
+      plain text (``_PLAIN_TEXT``: words of ASCII letters, digits and
+      ``,?!'-``, one space apart, the first starting with a letter or digit)
+      and read by the digit scan, or exactly
       ``::: {#demo-<slug>-text}``, an id alone; a bullet, ``-`` and one
       space before running text, with continuation lines indented exactly
       two spaces; a line of running text
@@ -5714,17 +5743,38 @@ def test_prose_numbers_are_bound(page: str) -> None:
     not checked: Pandoc 3.13, as reviewed, reads ``$5%$`` and ``$$ 5 \\$$``
     as text, but the Pandoc 3.10 bundled with Quarto 1.11.9 still parses
     both as math.
-    Front matter must be a title and aliases; the guard does not parse YAML,
-    so it checks those lines' forms, not what Quarto makes of them.
+    Front matter must be a plain-text title and aliases; the guard does not
+    parse YAML, so it checks those lines' forms, not what Quarto makes of
+    them. A digit in that title is not scanned: front matter is masked.
     Text a reader cannot see is outside the subset only where the page
     itself would hide it: every div opener other than the two allowlisted
     forms (any ``style``, ``.hidden``, ``.content-hidden``,
     ``.content-visible``, ``when-format`` or ``unless-format``, another
     class or attribute, a word class, another colon count), raw HTML at a
     line start or inline, comments, attribute spans, raw blocks other than
-    a canonical embed, and front matter keys other than the two are all
-    reported (``test_the_guard_refuses_each_way_to_hide_text``). Site-wide
-    stylesheets and scripts are outside the page and outside this guard.
+    a canonical embed, front matter keys other than the two, and a title
+    that is not plain text are all reported
+    (``test_the_guard_refuses_each_way_to_hide_text``,
+    ``test_a_title_outside_plain_text_is_reported``). The two titles are
+    the places found where a page's text is parsed into markup a second
+    time. Elsewhere, as measured with Quarto 1.11.9, an entity-encoded tag
+    renders as text: in a heading, a paragraph, a bullet, a link's label, a
+    callout's body and a caption; in alt text it stays inside the ``alt``
+    attribute.
+
+    Threat model. The guard catches drift and honest mistakes in a page's
+    own source: a number left unbound, a construct outside the subset, text
+    put where a reader cannot see it. It does not defend against an author
+    who sets out to deceive, and three things are out of its reach.
+    Site-wide stylesheets and scripts and ``_quarto.yml`` can restyle or
+    hide any element of any page. What a cell's program or an inline
+    expression emits when it runs is not read here:
+    ``test_page_cells_are_exactly_pinned`` and
+    ``test_page_expressions_are_exactly_pinned`` pin both on a rewritten
+    page. And a new visible claim in fresh words, holding no digit and no
+    pinned phrase, is the prose reviewer's to catch.
+
+    A formula's TeX is scanned for digits and not otherwise read.
     A spelled-out number is invisible to the digit scan: the
     prose reviewer reads for spelled numbers that carry data. The guard checks
     values, not the units, signs or predicates around them. The source check
@@ -6692,8 +6742,15 @@ def test_prose_number_violations(
 
 
 _RAW_BLOCK_REPORT = _U + "raw HTML block other than a canonical clip embed; rewrite "
-_FRONT_MATTER_REPORT = _U + "front matter other than a title and aliases; rewrite "
+_FRONT_MATTER_REPORT = (
+    _U + "front matter other than a plain-text title and aliases; rewrite "
+)
 _HIDDEN = "Hidden 7.\n"
+# A callout whose title is a ``<style>`` element with every markup character
+# entity-encoded, so that only the plain-text rule refuses it.
+_ENCODED_STYLE_FENCE = (
+    '::: {.callout-note title="T&lt;style&gt;p&#123;display:none&#125;&lt;/style&gt;"}'
+)
 
 
 @pytest.mark.parametrize(
@@ -6769,6 +6826,38 @@ _HIDDEN = "Hidden 7.\n"
             _FRONT_MATTER_REPORT + "'format:'",
             id="front_matter_format",
         ),
+        # Titles: plain text only. Pandoc passes a front matter title's raw
+        # HTML through, and Quarto parses a callout title as Markdown after
+        # its entities are decoded, so each of these is a stylesheet that
+        # hides every paragraph (measured with Quarto 1.11.9).
+        pytest.param(
+            '---\ntitle: "T<style>p{display:none}</style>"\n---\n\n' + _HIDDEN,
+            _FRONT_MATTER_REPORT + """'title: "T<style>p{display:none}</style>"'""",
+            id="front_matter_title_with_a_style_element",
+        ),
+        pytest.param(
+            f"{_ENCODED_STYLE_FENCE}\nShown.\n:::\n\n{_HIDDEN}",
+            _LINE_START + repr(_ENCODED_STYLE_FENCE),
+            id="callout_title_with_an_encoded_style_element",
+        ),
+        # Refused by form, though not measured to hide anything: Quarto
+        # writes no alias into the page, takes only true or false for
+        # code-fold, and puts a renderings value in an escaped attribute.
+        pytest.param(
+            f'---\ntitle: "T"\naliases:\n  - old_*page*.html\n---\n\n{_HIDDEN}',
+            _FRONT_MATTER_REPORT + "'- old_*page*.html'",
+            id="alias_outside_a_slug",
+        ),
+        pytest.param(
+            f"```{{python}}\n#| code-fold: show\nx = 1\n```\n\n{_HIDDEN}",
+            _OTHER_OPTION_LINE + "'#| code-fold: show'",
+            id="code_fold_with_another_value",
+        ),
+        pytest.param(
+            f"```{{python}}\n#| renderings: [dark]\nx = 1\n```\n\n{_HIDDEN}",
+            _OTHER_OPTION_LINE + "'#| renderings: [dark]'",
+            id="renderings_with_another_value",
+        ),
         # Already refused before this round, kept as cases.
         pytest.param(
             'Shown [hidden]{style="display:none"} text.\n',
@@ -6805,8 +6894,79 @@ _HIDDEN = "Hidden 7.\n"
 def test_the_guard_refuses_each_way_to_hide_text(text: str, reported: str) -> None:
     """A guarded page has no construct that renders text hidden: a binder
     reading ``_visible_paragraphs`` would otherwise match text no reader
-    sees. Each case is one way Quarto or Pandoc can hide text."""
+    sees. Each case is one way Quarto or Pandoc can hide text, or, where its
+    comment says so, a form refused only because no page uses it."""
     assert reported in _prose_number_violations(text, ())
+
+
+# One title for each character a plain-text title may not hold, then the
+# shapes it may not have: a leading, trailing or doubled space, a list
+# marker, a title of punctuation alone, an empty one.
+_REFUSED_TITLE_CHARACTERS = (
+    '<>&*_[]{}`\\"$~^@#|:;()=+/%.\t'
+    "\N{NO-BREAK SPACE}\N{RIGHT SINGLE QUOTATION MARK}"
+    "\N{EN DASH}\N{EM DASH}\N{LATIN SMALL LETTER E WITH ACUTE}"
+)
+_REFUSED_TITLES = [
+    *(f"Two{character}masses" for character in _REFUSED_TITLE_CHARACTERS),
+    " Two",
+    "Two ",
+    "Two  masses",
+    "- Two",
+    "-Two",
+    "?",
+    "",
+]
+
+
+@pytest.mark.parametrize(
+    "title",
+    _REFUSED_TITLES,
+    ids=[
+        "_".join(f"U+{ord(character):04X}" for character in title) or "empty"
+        for title in _REFUSED_TITLES
+    ],
+)
+def test_a_title_outside_plain_text_is_reported(title: str) -> None:
+    """A front matter title and a callout title are both ``_PLAIN_TEXT``:
+    admitting any one more character or shape to it fails a case here."""
+    fence = f'::: {{.callout-note title="{title}"}}'
+    front = f'title: "{title}"'
+    assert _LINE_START + repr(fence) in _prose_number_violations(
+        f"{fence}\nShown.\n:::\n", ()
+    )
+    assert _FRONT_MATTER_REPORT + repr(front) in _prose_number_violations(
+        f"---\n{front}\n---\n\nShown.\n", ()
+    )
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        # The story pages' titles when the rule was written, then the callouts'.
+        "Clocks as Gravimeters",
+        "One Clock Is Not Enough",
+        "The Search",
+        "Where to Put the Clocks",
+        "Point or Blob?",
+        "Two Hidden Masses",
+        "How Many Masses?",
+        "Gravitational Echolocation",
+        "One number per clock",
+        "The noise floor",
+        "The question behind the question",
+        "Reproduce",
+        # Every kind of character the rule admits beyond letters and spaces.
+        "It's 7-sided, right? Yes!",
+    ],
+)
+def test_a_plain_text_title_is_accepted(title: str) -> None:
+    found = _prose_number_violations(
+        f'---\ntitle: "{title}"\n---\n\n'
+        f'::: {{.callout-note title="{title}"}}\nShown.\n:::\n',
+        (),
+    )
+    assert [message for message in found if message.startswith(_U)] == []
 
 
 @pytest.mark.parametrize(
