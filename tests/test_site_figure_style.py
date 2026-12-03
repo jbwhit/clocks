@@ -221,9 +221,8 @@ REPLAY_EMBEDS: dict[str, tuple[Embed, ...]] = {
             "Animation: the head locating an exterior mass",
             "The echolocation demo, one simulated run. Center: the head, its "
             "clocks, the cloud and the true mass (ring). Upper left: the whole "
-            "search box. Lower left: the fitted readings against the observed "
-            "ones: agreement with the readings used in the fit, not a test on new "
-            "data. Right: the four estimates after each observation.",
+            "search box. Lower left: the fitted readings against the observed ones "
+            "that the fit used. Right: the four estimates after each observation.",
         ),
     ),
 }
@@ -1942,14 +1941,56 @@ def _sentences_model_comparison(replay: Replay) -> list[str]:
 
 
 def _sentences_echolocation(replay: Replay) -> list[str]:
-    lo, hi = replay.meta["prior_ranges"][0]
+    """Every sentence of the echolocation description, in order (a whole
+    description)."""
+    ranges = replay.meta["prior_ranges"]
+    assert ranges[0] == ranges[1] == ranges[2]  # a cube, "on a side"
+    lo, hi = ranges[0]
+    cloud = replay.arrays["cloud"][0]
+    for j in range(3):
+        # "reaching near every side of it": in each of x, y and z the dots reach
+        # within 5% of both ends (the overview draws x and z; y is checked too)
+        assert cloud[:, j].min() - lo < 0.05 * (hi - lo)
+        assert hi - cloud[:, j].max() < 0.05 * (hi - lo)
     weight = replay.arrays["weight_in_view"]
+    shown = f"{100 * weight[1:].min():.1f}"
+    # "After every reading the clip shows N%": the clip prints each row's share
+    # to one decimal, and every row after the first reading prints the same
+    assert {f"{100 * share:.1f}" for share in weight[1:]} == {shown}
+    # "nearly all of it moves there with the first reading"
+    assert weight[1] > 0.99
+    # "each reading is a clock's rate minus the mean of all the clocks' rates":
+    # every row of readings sums to zero
+    np.testing.assert_allclose(replay.arrays["observations"].sum(axis=1), 0, atol=1e-12)
+    traces = COUNT[len(replay.meta["param_names"])]
     return [
-        f"Before any reading the dots fill the whole search box, {hi - lo:g} units "
-        f"on a side, and only {100 * weight[0]:.1f}% of the prior lies inside the "
-        "close view around the head.",
-        f"where {100 * weight[1:].min():.1f}% of its weight stays",
+        # checked: the cube and span assertions above; the share is row 0's
+        f"Before any reading the dots spread over the search box, {hi - lo:g} units "
+        "on a side, reaching near every side of it, and only "
+        f"{100 * weight[0]:.1f}% of the prior lies inside the close view around the "
+        "head.",
+        # checked: the share assertions above
+        f"After every reading the clip shows {shown}% of the cloud's weight inside "
+        "the close view: nearly all of it moves there with the first reading.",
+        # structural: the overview panel, the cloud's x and z with the view's
+        # square on it
+        "The small panel at the upper left shows the whole search box from the "
+        "side, in x and z, with the close view marked as a square.",
+        # structural: what the clip redraws as readings arrive; the trace count
+        # is one per parameter, and the camera turns less than a full circle
+        "As readings arrive, the title counts them, the cloud is redrawn after "
+        "each one, the camera turns part of the way around the head, and each of "
+        f"the {traces} traces on the right grows by one point per reading.",
+        # structural, and checked for what a reading is: the zero-sum assertion
+        # above
+        "The panel at the lower left draws, for each clock, the fitted reading "
+        "against the mean of the readings observed so far, which the fit used, "
+        "beside a diagonal line where the two would be equal; each reading is a "
+        "clock's rate minus the mean of all the clocks' rates.",
+        # checked: built from the archive's last row and its truth
         _run_ends(replay) + _against_true_values(replay),
+        # checked: _run_ends prints the final row's standard deviations
+        "Each ± is one standard deviation of the final cloud.",
     ]
 
 
@@ -1982,6 +2023,7 @@ WHOLE_DESCRIPTION_CLIPS = frozenset(
         "demo_multi_mass",
         "demo_multi_mass_2d",
         "demo_model_comparison",
+        "demo_echolocation_3d",
     }
 )
 
@@ -2163,6 +2205,76 @@ def test_the_model_caption_is_the_archives() -> None:
     )
     (embed,) = REPLAY_EMBEDS["story/how-many-masses.qmd"]
     assert embed.caption == expected
+
+
+def test_the_echolocation_caption_is_the_archives() -> None:
+    """Only this catches the echolocation caption naming the wrong number of
+    estimates; the rest of it is structural, saying what each panel draws.
+    "Ring" is the truth's marker in ``clocks._clip_echo``; the fitted-against-
+    observed panel claims no agreement, which nothing measures."""
+    replay = load_replay(ARCHIVES / "demo_echolocation_3d.npz")
+    expected = (
+        "The echolocation demo, one simulated run. Center: the head, its clocks, "
+        "the cloud and the true mass (ring). Upper left: the whole search box. "
+        "Lower left: the fitted readings against the observed ones that the fit "
+        f"used. Right: the {COUNT[len(replay.meta['param_names'])]} estimates after "
+        "each observation."
+    )
+    (embed,) = REPLAY_EMBEDS["story/gravitational-echolocation.qmd"]
+    assert embed.caption == expected
+
+
+# Counts as page 8's lead-in spells them.
+_PAGE_8_WORDS = {2: "two", 80: "eighty"}
+
+
+def _page_8_section(heading: str) -> list[str]:
+    """The body paragraphs under one of page 8's ``##`` headings, up to the
+    next heading (``_body_paragraphs``: no caption or alt entry is among them)."""
+    body = _body_paragraphs(SITE / "story/gravitational-echolocation.qmd")
+    title = f"## {heading}"
+    assert body.count(title) == 1, title
+    start = body.index(title) + 1
+    end = next(
+        (i for i in range(start, len(body)) if body[i].startswith("#")), len(body)
+    )
+    return body[start:end]
+
+
+def test_the_echolocation_lead_in_is_the_archives() -> None:
+    """Only this ties the paragraph before the clip to the run it introduces:
+    the range in circumradii, which is the range study's closest; a direction
+    off every axis; the observation count; and a camera that turns less than
+    a full circle (``clocks._clip_echo.TURN``). The paragraph opens its
+    section, and its two counts are read once on the page."""
+    from clocks._clip_echo import TURN
+    from clocks._echo_study import load_study
+    from clocks._scenarios import ECHO_R_HEAD
+
+    replay = load_replay(ARCHIVES / "demo_echolocation_3d.npz")
+    position = replay.arrays["true_params"][:3]
+    range_r = float(np.linalg.norm(position)) / ECHO_R_HEAD
+    assert range_r == pytest.approx(round(range_r), rel=1e-12)
+    # "the closest range of the range study"
+    study = load_study(REPO / "assets" / "echolocation_range_study.json")
+    assert round(range_r) == min(study["ranges"])
+    # "off-axis": no component of the direction is 0 or ±1
+    direction = position / np.linalg.norm(position)
+    assert np.all(np.abs(direction) > 1e-6)
+    assert np.all(np.abs(direction) < 1 - 1e-6)
+    # "part of the way around the head"
+    assert 0 < TURN < 360
+    lead_in = (
+        f"The demo places the mass at {_PAGE_8_WORDS[round(range_r)]} circumradii, "
+        "off-axis, and shows "
+        f"{_PAGE_8_WORDS[replay.meta['n_observations']]} differential observations "
+        "while the camera turns part of the way around the head. It is a single run "
+        "at the closest range of the range study below."
+    )
+    assert _page_8_section("Watching the head lock on")[0] == lead_in
+    everything = _visible_paragraphs(SITE / "story/gravitational-echolocation.qmd")
+    assert _read_count(everything, "circumradii, off-axis") == 1
+    assert _read_count(everything, "differential observations") == 1
 
 
 def test_the_1d_page_says_how_many_dots_are_shown() -> None:

@@ -103,26 +103,32 @@ components as independent would give the wrong absolute
 
 The demo places the mass at two circumradii, off-axis, and shows eighty
 differential observations while the camera turns part of the way around the
-head. It is a single run at the closest, most favorable range.
+head. It is a single run at the closest range of the range study below.
 
 ```{=html}
 <figure class="replay">
 <video class="light-content" aria-label="Animation: the head locating an exterior mass" aria-describedby="demo-echolocation-3d-text" src="../media/demo_echolocation_3d.light.mp4" poster="../media/demo_echolocation_3d.light.png" width="750" height="550" controls playsinline preload="none"></video>
 <video class="dark-content" aria-label="Animation: the head locating an exterior mass" aria-describedby="demo-echolocation-3d-text" src="../media/demo_echolocation_3d.dark.mp4" poster="../media/demo_echolocation_3d.dark.png" width="750" height="550" controls playsinline preload="none"></video>
-<figcaption>The echolocation demo, one simulated run. Center: the head, its clocks, the cloud and the true mass (ring). Upper left: the whole search box. Lower left: the fitted readings against the observed ones: agreement with the readings used in the fit, not a test on new data. Right: the four estimates after each observation.</figcaption>
+<figcaption>The echolocation demo, one simulated run. Center: the head, its clocks, the cloud and the true mass (ring). Upper left: the whole search box. Lower left: the fitted readings against the observed ones that the fit used. Right: the four estimates after each observation.</figcaption>
 </figure>
 ```
 
 ::: {#demo-echolocation-3d-text}
-Before any reading the dots fill the whole search box, 32 units on a side, and
-only 0.4% of the prior lies inside the close view around the head. The first
-reading collapses the cloud into that view, where 100.0% of its weight stays;
-the small panel of the whole box shows one cluster where the box was full.
-After 80 readings the run ends at x = 0.98 ± 0.02, y = 1.46 ± 0.02,
-z = 2.93 ± 0.03 and M = 0.078 ± 0.002, against true values of 0.99, 1.48, 2.97
-and 0.080. Each ± is one standard deviation of the final cloud. The panel of
-fitted against observed readings shows agreement with the readings used in the
-fit, not a test on new data.
+Before any reading the dots spread over the search box, 32 units on a side,
+reaching near every side of it, and only 0.4% of the prior lies inside the
+close view around the head. After every reading the clip shows 100.0% of the
+cloud's weight inside the close view: nearly all of it moves there with the
+first reading. The small panel at the upper left shows the whole search box
+from the side, in x and z, with the close view marked as a square. As readings
+arrive, the title counts them, the cloud is redrawn after each one, the camera
+turns part of the way around the head, and each of the four traces on the
+right grows by one point per reading. The panel at the lower left draws, for
+each clock, the fitted reading against the mean of the readings observed so
+far, which the fit used, beside a diagonal line where the two would be equal;
+each reading is a clock's rate minus the mean of all the clocks' rates. After
+80 readings the run ends at x = 0.98 ± 0.02, y = 1.46 ± 0.02, z = 2.93 ± 0.03
+and M = 0.078 ± 0.002, against true values of 0.99, 1.48, 2.97 and 0.080. Each
+± is one standard deviation of the final cloud.
 :::
 
 ## How far does the sense reach?
