@@ -16,9 +16,9 @@ by-product of running, and that estimate carries sampling noise of its own.
 
 Start with a case whose answer key is simple: a single mass at $x = 1.5$,
 with $M = 0.05$, read by the same clocks, with the same noise and as many
-observations, as the two-mass case below. The readings are simulated once and
-then held fixed, and the comparison is run many times on them, each run with a
-different seed for the filter's own randomness. So the strips below show the
+observations, as the two-mass case below. Each case uses one fixed simulated
+dataset, and the comparison is run many times on it, each run with a different
+seed for the filter's own randomness. So the strips below show the
 estimated support for each count on this one dataset, and how it varies with
 that randomness; they do not show how often fresh data would mislead. Both
 budgets are finite-particle estimates: the main runs, and four runs with ten

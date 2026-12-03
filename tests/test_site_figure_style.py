@@ -2775,9 +2775,6 @@ FORBIDDEN_PHRASES = (
     "recovery rate",
 )
 _INLINE = re.compile(r"(?<!`)`\{python\}[ \t]([^`\s](?:[^`\n]*[^`\s])?)`")
-_DESCRIPTION_DIV = re.compile(
-    r"^::: \{#demo-model-comparison-text\}\n.*?^:::[ \t]*$", re.MULTILINE | re.DOTALL
-)
 
 
 def _bound_names(tree: ast.AST) -> list[str]:
@@ -2888,33 +2885,18 @@ def test_page_7_computes_each_study_before_using_it() -> None:
     assert order == sorted(set(order))
 
 
-def _page_7_prose() -> str:
-    """Page 7 from its "One mass" heading on, as whitespace-normalised prose.
-
-    The clip's block and description, every ``{python}`` cell and every inline
-    expression are left out; case is kept.
-    """
-    text = (SITE / PAGE_7).read_text(encoding="utf-8")
-    heading = "\n## One mass\n"
-    assert text.count(heading) == 1
-    text = text[text.index(heading) :]
-    (embed,) = REPLAY_EMBEDS[PAGE_7]
-    block = _embed_block(embed, PAGE_7)
-    assert text.count(block) == 1
-    text = text.replace(block, "\n")
-    text, count = _DESCRIPTION_DIV.subn("\n", text)
-    assert count == 1
-    text = _INLINE.sub(" ", _masked_cells(text))
-    return " ".join(text.split())
-
-
 def test_page_7_new_prose_makes_no_exact_claim() -> None:
-    prose = _page_7_prose()
-    assert prose.count(CLOSING_SENTENCE) == 1
-    assert "can be punished by arithmetic" in prose
-    rest = prose.replace(CLOSING_SENTENCE, " ").casefold()
-    for phrase in ("exact posterior", *FORBIDDEN_PHRASES):
-        assert phrase not in rest, phrase
+    """The closing sentence is body prose, and the only place on the page,
+    captions and alt text included, that says "exact posterior"; no forbidden
+    phrase is read anywhere. Counts are of words as read (``_read_count``)."""
+    body = _body_paragraphs(SITE / PAGE_7)
+    everything = _visible_paragraphs(SITE / PAGE_7)
+    assert CLOSING_SENTENCE in body
+    assert _read_count(everything, CLOSING_SENTENCE) == 1
+    assert _read_count(everything, "exact posterior") == 1
+    assert _read_count(body, "can be punished by arithmetic") == 1
+    for phrase in FORBIDDEN_PHRASES:
+        assert _read_count(everything, phrase) == 0, phrase
 
 
 REAL_ALT = check_site_figures.EXPECTED_ALT
@@ -2968,8 +2950,32 @@ def test_page_7_copy_counts_follow_the_study_constants() -> None:
             assert diamonds in alt, alt
             true_count = _PAGE_7_WORDS[case.true_k]
             assert alt.endswith(f" The true count is {true_count}."), alt
-    budgets = f"the main runs, and {tenfold} runs with {ratio} times the particles."
-    assert _read_count(_page_7_section("One mass"), budgets) == 1
+    # The body states the budgets once, at the end of the section's opening
+    # paragraph: a restatement elsewhere cannot stand in for a wrong original.
+    budgets = (
+        "Both budgets are finite-particle estimates: the main runs, and "
+        f"{tenfold} runs with {ratio} times the particles."
+    )
+    assert _page_7_section("One mass")[0].endswith(budgets)
+    everything = _visible_paragraphs(SITE / PAGE_7)
+    assert _read_count(everything, f"runs with {ratio} times the particles") == 1
+
+
+def test_page_7_one_mass_truth_opens_its_section() -> None:
+    """Only this keeps the one-mass truth in body prose a reader sees. Its
+    ``PROSE_NUMBERS`` rows read ``$x = …$`` and ``$M = …$`` from
+    ``one_mass_case()``, but the guard reads captions too, even on a cell that
+    draws nothing, where Quarto renders none. So the One mass section's first
+    body paragraph must open with both, and its anchor is read once on the
+    page, captions and alt text included."""
+    truth = one_mass_case().truth
+    opening = (
+        "Start with a case whose answer key is simple: a single mass at "
+        f"$x = {float(truth.positions[0, 0])}$, with $M = {float(truth.masses[0])}$,"
+    )
+    assert _page_7_section("One mass")[0].startswith(opening)
+    everything = _visible_paragraphs(SITE / PAGE_7)
+    assert _read_count(everything, "a case whose answer key is simple") == 1
 
 
 def test_page_7_one_mass_is_ruled_out_in_the_clip() -> None:
@@ -2992,8 +2998,13 @@ def test_page_7_one_mass_is_ruled_out_in_the_clip() -> None:
         "below one in a million after every observation. Between two and three, "
         "the runs below show what they estimate."
     )
-    assert paragraph in _page_7_section("Two masses")
-    assert _read_count(_visible_paragraphs(SITE / PAGE_7), "one in a million") == 1
+    # The section's opening body paragraph, at that position: a copy later in
+    # the section cannot stand in for a changed original, and the bound and
+    # its subject are read once on the page, captions and alt text included.
+    assert _page_7_section("Two masses")[0] == paragraph
+    everything = _visible_paragraphs(SITE / PAGE_7)
+    assert _read_count(everything, "one in a million") == 1
+    assert _read_count(everything, "estimated posterior probability of one mass") == 1
 
 
 def test_page_7_geometry_note_is_the_scenarios() -> None:
@@ -3014,10 +3025,13 @@ def test_page_7_geometry_note_is_the_scenarios() -> None:
         "the same $x$ as one of the clocks, though not on it: the clocks sit off the "
         f"track, at a perpendicular distance of ${offset}$.)"
     )
-    assert note in _page_7_section("Two masses")
-    assert (
-        _read_count(_visible_paragraphs(SITE / PAGE_7), "perpendicular distance") == 1
-    )
+    # The one body paragraph holding the note is the note, and the note is
+    # read once on the page, so no caption or later copy can stand in for it.
+    section = _page_7_section("Two masses")
+    assert [block for block in section if "geometric note" in block] == [note]
+    everything = _visible_paragraphs(SITE / PAGE_7)
+    assert _read_count(everything, "geometric note") == 1
+    assert _read_count(everything, "perpendicular distance") == 1
 
 
 def test_page_7_prose_manifest_has_seven_patterns() -> None:
