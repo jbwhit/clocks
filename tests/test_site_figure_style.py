@@ -95,6 +95,15 @@ from clocks._clips import CLIP_HEIGHTS
 from clocks._figures import PROFILE_BAND, trace_decimals
 from clocks._grid_posterior import clock_array_of, twin_of_truth
 from clocks._labels_figure import label_average_sentence
+from clocks._model_study import (
+    MAIN_PARTICLES,
+    MAIN_SEEDS,
+    MODEL_KS,
+    TENFOLD_PARTICLES,
+    TENFOLD_SEEDS,
+    one_mass_case,
+    two_mass_case,
+)
 from clocks._population_study import (
     PopulationStudy,
     bands_sentence,
@@ -2758,14 +2767,6 @@ PAGE_7_PLOT_BODY = (
 CLOSING_SENTENCE = (
     "These runs leave the exact posterior ranking of two masses against three open."
 )
-ALLOWED_VALUES = ("$x = 1.5$", "$M = 0.05$", "$x = 3.0$")
-NUMBER_LITERALS = (
-    re.compile(r"\d*\.\d+"),  # a decimal
-    re.compile(r"\d+\s*/\s*\d+"),  # a fraction
-    re.compile(r"\d+(?:\.\d+)?\s*\\?%"),  # a percent, TeX's or not
-    re.compile(r"\d+(?:\.\d+)?[eE][-+]?\d+"),  # scientific notation
-    re.compile(r"\d+\s+of\s+(?:the\s+)?\d+"),  # a hardcoded count of runs
-)
 FORBIDDEN_PHRASES = (
     "is the answer",
     "the right answer",
@@ -2907,43 +2908,6 @@ def _page_7_prose() -> str:
     return " ".join(text.split())
 
 
-def _number_literals(prose: str) -> list[str]:
-    for value in ALLOWED_VALUES:
-        prose = prose.replace(value, " ")
-    return [
-        match.group(0)
-        for pattern in NUMBER_LITERALS
-        for match in pattern.finditer(prose)
-    ]
-
-
-def test_page_7_new_prose_has_no_number_literal() -> None:
-    assert _number_literals(_page_7_prose()) == []
-
-
-@pytest.mark.parametrize(
-    ("literal", "pattern"),
-    [
-        ("0.64", 0),
-        (".35", 0),
-        ("2/3", 1),
-        ("1 / 3", 1),
-        ("40%", 2),
-        ("$40\\%$", 2),
-        ("9e-1", 3),
-        ("3 of 4", 4),
-    ],
-)
-def test_the_number_patterns_catch_each_literal(literal: str, pattern: int) -> None:
-    assert NUMBER_LITERALS[pattern].search(f"it ran {literal} here")
-    assert _number_literals(f"it ran {literal} here")
-
-
-@pytest.mark.parametrize("value", ALLOWED_VALUES)
-def test_the_number_patterns_pass_the_allowed_values(value: str) -> None:
-    assert _number_literals(f"a mass at {value} here") == []
-
-
 def test_page_7_new_prose_makes_no_exact_claim() -> None:
     prose = _page_7_prose()
     assert prose.count(CLOSING_SENTENCE) == 1
@@ -2957,25 +2921,103 @@ REAL_ALT = check_site_figures.EXPECTED_ALT
 REAL_PROSE = check_site_figures.EXPECTED_PROSE
 
 
-def test_page_7_copy_counts_follow_the_study_constants() -> None:
-    from clocks._model_study import (
-        MAIN_PARTICLES,
-        MAIN_SEEDS,
-        TENFOLD_PARTICLES,
-        TENFOLD_SEEDS,
-    )
+# Page 7's counts as its alt text and prose spell them.
+_PAGE_7_WORDS = {1: "one", 2: "two", 3: "three", 4: "four", 10: "ten"}
 
-    assert TENFOLD_PARTICLES == 10 * MAIN_PARTICLES
-    assert len(TENFOLD_SEEDS) == 4
-    phrase = f"{len(MAIN_SEEDS)} at {MAIN_PARTICLES:,} particles"
-    for cell in _plot_cells(SITE / PAGE_7):
-        for option in ("fig-cap", "fig-alt"):
-            entries = _option_entries(cell, option)
-            assert len(entries) == 2, (option, entries)
-            for entry in entries:
-                assert phrase in entry, (option, entry)
-                assert "ten times the particles" in entry, (option, entry)
-                assert "four runs" in entry, (option, entry)
+
+def _page_7_section(heading: str) -> list[str]:
+    """The body paragraphs under one of page 7's ``##`` headings, up to the
+    next heading (``_body_paragraphs``: no caption or alt entry is among them)."""
+    body = _body_paragraphs(SITE / PAGE_7)
+    title = f"## {heading}"
+    assert body.count(title) == 1, title
+    start = body.index(title) + 1
+    end = next(
+        (i for i in range(start, len(body)) if body[i].startswith("#")), len(body)
+    )
+    return body[start:end]
+
+
+def test_page_7_copy_counts_follow_the_study_constants() -> None:
+    """Only this ties the plot cells' captions and alt text to the study:
+    the main runs and their budget, the tenfold runs and their ratio, the
+    candidate counts, and each cell's true count from its case, in cell order
+    (``one_mass_case()``, then ``two_mass_case()``, as
+    ``test_page_7_computes_each_study_before_using_it`` pins). It also ties the
+    body's "four runs with ten times the particles" to the same constants."""
+    assert TENFOLD_PARTICLES % MAIN_PARTICLES == 0
+    ratio = _PAGE_7_WORDS[TENFOLD_PARTICLES // MAIN_PARTICLES]
+    tenfold = _PAGE_7_WORDS[len(TENFOLD_SEEDS)]
+    main = f"{len(MAIN_SEEDS)} at {MAIN_PARTICLES:,} particles"
+    diamonds = f"Diamonds are the {tenfold} runs at {ratio} times the particles."
+    candidates = _listing([_PAGE_7_WORDS[k] for k in MODEL_KS])
+    cases = (one_mass_case(), two_mass_case())
+    cells = _plot_cells(SITE / PAGE_7)
+    assert len(cells) == len(cases)
+    for cell, case in zip(cells, cases, strict=True):
+        captions = _option_entries(cell, "fig-cap")
+        alts = _option_entries(cell, "fig-alt")
+        assert len(captions) == len(alts) == 2, (captions, alts)
+        for caption in captions:
+            assert f"Circles are the main runs, {main}," in caption, caption
+            assert diamonds in caption, caption
+            assert caption.endswith(f" Truth is K={case.true_k}."), caption
+        for alt in alts:
+            assert f"For each candidate count, {candidates} masses," in alt, alt
+            assert f"Circles are the main runs, {main}," in alt, alt
+            assert diamonds in alt, alt
+            true_count = _PAGE_7_WORDS[case.true_k]
+            assert alt.endswith(f" The true count is {true_count}."), alt
+    budgets = f"the main runs, and {tenfold} runs with {ratio} times the particles."
+    assert _read_count(_page_7_section("One mass"), budgets) == 1
+
+
+def test_page_7_one_mass_is_ruled_out_in_the_clip() -> None:
+    """Only this ties the "Two masses" section's claim about one mass to the
+    animated run: in the archive the page embeds, the estimated posterior
+    probability of one mass is below one in a million after every observation
+    (measured: at most 5.1e-7, after the first, and 0 at the end)."""
+    (embed,) = REPLAY_EMBEDS[PAGE_7]
+    replay = load_replay(ARCHIVES / f"{embed.clip}.npz")
+    ks = [int(k) for k in replay.arrays["model_ks"]]
+    posterior = replay.arrays["model_posterior"]
+    # "the truth holds two masses"; row 0 is the prior, then one row per
+    # observation, so rows 1 on are "after every observation"
+    assert replay.meta["true_k"] == 2
+    assert len(posterior) == replay.meta["n_observations"] + 1
+    assert posterior[1:, ks.index(1)].max() < 1e-6  # "below one in a million"
+    paragraph = (
+        "Now the truth holds two masses, and the scenario is the one animated "
+        "below. In that run, the estimated posterior probability of one mass is "
+        "below one in a million after every observation. Between two and three, "
+        "the runs below show what they estimate."
+    )
+    assert paragraph in _page_7_section("Two masses")
+    assert _read_count(_visible_paragraphs(SITE / PAGE_7), "one in a million") == 1
+
+
+def test_page_7_geometry_note_is_the_scenarios() -> None:
+    """Only this ties the geometry note to the two-mass scenario: its second
+    mass shares the x of one of the archive's clocks, on a line of clocks, and
+    the clocks sit the archive's ``track_offset`` off the track, so not on it."""
+    replay = load_replay(ARCHIVES / "demo_model_comparison.npz")
+    positions = two_mass_case().truth.positions
+    clock_positions = replay.arrays["clock_positions"]
+    assert positions.shape[1] == clock_positions.shape[1] == 1  # x is the place
+    np.testing.assert_array_equal(positions[:, 0], replay.arrays["true_params"][:2])
+    second = float(positions[1, 0])
+    assert second in clock_positions[:, 0].tolist()  # "the same $x$ as a clock"
+    offset = float(replay.meta["track_offset"])
+    assert offset == 1.0  # "though not on it": the clocks sit off the track
+    note = (
+        f"(One geometric note: this scenario keeps the second mass at $x = {second}$, "
+        "the same $x$ as one of the clocks, though not on it: the clocks sit off the "
+        f"track, at a perpendicular distance of ${offset}$.)"
+    )
+    assert note in _page_7_section("Two masses")
+    assert (
+        _read_count(_visible_paragraphs(SITE / PAGE_7), "perpendicular distance") == 1
+    )
 
 
 def test_page_7_prose_manifest_has_seven_patterns() -> None:
@@ -5189,7 +5231,7 @@ class ProseNumber(NamedTuple):
 PROSE_NUMBER_PAGES = (
     pytest.param("story/point-or-blob.qmd"),
     pytest.param("story/two-hidden-masses.qmd"),
-    pytest.param("story/how-many-masses.qmd", marks=pytest.mark.skip(reason="Task 9")),
+    pytest.param("story/how-many-masses.qmd"),
     pytest.param(
         "story/gravitational-echolocation.qmd",
         marks=pytest.mark.skip(reason="Task 10"),
@@ -5226,7 +5268,45 @@ PROSE_NUMBERS: dict[str, tuple[ProseNumber, ...]] = {
             BoundBy("test_superposition_text_is_the_cells_numbers"),
         ),
     ),
-    "story/how-many-masses.qmd": (),
+    # The one-mass case's truth, read from its scenario as the page writes it;
+    # the geometry note's two numbers and the plot cells' copy counts, each
+    # pinned with the words around it by a dedicated test.
+    "story/how-many-masses.qmd": (
+        ProseNumber(
+            "Start with a case whose answer key is simple",
+            "$x = 1.5$",
+            lambda: f"$x = {float(one_mass_case().truth.positions[0, 0])}$",
+        ),
+        ProseNumber(
+            "Start with a case whose answer key is simple",
+            "$M = 0.05$",
+            lambda: f"$M = {float(one_mass_case().truth.masses[0])}$",
+        ),
+        ProseNumber(
+            "One geometric note",
+            "$x = 3.0$",
+            BoundBy("test_page_7_geometry_note_is_the_scenarios"),
+        ),
+        ProseNumber(
+            "One geometric note",
+            "$1.0$",
+            BoundBy("test_page_7_geometry_note_is_the_scenarios"),
+        ),
+        *(
+            ProseNumber(
+                anchor,
+                literal,
+                BoundBy("test_page_7_copy_counts_follow_the_study_constants"),
+            )
+            for anchor, literals in (
+                ("One mass: the estimated probability", ("30", "2,000", "K=1")),
+                ("Strip chart for the one-mass case", ("30", "2,000")),
+                ("Two masses: the estimated probability", ("30", "2,000", "K=2")),
+                ("Strip chart for the two-mass case", ("30", "2,000")),
+            )
+            for literal in literals
+        ),
+    ),
     "story/gravitational-echolocation.qmd": (),
 }
 
