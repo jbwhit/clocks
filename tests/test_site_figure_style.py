@@ -3952,10 +3952,11 @@ def test_superposition_text_is_the_cells_numbers() -> None:
     )
     paragraphs = _visible_paragraphs(_PAGE_6)
     assert gap_paragraph in paragraphs
-    assert sum(paragraph.endswith(lead_in) for paragraph in paragraphs) == 1
     # The gap's statistic is named in that one paragraph and nowhere else, so
-    # no other sentence can restate it for another statistic.
+    # no other sentence can restate it for another statistic; the lead-in
+    # occurs once in all the visible prose, wherever a copy would sit.
     visible = " ".join(paragraphs)
+    assert visible.count(lead_in) == 1
     assert visible.count("noise standard deviation") == 1
     assert visible.count("nearly three") == 1
 
@@ -3970,9 +3971,9 @@ def _visible_paragraphs(path: Path) -> list[str]:
     construct that could hide a block a binder would otherwise accept.
     """
     text = _guarded_source(path)
-    paragraphs, problems = _paragraphs(_reader_prose(text))
-    problems += [found for block in paragraphs for found in _inline_problems(block)]
-    assert problems == [], problems
+    found = _prose_number_violations(text, ())
+    assert [message for message in found if message.startswith(_U)] == []
+    paragraphs, _ = _paragraphs(_reader_prose(text))
     return [block.replace(_EXPRESSION_MARK, " ") for block in paragraphs]
 
 
@@ -5114,7 +5115,16 @@ _LIST_MARKER = r"\(?(?:\d+|[A-Za-z]|[ivxlcdmIVXLCDM]+|#)[.)](?:[ \t]|$)"
 _TEXT_START = rf"(?!{_LIST_MARKER})(?:[^\W_]|[*_]{{1,3}}[^\s*_]|[\"'“‘(\[$`—])"
 _TEXT_LINE = re.compile(_TEXT_START)
 _HEADING_LINE = re.compile(r"#{1,6} \S")
-_DIV_FENCE_LINE = re.compile(rf":{{3,}}(?: ?\{{[^{_MARKUP_CHARACTERS}]*\}})?[ \t]*$")
+# A fenced div's fence: only the forms the story pages use, each exactly.
+# A closer is a bare ``:::``; an opener is a note callout with a plain title,
+# which the digit scan reads as prose, or a clip description's id alone. Any
+# other class, attribute, word class or colon count is reported, since a div
+# can hide what it holds (``style``, ``.hidden``, ``.content-hidden``,
+# ``.content-visible``, ``when-format``, a collapsed callout).
+_DIV_FENCE_LINE = re.compile(
+    r":::(?: \{(?:\.callout-note title=\"[^\"" + _MARKUP_CHARACTERS + r"]+\""
+    r"|#demo-[a-z0-9]+(?:-[a-z0-9]+)*-text)\})?$"
+)
 _BULLET_ITEM = re.compile(f"- (?={_TEXT_START})")
 _ITEM_CONTINUATION = re.compile(f"  (?={_TEXT_START})")
 _BACKTICKS = re.compile(r"`+")
@@ -5131,6 +5141,15 @@ _LINK = re.compile(rf"(?<!!)\[[^\[\]\s][^\[\]]*(\]\(((?:{_URL}|\({_URL}*\))*)\))
 # text; display math is ``$$…$$``.
 _MATH = re.compile(r"\$\$.+?\$\$|\$(?=[^\s$])[^$]*?(?<=[^\s\\])\$(?!\d)")
 _CLIP_DESCRIPTION_IDS = frozenset(_description_id(clip) for clip in CLIP_HEIGHTS)
+# The body of every canonical clip embed (``_embed_block``) on any page: the
+# only ``{=html}`` blocks the guard masks without a report, since any other raw
+# block could open an element (``<div hidden>``) that hides the Markdown after
+# it from the reader but not from the guard.
+_EMBED_BODIES = frozenset(
+    _embed_block(embed, page).split("\n", 1)[1].removesuffix("```\n")
+    for page, embeds in REPLAY_EMBEDS.items()
+    for embed in embeds
+)
 
 
 def _prose_number_violations(text: str, rows: Sequence[ProseNumber]) -> list[str]:
@@ -5152,6 +5171,7 @@ def _prose_number_violations(text: str, rows: Sequence[ProseNumber]) -> list[str
     paragraphs, messages = _paragraphs(prose)
     messages = (
         _control_problems(text)
+        + _front_matter_problems(text)
         + _cell_problems(text)
         + _numeral_problems(prose)
         + messages
@@ -5243,6 +5263,9 @@ def _cell_problems(text: str) -> list[str]:
     """
     problems: list[str] = []
     for cell in _CELL.finditer(_FRONT_MATTER.sub("", text)):
+        if cell.group(1) == "{=html}" and cell.group(2) not in _EMBED_BODIES:
+            first = cell.group(2).split("\n", 1)[0]
+            problems.append(_unsupported(_RAW_BLOCK, first))
         key = ""
         for line in cell.group(2).splitlines() if cell.group(1) == "{python}" else ():
             if not _OPTION_LINE.match(line):
@@ -5263,6 +5286,7 @@ def _cell_problems(text: str) -> list[str]:
 
 
 _OTHER_OPTION = "cell option other than code-fold, renderings, fig-cap and fig-alt"
+_RAW_BLOCK = "raw HTML block other than a canonical clip embed"
 
 
 def _entry_problems(line: str, key: str) -> list[str]:
@@ -5301,6 +5325,25 @@ def _without_clip_descriptions(text: str, embedded: set[str]) -> str:
 def _unsupported(construct: str, text: str) -> str:
     shown = text.replace(_EXPRESSION_MARK, " ").strip()
     return f"unsupported Markdown: {construct}; rewrite {shown!r}"
+
+
+# The front matter lines the story pages use: a plain title, and redirect
+# aliases. Any other key could restyle or hide the page (``css``,
+# ``include-in-header``, ``format``) behind the guard's back.
+_FRONT_MATTER_LINE = re.compile(r'title: "[^"\\]+"|aliases:|  - [\w.-]+\.html')
+
+
+def _front_matter_problems(text: str) -> list[str]:
+    """Report each front matter line other than a title or an alias."""
+    found = _FRONT_MATTER.match(text)
+    if found is None:
+        return []
+    lines = found.group(0).split("\n")[1:-2]
+    return [
+        _unsupported("front matter other than a title and aliases", line)
+        for line in lines
+        if not _FRONT_MATTER_LINE.fullmatch(line)
+    ]
 
 
 def _control_problems(text: str) -> list[str]:
@@ -5611,13 +5654,19 @@ def test_prose_numbers_are_bound(page: str) -> None:
     The subset is what pages 5-8 used when it was written:
 
     - Masked blocks (``_reader_prose``): front matter, a leading ``---``
-      block whose every line is a YAML key or is indented under one; a fenced
-      block that opens with exactly three backticks and ``{python}`` or
-      ``{=html}`` at column 0 and closes with exactly three backticks at
-      column 0, with LF line endings and no run of three backticks in
-      between; the description div of a clip that a masked ``{=html}`` block
-      names. Any other line holding three backticks is reported, whatever its
-      indent, info string or closer; a bare-word fence is one of them.
+      block whose every line is a YAML key or is indented under one, and
+      whose lines are only ``title: "…"``, ``aliases:`` and ``  - <page>.html``
+      (``_front_matter_problems``; any other key, such as ``css`` or
+      ``format``, could restyle or hide the page); a fenced block that opens
+      with exactly three backticks and ``{python}`` or ``{=html}`` at column
+      0 and closes with exactly three backticks at column 0, with LF line
+      endings and no run of three backticks in between, where an ``{=html}``
+      block's body must be a canonical clip embed's (``_EMBED_BODIES``),
+      since any other raw block could open an element that hides the
+      Markdown after it; the description div of a clip that a masked
+      ``{=html}`` block names. Any other line holding three backticks is
+      reported, whatever its indent, info string or closer; a bare-word
+      fence is one of them.
     - Cell options (``_cell_problems``): an option line is any line Quarto
       reads as one, ``#``, any whitespace, ``|``. Only four are allowed:
       ``#| fig-cap:`` and ``#| fig-alt:`` alone on their line, then entries
@@ -5628,10 +5677,13 @@ def test_prose_numbers_are_bound(page: str) -> None:
       Pandoc reads it, a ``{python}`` or ``:::`` in an entry, and a markup
       character in any alt entry, which Quarto does not render.
     - Lines, each starting at column 0 (``_paragraphs``): a blank line; an
-      ATX heading, ``#`` to ``######`` and a space; a fenced div's fence,
-      ``:::`` alone or with one ``{…}`` of attributes that holds no markup
-      character; a bullet, ``-`` and one space before running text, with
-      continuation lines indented exactly two spaces; a line of running text
+      ATX heading, ``#`` to ``######`` and a space; a fenced div's fence
+      from an allowlist (``_DIV_FENCE_LINE``): a closer is ``:::`` alone, and
+      an opener is exactly ``::: {.callout-note title="…"}``, the title free
+      of quotes and markup characters and read by the digit scan, or exactly
+      ``::: {#demo-<slug>-text}``, an id alone; a bullet, ``-`` and one
+      space before running text, with continuation lines indented exactly
+      two spaces; a line of running text
       (``_TEXT_START``). Any other line start is reported: indentation, any
       other list marker, ``>``, ``|``, ``<``, ``:``, a table's delimiter row,
       a setext underline, a rule, a tilde fence, a ``---`` block that is not
@@ -5662,17 +5714,27 @@ def test_prose_numbers_are_bound(page: str) -> None:
     not checked: Pandoc 3.13, as reviewed, reads ``$5%$`` and ``$$ 5 \\$$``
     as text, but the Pandoc 3.10 bundled with Quarto 1.11.9 still parses
     both as math.
-    Front matter that is not a YAML mapping (``---``, an indented line,
-    ``---``) is masked like front matter and left to Quarto, which refuses
-    to render it. A spelled-out number is invisible to the digit scan: the
+    Front matter must be a title and aliases; the guard does not parse YAML,
+    so it checks those lines' forms, not what Quarto makes of them.
+    Text a reader cannot see is outside the subset only where the page
+    itself would hide it: every div opener other than the two allowlisted
+    forms (any ``style``, ``.hidden``, ``.content-hidden``,
+    ``.content-visible``, ``when-format`` or ``unless-format``, another
+    class or attribute, a word class, another colon count), raw HTML at a
+    line start or inline, comments, attribute spans, raw blocks other than
+    a canonical embed, and front matter keys other than the two are all
+    reported (``test_the_guard_refuses_each_way_to_hide_text``). Site-wide
+    stylesheets and scripts are outside the page and outside this guard.
+    A spelled-out number is invisible to the digit scan: the
     prose reviewer reads for spelled numbers that carry data. The guard checks
     values, not the units, signs or predicates around them. The source check
     on a callable is a heuristic (``_source_violations``); a ``BoundBy`` is
     checked to exist, not to pin this literal; an ``External`` is checked to
     be linked from its paragraph, not to say what the page says. Inline code
     counts as visible text, never as a link or math. A masked ``{=html}``
-    block is not read: ``test_no_page_has_unpinned_video_markup`` allows only
-    the pinned clip embeds.
+    block is not read; it must be a canonical clip embed, and
+    ``test_no_page_has_unpinned_video_markup`` pins which embeds a page
+    holds.
 
     Known over-reports, each loud. A heading or bullet line inside running
     text splits the paragraph, which Pandoc keeps whole. A line of running
@@ -5803,13 +5865,16 @@ _PLOT_CELL = """\
 x = 10
 ```
 """
+# A canonical clip embed: the only raw block the guard masks without a report.
+_FIXTURE_EMBED = _embed_block(
+    REPLAY_EMBEDS["story/where-to-put-the-clocks.qmd"][0],
+    "story/where-to-put-the-clocks.qmd",
+)
 _EXCLUDED = (
     '---\ntitle: "Page 5"\n---\n\n'
     "It reads `{python} sentence(7)` now.\n\n"
-    "```{=html}\n"
-    '<video aria-describedby="demo-2d-text" src="media/demo_2d.light.mp4"></video>\n'
-    "```\n"
-    "::: {#demo-2d-text}\nThe 2D search: 8 clocks.\n:::\n"
+    + _FIXTURE_EMBED
+    + "::: {#demo-2d-text}\nThe 2D search: 8 clocks.\n:::\n"
 )
 _CAPTION_ROWS = (
     ProseNumber("Panels after", "4", lambda: str(_RUNS + 1)),
@@ -6358,10 +6423,8 @@ _CAPTION_ROWS = (
             "```{python}\r\nIt ran 6 times.\r\n```\r\n\n"
             "a.\r\nSmith measured it in 2022.\r\nb.\r\n"
             f"See [the paper]({_DOI}).\r\n\n"
-            "```{=html}\n"
-            '<video aria-describedby="demo-2d-text"></video>\n'
-            "```\n"
-            "::: {#demo-2d-text}\nDesc.\n:::\r\n\nIt ran 999 times.\n",
+            + _FIXTURE_EMBED
+            + "::: {#demo-2d-text}\nDesc.\n:::\r\n\nIt ran 999 times.\n",
             (_SMITH,),
             [
                 *(
@@ -6413,10 +6476,8 @@ _CAPTION_ROWS = (
         pytest.param(
             "```{python}\n#| fig-cap:\n"
             '#|   - "Panels after `{python} 42` readings."\nx = 1\n```\n\n'
-            "```{=html}\n"
-            '<video aria-describedby="demo-2d-text"></video>\n'
-            "```\n"
-            '```{python}\n#| fig-cap:\n#|   - "::: {#demo-2d-text}"\n'
+            + _FIXTURE_EMBED
+            + '```{python}\n#| fig-cap:\n#|   - "::: {#demo-2d-text}"\n'
             '#|   - "After 42 readings."\n#|   - ":::"\nx = 1\n```\n',
             (),
             [
@@ -6628,3 +6689,136 @@ def test_prose_number_violations(
     text: str, rows: tuple[ProseNumber, ...], expected: list[str]
 ) -> None:
     assert _prose_number_violations(text, rows) == expected
+
+
+_RAW_BLOCK_REPORT = _U + "raw HTML block other than a canonical clip embed; rewrite "
+_FRONT_MATTER_REPORT = _U + "front matter other than a title and aliases; rewrite "
+_HIDDEN = "Hidden 7.\n"
+
+
+@pytest.mark.parametrize(
+    ("text", "reported"),
+    [
+        # Divs: only a titled note callout and a description id open one.
+        pytest.param(
+            f'::: {{style="display: none"}}\n{_HIDDEN}:::\n',
+            _LINE_START + """'::: {style="display: none"}'""",
+            id="div_with_a_style",
+        ),
+        pytest.param(
+            f"::: {{.hidden}}\n{_HIDDEN}:::\n",
+            _LINE_START + "'::: {.hidden}'",
+            id="div_hidden",
+        ),
+        pytest.param(
+            f"::: {{.content-hidden}}\n{_HIDDEN}:::\n",
+            _LINE_START + "'::: {.content-hidden}'",
+            id="div_content_hidden",
+        ),
+        pytest.param(
+            f'::: {{.content-visible when-format="pdf"}}\n{_HIDDEN}:::\n',
+            _LINE_START + """'::: {.content-visible when-format="pdf"}'""",
+            id="div_content_visible_when_format",
+        ),
+        pytest.param(
+            f'::: {{.content-hidden unless-format="pdf"}}\n{_HIDDEN}:::\n',
+            _LINE_START + """'::: {.content-hidden unless-format="pdf"}'""",
+            id="div_content_hidden_unless_format",
+        ),
+        pytest.param(
+            f'::: {{.callout-tip title="Tip"}}\n{_HIDDEN}:::\n',
+            _LINE_START + """'::: {.callout-tip title="Tip"}'""",
+            id="div_of_another_class",
+        ),
+        pytest.param(
+            f'::: {{.callout-note title="T" collapse="true"}}\n{_HIDDEN}:::\n',
+            _LINE_START + """'::: {.callout-note title="T" collapse="true"}'""",
+            id="div_callout_with_another_attribute",
+        ),
+        pytest.param(
+            f"::: {{#demo-2d-text .hidden}}\n{_HIDDEN}:::\n",
+            _LINE_START + "'::: {#demo-2d-text .hidden}'",
+            id="div_id_with_a_class",
+        ),
+        pytest.param(
+            f"::: {{#notes}}\n{_HIDDEN}:::\n",
+            _LINE_START + "'::: {#notes}'",
+            id="div_of_another_id",
+        ),
+        pytest.param(
+            f'::::: {{.callout-note title="T"}}\n{_HIDDEN}:::::\n',
+            _LINE_START + """'::::: {.callout-note title="T"}'""",
+            id="div_of_another_colon_count",
+        ),
+        # Raw HTML: only a canonical clip embed is a raw block.
+        pytest.param(
+            f"```{{=html}}\n<div hidden>\n```\n\n{_HIDDEN}\n"
+            "```{=html}\n</div>\n```\n",
+            _RAW_BLOCK_REPORT + "'<div hidden>'",
+            id="raw_block_opening_a_hidden_element",
+        ),
+        # Front matter: a title and aliases only.
+        pytest.param(
+            f'---\ntitle: "T"\ncss: hide.css\n---\n\n{_HIDDEN}',
+            _FRONT_MATTER_REPORT + "'css: hide.css'",
+            id="front_matter_stylesheet",
+        ),
+        pytest.param(
+            '---\ntitle: "T"\nformat:\n  html:\n    include-in-header: x.html\n---\n\n'
+            + _HIDDEN,
+            _FRONT_MATTER_REPORT + "'format:'",
+            id="front_matter_format",
+        ),
+        # Already refused before this round, kept as cases.
+        pytest.param(
+            'Shown [hidden]{style="display:none"} text.\n',
+            _MARKUP_OUTSIDE + """'[hidden]{style="display:none"}'""",
+            id="span_with_a_style",
+        ),
+        pytest.param(
+            "Shown [hidden]{.content-hidden} text.\n",
+            _MARKUP_OUTSIDE + "'[hidden]{.content-hidden}'",
+            id="span_content_hidden",
+        ),
+        pytest.param(
+            "Shown <span hidden>hidden</span> text.\n",
+            _MARKUP_OUTSIDE + "'<span'",
+            id="inline_span_tag",
+        ),
+        pytest.param(
+            "<details>\n\nHidden.\n\n</details>\n",
+            _LINE_START + "'<details>'",
+            id="details_at_a_line_start",
+        ),
+        pytest.param(
+            "Shown `<b>`{=html} text.\n",
+            _MARKUP_OUTSIDE + "'`<b>`{=html}'",
+            id="raw_inline",
+        ),
+        pytest.param(
+            "## Title {.hidden}\n",
+            _MARKUP_OUTSIDE + "'{.hidden}'",
+            id="heading_attributes",
+        ),
+    ],
+)
+def test_the_guard_refuses_each_way_to_hide_text(text: str, reported: str) -> None:
+    """A guarded page has no construct that renders text hidden: a binder
+    reading ``_visible_paragraphs`` would otherwise match text no reader
+    sees. Each case is one way Quarto or Pandoc can hide text."""
+    assert reported in _prose_number_violations(text, ())
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '::: {.callout-note title="The question behind the question"}\nShown.\n:::\n',
+        "::: {#demo-2d-text}\nShown.\n:::\n",
+        '---\ntitle: "T"\naliases:\n  - old-page.html\n---\n\nShown.\n',
+        _FIXTURE_EMBED,
+    ],
+    ids=["note_callout", "description_div", "title_and_aliases", "clip_embed"],
+)
+def test_the_guard_accepts_the_forms_the_story_pages_use(text: str) -> None:
+    found = _prose_number_violations(text, ())
+    assert [message for message in found if message.startswith(_U)] == []
