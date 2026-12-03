@@ -10,6 +10,7 @@ from statistics import median
 
 import pytest
 
+from clocks import _blob_figures
 from clocks._demos import demo_model_comparison
 from clocks._model_study import (
     MAIN_PARTICLES,
@@ -320,17 +321,82 @@ def test_range_study_provenance_names_its_source() -> None:
     assert "range-study PNG" not in page
 
 
+_FENCED = re.compile(r"^```.*?^```[ \t]*$", re.MULTILINE | re.DOTALL)
+
+
+def _reproducibility_blocks() -> list[str]:
+    """The Reproducibility page's body prose as a reader meets it, in
+    whitespace-folded blocks: each paragraph and each list item, with every
+    fenced block left out (a cell, with its caption and alt options, or a
+    shell example).
+
+    The page is outside the Markdown subset that ``_body_paragraphs`` of
+    tests/test_site_figure_style.py requires (a code span inside a link, a
+    heading attribute, a shell fence), so this is that helper's plain
+    equivalent for this one page. It refuses an HTML comment, which would hide
+    a block from the reader; it does not look for any other way of hiding one.
+    """
+    raw = _reproducibility_page()
+    assert "<!--" not in raw
+    prose = _FENCED.sub("\n\n", raw)
+    assert "```" not in prose
+    blocks = re.split(r"\n[ \t]*\n|\n(?=- )", prose)
+    return [" ".join(block.split()) for block in blocks if block.strip()]
+
+
+def _reproducibility_block(start: str) -> str:
+    """The one block of the page's body prose that starts with ``start``."""
+    (block,) = [block for block in _reproducibility_blocks() if block.startswith(start)]
+    return block
+
+
+def test_reproducibility_blocks_are_paragraphs_and_list_items() -> None:
+    blocks = _reproducibility_blocks()
+    assert len([block for block in blocks if block.startswith("- [`")]) == 4
+    assert not [block for block in blocks if "#|" in block]  # no cell
+    assert not [block for block in blocks if "OMP_NUM_THREADS" in block]  # no fence
+    assert "## Tests" in blocks
+
+
+def _listed_plots() -> dict[str, int]:
+    """Page -> how many plots the figure manifest lists for it, if any."""
+    counts = {
+        page: sum(figure.kind == "plot" for figure in figures)
+        for page, figures in check_site_figures.EXPECTED_FIGURES.items()
+    }
+    return {page: count for page, count in counts.items() if count}
+
+
 def test_deploy_sentence_says_how_each_figure_is_redrawn() -> None:
+    """Only this catches the deploy bullet filing a figure under the wrong
+    source or miscounting the animations: the bullet is pinned whole, in the
+    one list item that links ``site.yml``, and its count of animations is the
+    figure manifest's count of distinct clips."""
+    clips = {
+        figure.clip
+        for figures in check_site_figures.EXPECTED_FIGURES.values()
+        for figure in figures
+        if figure.kind == "clip"
+    }
+    bullet = _reproducibility_block("- [`site.yml`]")
     page = " ".join(_reproducibility_page().split())
 
-    assert (
-        "so every figure and animation is redrawn at deploy time: the six "
-        "animations and the density, range-study and population-study figures "
-        "from committed data files, the figures on One Clock Is Not Enough and "
-        "The Search from the committed replay archives, the figure on Where to "
-        "Put the Clocks from a committed replay archive and the library, and the "
-        "rest by running the model again from source."
-    ) in page
+    assert bullet == (
+        "- [`site.yml`](https://github.com/jbwhit/clocks/blob/main/.github/"
+        "workflows/site.yml) is triggered by each push to `main` and re-renders "
+        "and redeploys this site, "
+        "so every figure and animation is redrawn at deploy time: the "
+        f"{_NUMBER_WORDS[len(clips)]} "
+        "animations and the density, range-study, population-study and "
+        "direction-and-distance figures from committed data files; the figures "
+        "on One Clock Is Not Enough and The Search, the ridge figure on Point or "
+        "Blob? and the label-switching figure on Two Hidden Masses from the "
+        "committed replay archives; the figure on Where to Put the Clocks and "
+        "the twin-profile figure on Point or Blob? from a committed replay "
+        "archive and the library; and the rest by running the model again from "
+        "source."
+    )
+    assert page.count("redrawn at deploy time") == 1
     assert "most figures" not in page
     assert "demo GIFs" not in page
     assert "committed images" not in page
@@ -338,10 +404,48 @@ def test_deploy_sentence_says_how_each_figure_is_redrawn() -> None:
     assert "range-study PNG" not in page
 
 
-def test_replay_data_paragraph_names_the_story_page_figures() -> None:
-    page = " ".join(_reproducibility_page().split())
+# How the deploy bullet files each page's plots, in the bullet's order: from
+# committed data files; from the committed replay archives; from a committed
+# replay archive and the library; and "the rest", by running the model again.
+DEPLOY_SOURCES = {
+    "story/clocks-as-gravimeters.html": (0, 0, 0, 1),  # the curve
+    "story/one-clock-is-not-enough.html": (0, 1, 0, 0),
+    "story/the-search.html": (0, 2, 0, 0),
+    "story/where-to-put-the-clocks.html": (0, 0, 1, 0),
+    # density; ridge; twin profiles; the spreading plot
+    "story/point-or-blob.html": (1, 1, 1, 1),
+    "story/two-hidden-masses.html": (0, 1, 0, 1),  # labels; superposition
+    "story/how-many-masses.html": (0, 0, 0, 2),  # the two study plots
+    # direction and distance, and the range study; the signal plot
+    "story/gravitational-echolocation.html": (2, 0, 0, 1),
+    "method/the-particle-filter.html": (0, 0, 0, 1),
+    "reproduce/reproducibility.html": (1, 0, 0, 0),  # the population study
+}
 
-    assert (
+
+def test_the_deploy_bullet_files_every_plot_on_the_site() -> None:
+    """A plot added to a page, or dropped from one, fails here until it is
+    filed under its source and the deploy bullet is read again.
+
+    The filing is by hand: nothing here reads a cell to see what it loads. The
+    totals are the figures the bullet names under each source: four from data
+    files, five from the replay archives (One Clock Is Not Enough has one and
+    The Search two), two from an archive and the library, and the rest.
+    """
+    assert {page: sum(row) for page, row in DEPLOY_SOURCES.items()} == _listed_plots()
+    totals = tuple(sum(column) for column in zip(*DEPLOY_SOURCES.values(), strict=True))
+    assert totals == (4, 5, 2, 7)
+
+
+def test_replay_data_paragraph_names_the_story_page_figures() -> None:
+    """Only this catches the Replay data paragraph naming the wrong archive or
+    constant for a story-page figure. The passage ends the one paragraph that
+    starts "**Replay data.**", so nothing after it can take it back, and the
+    two archives it adds are the ones the pages load."""
+    page = " ".join(_reproducibility_page().split())
+    paragraph = _reproducibility_block("**Replay data.**")
+
+    assert paragraph.endswith(
         "The surviving-worlds figure on "
         "[One Clock Is Not Enough](../story/one-clock-is-not-enough.qmd) and "
         "the search-frames figure on [The Search](../story/the-search.qmd) "
@@ -353,8 +457,30 @@ def test_replay_data_paragraph_names_the_story_page_figures() -> None:
         "computed in closed form. Its left panel uses the `demo_2d` archive's "
         "clocks and truth. Its right panel uses that truth and a row of clocks "
         "set in the library (`ROW_X` in `src/clocks/_circles.py`). The pairs of "
-        "clocks on both panels are library constants."
-    ) in page
+        "clocks on both panels are library constants. The twin-profile figure on "
+        "[Point or Blob?](../story/point-or-blob.qmd) computes noise-free rates "
+        "by quadrature at the `demo_density` archive's clocks, for its truth and "
+        "for a twin profile set in the library (`TWIN_PROFILE` in "
+        "`src/clocks/_blob_figures.py`); the ridge figure there draws that "
+        "archive's final cloud. The label-switching figure on "
+        "[Two Hidden Masses](../story/two-hidden-masses.qmd) draws the "
+        "`demo_multi_mass` archive's final cloud and its reflection."
+    )
+    for phrase in (
+        "The surviving-worlds figure on",
+        "twin-profile figure on [Point or Blob?]",
+        "label-switching figure on [Two Hidden Masses]",
+    ):
+        assert page.count(phrase) == 1, phrase
+    for story_page, archive in (
+        ("point-or-blob", "demo_density"),
+        ("two-hidden-masses", "demo_multi_mass"),
+    ):
+        source = (ROOT / f"site/story/{story_page}.qmd").read_text(encoding="utf-8")
+        loads = re.findall(r"load_replay\(Path\(\"([^\"]+)\"\)\)", source)
+        assert loads == [f"../../assets/replays/{archive}.npz"], story_page
+    assert (ROOT / "src/clocks/_blob_figures.py").is_file()
+    assert isinstance(_blob_figures.TWIN_PROFILE, tuple)
     assert "smaller example in an executed cell" not in page
     assert "exact posterior" not in page
 

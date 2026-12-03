@@ -3260,7 +3260,10 @@ holds the truth position and seeds. The files are
 The pass rule and both errors follow the preregistration. The position
 error uses floating-point subtraction for the residuals, then a fixed
 40-digit decimal calculation for the norm before conversion back to float.
-The explanation in the story is deferred to the story rewrite."""
+The story's account of the study is on
+[Gravitational Echolocation](../story/gravitational-echolocation.qmd), whose
+direction-and-distance figure is drawn from each case's stored posterior mean
+and the manifest's true position."""
 
 POPULATION_TIMING = """\
 Before the manifest was frozen or reviewed, a timing probe on macOS arm64
