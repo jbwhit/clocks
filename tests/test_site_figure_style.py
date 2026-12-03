@@ -3379,18 +3379,58 @@ def test_population_plot_cell_has_the_pinned_options_and_body() -> None:
     assert cell == "\n".join(options) + "\n" + POPULATION_PLOT_BODY
 
 
+POPULATION_PASSAGES = (
+    POPULATION_CONFIGURATION,
+    POPULATION_DEPARTURES,
+    POPULATION_TIMING,
+    POPULATION_REPRODUCTION,
+    POPULATION_PROVENANCE,
+)
+POPULATION_DEPARTS = "The implementation departs"
+
+
+def _population_passage_problems(subsection: str) -> list[str]:
+    """Report each pinned passage that is not the page's own text, once.
+
+    ``_population_prose_digits`` takes a passage out wherever it stands, so
+    alone it lets one sit in a fenced example while the body says something
+    else that holds no digit. Here each passage must be found exactly once,
+    outside every fenced block: a passage may hold a whole fence (the
+    reproduction command), never lie inside one. And the departures passage
+    must be, whole, the one body paragraph that starts "The implementation
+    departs" (``_plain_blocks``), so a claim added to that paragraph is
+    reported though it holds no digit.
+    """
+    text = _masked_cells(subsection)
+    fences = [block for _, block in _fences(subsection)]
+    problems = []
+    for passage in POPULATION_PASSAGES:
+        name = " ".join(passage.split()[:3])
+        starts = [found.start() for found in re.finditer(re.escape(passage), text)]
+        if len(starts) != 1:
+            problems.append(f"{name!r}: {len(starts)} copies")
+            continue
+        start, end = starts[0], starts[0] + len(passage)
+        if any(
+            fence.start < end
+            and start < fence.end
+            and not (start <= fence.start and fence.end <= end)
+            for fence in fences
+        ):
+            problems.append(f"{name!r}: inside a fenced block")
+    departures = [
+        block
+        for block in _plain_blocks(subsection)
+        if block.startswith(POPULATION_DEPARTS)
+    ]
+    if departures != [" ".join(POPULATION_DEPARTURES.split())]:
+        problems.append(f"the departures paragraph is {departures!r}")
+    return problems
+
+
 def _population_prose_digits(subsection: str) -> list[str]:
     prose = _INLINE.sub("", _masked_cells(subsection))
-    remainder = _without(
-        prose,
-        (
-            POPULATION_CONFIGURATION,
-            POPULATION_DEPARTURES,
-            POPULATION_TIMING,
-            POPULATION_REPRODUCTION,
-            POPULATION_PROVENANCE,
-        ),
-    )
+    remainder = _without(prose, POPULATION_PASSAGES)
     for cell in (block.body for block in _python_blocks(subsection)):
         if _is_plot_cell(cell):
             remainder += " ".join(
@@ -3403,6 +3443,7 @@ def test_population_fixed_prose_keeps_numbers_in_the_pinned_passages() -> None:
     text = (SITE / POPULATION_PAGE).read_text(encoding="utf-8")
     subsection = _population_subsection(text)
     assert _population_prose_digits(subsection) == []
+    assert _population_passage_problems(subsection) == []
     assert "head circumradii" in subsection
     assert "head radii" not in subsection.casefold()
     assert "It does not estimate population reliability" in text
@@ -3421,6 +3462,85 @@ def test_population_prose_digit_guard(prose: str, digits: list[str]) -> None:
     end = text.index("\n## Locked Python dependencies")
     text = text[:end] + prose + "\n\n" + text[end:]
     assert _population_prose_digits(_population_subsection(text)) == digits
+
+
+def _in_an_example(passage: str) -> str:
+    return f"~~~markdown\n\n{passage}\n\n~~~"
+
+
+# Edits of the population subsection that leave no unpinned digit, each with
+# what ``_population_passage_problems`` reports: a pinned passage moved into
+# an example under a body paragraph that says something else, a claim added to
+# the departures paragraph, and an example that repeats a passage.
+POPULATION_MEDIAN = (
+    f"{POPULATION_DEPARTS} from the August design. Each case stores its "
+    "posterior median."
+)
+POPULATION_PROBE = "A timing probe ran one case before the manifest was frozen."
+POPULATION_EDITS = {
+    "departures_moved_into_an_example": (
+        POPULATION_DEPARTURES,
+        f"{POPULATION_MEDIAN}\n\n{_in_an_example(POPULATION_DEPARTURES)}",
+        [
+            "'The implementation departs': inside a fenced block",
+            f"the departures paragraph is [{POPULATION_MEDIAN!r}]",
+        ],
+    ),
+    "departures_moved_and_the_body_renamed": (
+        POPULATION_DEPARTURES,
+        f"The study stores posterior medians.\n\n"
+        f"{_in_an_example(POPULATION_DEPARTURES)}",
+        [
+            "'The implementation departs': inside a fenced block",
+            "the departures paragraph is []",
+        ],
+    ),
+    "a_claim_added_to_the_departures": (
+        POPULATION_DEPARTURES,
+        f"{POPULATION_DEPARTURES}\nEach stored estimate is a posterior median.",
+        [
+            "the departures paragraph is "
+            + repr(
+                [
+                    " ".join(POPULATION_DEPARTURES.split())
+                    + " Each stored estimate is a posterior median."
+                ]
+            )
+        ],
+    ),
+    "timing_moved_into_an_example": (
+        POPULATION_TIMING,
+        f"{POPULATION_PROBE}\n\n{_in_an_example(POPULATION_TIMING)}",
+        ["'Before the manifest': inside a fenced block"],
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "problems"),
+    list(POPULATION_EDITS.values()),
+    ids=list(POPULATION_EDITS),
+)
+def test_population_passages_are_the_pages_own_text(
+    old: str, new: str, problems: list[str]
+) -> None:
+    """Only this catches a pinned passage that the page shows as an example
+    while its body says something else, or a digit-free claim added to the
+    departures paragraph: the digit guard passes each of these edits."""
+    text = (SITE / POPULATION_PAGE).read_text(encoding="utf-8")
+    assert text.count(old) == 1
+    subsection = _population_subsection(text.replace(old, new))
+    assert _population_prose_digits(subsection) == []
+    assert _population_passage_problems(subsection) == problems
+
+
+def test_a_repeated_population_passage_is_reported() -> None:
+    text = (SITE / POPULATION_PAGE).read_text(encoding="utf-8")
+    end = text.index("\n## Locked Python dependencies")
+    text = text[:end] + _in_an_example(POPULATION_TIMING) + "\n" + text[end:]
+    assert _population_passage_problems(_population_subsection(text)) == [
+        "'Before the manifest': 2 copies"
+    ]
 
 
 @pytest.fixture(
@@ -4311,6 +4431,165 @@ def test_body_paragraphs_need_the_guards_subset(tmp_path: Path) -> None:
     page.write_text("Shown.\n\n<!-- The body says this. -->\n", encoding="utf-8")
     with pytest.raises(AssertionError):
         _body_paragraphs(page)
+
+
+# --- body prose of a page outside the guard's Markdown subset ----------------
+
+_PLAIN_HEADING = re.compile(r"#{1,6} \S")
+
+
+def _section(text: str, heading: str) -> str:
+    """The part of ``text`` under its one heading line ``heading``: from the
+    line after it to the next heading of its level or above, or to the end.
+
+    Headings are read with every fenced block blanked (``_masked_fences``), so
+    a heading shown inside an example is none. The text returned keeps its
+    fences.
+    """
+    lines = _masked_fences(text).split("\n")
+    starts = [0]
+    for line in lines:
+        starts.append(starts[-1] + len(line) + 1)
+    at = [index for index, line in enumerate(lines) if line == heading]
+    assert len(at) == 1, f"{len(at)} heading lines {heading!r}"
+    level = len(heading) - len(heading.lstrip("#"))
+    closes = re.compile(rf"#{{1,{level}}} ")
+    after = [i for i in range(at[0] + 1, len(lines)) if closes.match(lines[i])]
+    return text[starts[at[0] + 1] : starts[after[0]] if after else len(text)]
+
+
+def _plain_blocks(text: str) -> list[str]:
+    """The body prose of ``text`` as a reader meets it, in whitespace-folded
+    blocks: each paragraph, heading and list item, with front matter and
+    every fenced block left out.
+
+    This reads a page outside the guard's Markdown subset, which
+    ``_body_paragraphs`` refuses: Reproducibility has a code span inside a
+    link, heading attributes and a shell example. Fenced blocks are found by
+    ``_fences``, so one of backticks or tildes, indented up to three spaces,
+    inside a block quote or never closed is left out whole, whatever its info
+    string: a cell with its caption and alt options, or an example. A binder
+    that needs the reader to see a paragraph as the page's own claim looks
+    for it here.
+
+    What is left must be plain: it fails on an HTML comment, and on a line
+    that is indented (but for a list item's two-space continuation), opens or
+    closes a div (``:::``) or starts with ``<``, each of which can hide text
+    or show it as an example. It does not read inline HTML or an attribute
+    span, which could hide words inside a block.
+    """
+    assert "<!--" not in text, "an HTML comment hides text from the reader"
+    blocks: list[list[str]] = [[]]
+    in_item = False
+    for line in _FRONT_MATTER.sub("", _masked_fences(text)).split("\n"):
+        if not line.strip():
+            blocks.append([])
+            in_item = False
+        elif _PLAIN_HEADING.match(line):
+            blocks += [[line], []]
+            in_item = False
+        elif line.startswith("- "):
+            blocks.append([line])
+            in_item = True
+        else:
+            continues = in_item and re.match(r"  \S", line) is not None
+            refused = line.startswith((" ", "\t", ":::", "<"))
+            assert continues or not refused, f"not plain body prose: {line!r}"
+            blocks[-1].append(line)
+    return [" ".join(" ".join(lines).split()) for lines in blocks if lines]
+
+
+def _raw_blocks(text: str) -> list[str]:
+    """Everything in ``text``, read by a reader or not, split at blank lines:
+    fenced examples, cells with their options and comments among it.
+
+    A count of how often a phrase is read (``_read_count``) takes these, so a
+    second copy counts wherever it sits; reading too much can only fail a
+    count, never pass one.
+    """
+    return [block for block in re.split(r"\n[ \t]*\n", text) if block.strip()]
+
+
+_SECTIONS = (
+    "Before.\n\n## One\n\nFirst.\n\n### Inside {#sec-inside}\n\nSecond.\n\n"
+    "~~~markdown\n## Two\n\nAn example.\n~~~\n\nThird.\n\n## Two\n\nFourth.\n"
+)
+
+
+def test_section_is_the_text_under_its_heading() -> None:
+    example = "~~~markdown\n## Two\n\nAn example.\n~~~\n\n"
+    inside = f"\nSecond.\n\n{example}Third.\n\n"
+    assert _section(_SECTIONS, "### Inside {#sec-inside}") == inside
+    assert _section(_SECTIONS, "## One") == (
+        f"\nFirst.\n\n### Inside {{#sec-inside}}\n{inside}"
+    )
+    # The heading in the example neither opens the section nor counts twice.
+    assert _section(_SECTIONS, "## Two") == "\nFourth.\n"
+
+
+@pytest.mark.parametrize("heading", ["## Three", "## Two"], ids=["none", "two"])
+def test_section_needs_its_heading_exactly_once(heading: str) -> None:
+    with pytest.raises(AssertionError, match="heading lines"):
+        _section(_SECTIONS + "\n## Two\n\nFifth.\n", heading)
+
+
+PLAIN_FENCES = {
+    "backticks": ("```markdown", "```"),
+    "tildes": ("~~~markdown", "~~~"),
+    "no_info_string": ("~~~", "~~~"),
+    "a_python_cell": ("```{python}", "```"),
+    "indented": ("   ~~~markdown", "   ~~~"),
+    "longer": ("`````", "`````"),
+    "never_closed": ("~~~markdown", ""),
+}
+
+
+@pytest.mark.parametrize("fence", list(PLAIN_FENCES.values()), ids=list(PLAIN_FENCES))
+def test_plain_blocks_leave_out_every_fenced_block(fence: tuple[str, str]) -> None:
+    opener, closer = fence
+    hidden = f"{opener}\n\nThe example says this.\n\n- So does its item.\n\n{closer}\n"
+    page = (
+        '---\ntitle: "A page"\n---\n\n## A heading {#sec-a}\nThe body says\nthis.\n\n'
+        "- An item\n  goes on.\n- Another.\n\n" + hidden
+    )
+    assert _plain_blocks(page) == [
+        "## A heading {#sec-a}",
+        "The body says this.",
+        "- An item goes on.",
+        "- Another.",
+    ]
+
+
+def test_plain_blocks_leave_out_a_quoted_fence() -> None:
+    page = "Shown.\n\n> ~~~markdown\n> The example says this.\n> ~~~\n"
+    assert _plain_blocks(page) == ["Shown."]
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        "<!-- The body says this. -->",
+        "It says <!-- this --> much.",
+        "    The body says this.",
+        "\tThe body says this.",
+        ":::{.content-hidden}\nThe body says this.\n:::",
+        "<div hidden>The body says this.</div>",
+    ],
+    ids=["comment", "inline_comment", "indented", "tabbed", "div", "html_block"],
+)
+def test_plain_blocks_refuse_what_they_do_not_read(block: str) -> None:
+    with pytest.raises(AssertionError):
+        _plain_blocks(f"Shown.\n\n{block}\n")
+
+
+def test_raw_blocks_keep_what_no_reader_sees() -> None:
+    page = "Shown.\n\n~~~markdown\nAn example.\n \nIts end.\n~~~\n\n<!-- Hidden. -->\n"
+    assert _raw_blocks(page) == [
+        "Shown.",
+        "~~~markdown\nAn example.",
+        "Its end.\n~~~",
+        "<!-- Hidden. -->\n",
+    ]
 
 
 def test_page_6_names_what_its_label_figure_draws() -> None:
