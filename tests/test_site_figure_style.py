@@ -1853,8 +1853,10 @@ def _sentences_multi_mass_2d(replay: Replay) -> list[str]:
     assert ranges[0] == ranges[1] == ranges[2] == ranges[3]
     cloud = replay.arrays["cloud"][0]
     for j, (lo, hi) in enumerate(ranges[:4]):
-        # "both clouds cover the whole square": each position column reaches
-        # within 5% of each end
+        # "each cloud reaches near both ends of each axis of the square": each
+        # position column, one per axis per cloud, reaches within 5% of each
+        # end. This is a check on each axis alone, not on joint coverage: in
+        # this archive mass one has no dot in either right-hand corner.
         assert cloud[:, j].min() - lo < 0.05 * (hi - lo)
         assert hi - cloud[:, j].max() < 0.05 * (hi - lo)
     # "After three readings the clouds have narrowed only partly": every
@@ -1863,8 +1865,9 @@ def _sentences_multi_mass_2d(replay: Replay) -> list[str]:
     assert (sd[3, :4] > 0.4 * sd[0, :4]).all()
     traces = COUNT[len(replay.meta["param_names"])]
     return [
-        # checked: the span assertions above
-        "Before any reading both clouds cover the whole square.",
+        # checked: the per-axis span assertions above, and only what they say
+        "Before any reading each cloud reaches near both ends of each axis of the "
+        "square.",
         # structural: how the clip draws the two masses and the clocks
         "Mass one is drawn as circles and mass two as triangles, each with a "
         "covariance ellipse; the squares are the clocks.",
@@ -3900,37 +3903,62 @@ def test_superposition_text_is_the_cells_numbers() -> None:
     assert _interior_minima(np.asarray(single_profile)) == 1
     assert [marker for _, marker, _ in series] == ["o", "s"]  # circles, squares
 
+    # Each text below is matched whole, so no clause can move a number to
+    # another statistic or rename the comparison. The words that carry data,
+    # and the assertion behind each:
+    # - "combined weight", "placed between them", "two demo masses": the
+    #   premise assertions above (the single mass is the pair's sum);
+    # - "track_offset=...": the cell's own offset, set back from the demo's;
+    # - "one dip where the pair makes two", "one dip against two": the
+    #   interior minima above; "circles", "squares": the series markers;
+    # - "five": the cell's clock count;
+    # - "up to about three times the observation noise": the widest gap, in
+    #   [2.5, 3.5); "nearly three noise standard deviations": the same gap,
+    #   in [2.5, 3.0), stated at the one clock where it occurs, for a single
+    #   reading, and "the largest gap at any of the clocks" because that
+    #   clock is the argmax.
     count = COUNT[len(clock_positions)]
-    assert 2.5 <= gap < 3.5  # "up to about three times the observation noise"
-    for caption in _option_entries(cell, "fig-cap"):
-        assert f"`track_offset={clock_array.track_offset}`" in caption
-        assert "one dip where the pair makes two" in caption
-        assert (
-            f"at the {count} marked clock positions the curves differ by up to "
-            "about three times the observation noise"
-        ) in caption
-    for alt in _option_entries(cell, "fig-alt"):
-        assert f"with circles at the {count} clocks" in alt
-        assert "with squares at the clocks" in alt
-        assert "one dip where the pair makes two" in alt
-        assert (
-            f"at the {count} clocks the circles and squares differ by up to about "
-            "three times the observation noise"
-        ) in alt
+    assert 2.5 <= gap < 3.0
+    caption = (
+        "Tick-rate profiles for the two demo masses against a single mass of the "
+        "combined weight placed between them, with the clocks set back to "
+        f"`track_offset={clock_array.track_offset}` so the combined mass stays "
+        "inside the model's domain. The single mass makes one dip where the pair "
+        f"makes two, and at the {count} marked clock positions the curves differ "
+        "by up to about three times the observation noise."
+    )
+    alt = (
+        "Line chart of tick rate against position along the track, with a legend. "
+        f"One curve, with circles at the {count} clocks, is for the two demo "
+        "masses; the other, with squares at the clocks, is for a single mass of "
+        "their combined weight placed between them. The single mass makes one dip "
+        f"where the pair makes two, and at the {count} clocks the circles and "
+        "squares differ by up to about three times the observation noise."
+    )
+    assert _option_entries(cell, "fig-cap") == [caption, caption]
+    assert _option_entries(cell, "fig-alt") == [alt, alt]
 
-    prose = " ".join(_PAGE_6.read_text(encoding="utf-8").split())
-    assert "one dip against two" in prose
-    stating = [
-        sentence
-        for sentence in re.split(r"(?<=[.?!])\s+", prose)
-        if "nearly three noise standard deviations" in sentence
-    ]
-    assert len(stating) == 1
-    (sentence,) = stating
-    assert 2.5 <= gap < 3.0  # "nearly three"
-    assert f"at the clock at $x = {clock:g}$" in sentence
-    assert "in a single reading" in sentence
-    assert f"{sentence} That is the largest gap at any of the clocks." in prose
+    lead_in = (
+        "The figure below sets the two demo masses beside a single mass of their "
+        "combined weight, placed between them."
+    )
+    gap_paragraph = (
+        "The two curves differ in shape, one dip against two, and at the clock at "
+        f"$x = {clock:g}$ this pair and this combined mass differ by nearly three "
+        "noise standard deviations in a single reading. That is the largest gap at "
+        "any of the clocks. It compares the pair with one single mass, fixed by "
+        "hand; the figure does not say how close a better-placed single mass could "
+        "get."
+    )
+    text = _PAGE_6.read_text(encoding="utf-8")
+    paragraphs = [" ".join(block.split()) for block in re.split(r"\n\s*\n", text)]
+    assert gap_paragraph in paragraphs
+    page = " ".join(text.split())
+    assert page.count(lead_in) == 1
+    # The gap's statistic is named in that one paragraph and nowhere else, so
+    # no other sentence can restate it for another statistic.
+    assert page.count("noise standard deviation") == 1
+    assert page.count("nearly three") == 1
 
 
 def test_page_6_names_what_its_label_figure_draws() -> None:

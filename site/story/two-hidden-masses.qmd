@@ -47,7 +47,8 @@ parameter at that reading.
 ```
 
 ::: {#demo-multi-mass-2d-text}
-Before any reading both clouds cover the whole square. Mass one is drawn as
+Before any reading each cloud reaches near both ends of each axis of the
+square. Mass one is drawn as
 circles and mass two as triangles, each with a covariance ellipse; the squares
 are the clocks. As readings arrive, the line at the top counts them, both
 clouds are redrawn after each one, and each of the six traces on the right
