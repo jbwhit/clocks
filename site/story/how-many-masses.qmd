@@ -99,7 +99,7 @@ clip_replay = load_replay(Path("../../assets/replays/demo_model_comparison.npz")
 <figure class="replay">
 <video class="light-content" aria-label="Animation: the probability of one, two and three masses" aria-describedby="demo-model-comparison-text" src="../media/demo_model_comparison.light.mp4" poster="../media/demo_model_comparison.light.png" width="750" height="420" controls playsinline preload="none"></video>
 <video class="dark-content" aria-label="Animation: the probability of one, two and three masses" aria-describedby="demo-model-comparison-text" src="../media/demo_model_comparison.dark.mp4" poster="../media/demo_model_comparison.dark.png" width="750" height="420" controls playsinline preload="none"></video>
-<figcaption>One simulated run: posterior probability over K=1, 2, 3 as 80 observations accumulate. Truth is K=2.</figcaption>
+<figcaption>One simulated run: the estimated posterior probability of K=1, 2 and 3 as 80 observations accumulate. Truth is K=2.</figcaption>
 </figure>
 ```
 
@@ -111,8 +111,7 @@ out by the first observation. Three masses lead at
 first, two take over around the tenth observation, and from about the
 twentieth three stay ahead: the run ends at about 40% for two masses and 60%
 for three, leaning toward the wrong answer. That is one run's
-estimate from finite data and a finite particle cloud, a weak preference
-rather than a verdict.
+estimate from finite data and a finite particle cloud.
 :::
 
 `{python} clip_sentence(two_masses, clip_replay)`

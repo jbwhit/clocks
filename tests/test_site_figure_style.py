@@ -201,8 +201,8 @@ REPLAY_EMBEDS: dict[str, tuple[Embed, ...]] = {
         Embed(
             "demo_model_comparison",
             "Animation: the probability of one, two and three masses",
-            "One simulated run: posterior probability over K=1, 2, 3 as 80 "
-            "observations accumulate. Truth is K=2.",
+            "One simulated run: the estimated posterior probability of K=1, 2 "
+            "and 3 as 80 observations accumulate. Truth is K=2.",
         ),
     ),
     "story/gravitational-echolocation.qmd": (
@@ -1886,27 +1886,48 @@ def _sentences_multi_mass_2d(replay: Replay) -> list[str]:
 
 
 def _sentences_model_comparison(replay: Replay) -> list[str]:
+    """Every sentence of the model-comparison description, in order (a whole
+    description)."""
     ks = [int(k) for k in replay.arrays["model_ks"]]
     posterior = replay.arrays["model_posterior"]
     prior = replay.arrays["model_prior"]
     share = round(1 / prior[0])
-    # "start level": an equal prior, which is the clip's row 0
+    # "start level", "one shared point": an equal prior, which is the clip's
+    # row 0, so every line starts at the same value
     np.testing.assert_allclose(prior, 1 / share, rtol=1e-12)
     np.testing.assert_allclose(posterior[0], prior, rtol=1e-12)
-    assert len(ks) == share == 3  # "All three candidates"
-    assert posterior[1, ks.index(1)] < 1e-5  # "all but ruled out by the first"
+    assert len(ks) == share == 3  # "All three candidates", "the three labels"
+    # "all but ruled out by the first observation"
+    assert posterior[1, ks.index(1)] < 1e-5
+    # "Three masses lead at first, two take over around the tenth, and from
+    # about the twentieth three stay ahead": the leader after each reading,
+    # its only two changes, and who leads after each
     leader = [ks[int(row.argmax())] for row in posterior]
     changes = [k for k in range(2, len(leader)) if leader[k] != leader[k - 1]]
     assert leader[1] == 3
     assert changes == [10, 19]
     assert [leader[k] for k in changes] == [2, 3]
     p2, p3 = posterior[-1, ks.index(2)], posterior[-1, ks.index(3)]
+    # "leaning toward the wrong answer": the truth is two, and three ends ahead
+    assert replay.meta["true_k"] == 2
+    assert p3 > p2
     return [
-        f"All three candidates start level, at a prior probability of 1/{share} each",
+        # checked: the equal-prior assertions above; the three labels are one
+        # per candidate, spaced apart by how the clip draws them
+        f"All three candidates start level, at a prior probability of 1/{share} "
+        "each, so before any observation their lines are one shared point; the "
+        "three labels beside it are only spaced apart to stay readable.",
+        # checked: the first-observation assertion above
+        "One mass is all but ruled out by the first observation.",
+        # checked: the leader and final-row assertions above; built from the
+        # lead changes and the last row
         "Three masses lead at first, two take over around the "
         f"{ORDINAL[round(changes[0], -1)]} observation, and from about the "
         f"{ORDINAL[round(changes[1], -1)]} three stay ahead: the run ends at about "
-        f"{round(100 * p2)}% for two masses and {round(100 * p3)}% for three",
+        f"{round(100 * p2)}% for two masses and {round(100 * p3)}% for three, "
+        "leaning toward the wrong answer.",
+        # structural: what kind of number the clip draws
+        "That is one run's estimate from finite data and a finite particle cloud.",
     ]
 
 
@@ -1945,7 +1966,13 @@ EMBED_CASES = [
 # The clips whose description must be exactly its pinned sentences. The rest
 # keep the older rule: their numeric sentences are pinned and no other digit is.
 WHOLE_DESCRIPTION_CLIPS = frozenset(
-    {"demo_1d", "demo_2d", "demo_multi_mass", "demo_multi_mass_2d"}
+    {
+        "demo_1d",
+        "demo_2d",
+        "demo_multi_mass",
+        "demo_multi_mass_2d",
+        "demo_model_comparison",
+    }
 )
 
 
@@ -2112,11 +2139,20 @@ def test_the_multi_mass_captions_are_the_archives() -> None:
     )
 
 
-def test_the_model_caption_counts_the_archives_observations() -> None:
-    meta = load_replay(ARCHIVES / "demo_model_comparison.npz").meta
+def test_the_model_caption_is_the_archives() -> None:
+    """Only this catches the model-comparison caption naming the wrong
+    candidates, observation count or truth; the rest of it is structural,
+    saying what the clip draws: one run's estimated posterior probabilities."""
+    replay = load_replay(ARCHIVES / "demo_model_comparison.npz")
+    ks = [str(int(k)) for k in replay.arrays["model_ks"]]
+    meta = replay.meta
+    expected = (
+        f"One simulated run: the estimated posterior probability of K={_listing(ks)} "
+        f"as {meta['n_observations']} observations accumulate. "
+        f"Truth is K={meta['true_k']}."
+    )
     (embed,) = REPLAY_EMBEDS["story/how-many-masses.qmd"]
-    assert f"as {meta['n_observations']} observations accumulate" in embed.caption
-    assert f"Truth is K={meta['true_k']}" in embed.caption
+    assert embed.caption == expected
 
 
 def test_the_1d_page_says_how_many_dots_are_shown() -> None:
