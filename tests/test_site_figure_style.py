@@ -3950,15 +3950,30 @@ def test_superposition_text_is_the_cells_numbers() -> None:
         "hand; the figure does not say how close a better-placed single mass could "
         "get."
     )
-    text = _PAGE_6.read_text(encoding="utf-8")
-    paragraphs = [" ".join(block.split()) for block in re.split(r"\n\s*\n", text)]
+    paragraphs = _visible_paragraphs(_PAGE_6)
     assert gap_paragraph in paragraphs
-    page = " ".join(text.split())
-    assert page.count(lead_in) == 1
+    assert sum(paragraph.endswith(lead_in) for paragraph in paragraphs) == 1
     # The gap's statistic is named in that one paragraph and nowhere else, so
     # no other sentence can restate it for another statistic.
-    assert page.count("noise standard deviation") == 1
-    assert page.count("nearly three") == 1
+    visible = " ".join(paragraphs)
+    assert visible.count("noise standard deviation") == 1
+    assert visible.count("nearly three") == 1
+
+
+def _visible_paragraphs(path: Path) -> list[str]:
+    """The reader-facing blocks of a guarded page, whitespace-folded, as the
+    prose-number guard reads them (``_reader_prose``, ``_paragraphs``).
+
+    A binder that matches whole text must match text the reader sees, so
+    this fails when the page leaves the guard's Markdown subset: an HTML
+    comment, at a line start or inline, is outside it, and so is any other
+    construct that could hide a block a binder would otherwise accept.
+    """
+    text = _guarded_source(path)
+    paragraphs, problems = _paragraphs(_reader_prose(text))
+    problems += [found for block in paragraphs for found in _inline_problems(block)]
+    assert problems == [], problems
+    return [block.replace(_EXPRESSION_MARK, " ") for block in paragraphs]
 
 
 def test_page_6_names_what_its_label_figure_draws() -> None:
@@ -6164,6 +6179,16 @@ _CAPTION_ROWS = (
                 _MARKUP_OUTSIDE + "'<!--'",
             ],
             id="unsupported_raw_html",
+        ),
+        pytest.param(
+            "Visible prose.\n\n<!--\n\nHidden prose.\n\n-->\n",
+            (),
+            [
+                _LINE_START + "'<!--'",
+                _LINE_START + "'-->'",
+                _MARKUP_OUTSIDE + "'<!--'",
+            ],
+            id="unsupported_block_comment",
         ),
         pytest.param(
             "The run took {{< var runs >}} steps.\n\n"
