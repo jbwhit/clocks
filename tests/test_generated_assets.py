@@ -126,10 +126,10 @@ def test_current_prose_identifies_corrected_assets_and_honest_model_results() ->
     # certification artifact; the 12/12 figures and factor 20 are literals.
     pass_counts, total, std_ratio = _certified_range_summary()
     assert pass_counts == "12, 12, 11, 8, 3, 0"
-    assert (
-        f"Pass counts out of twelve, from closest to farthest: {pass_counts}. "
-        in echo_story
-    )
+    # The story page no longer types the range study's pass counts: the
+    # figure draws them, and the Reproducibility record below states them.
+    assert "Pass counts out of twelve" not in echo_story
+    assert pass_counts not in echo_story
     assert (
         f"The frozen cell passed {total} cases overall; pass counts from close "
         f"to far were {pass_counts}. The close range passed 12/12. The far/close "

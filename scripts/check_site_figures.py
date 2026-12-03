@@ -161,6 +161,7 @@ EXPECTED_FIGURES: dict[str, tuple[Fig, ...]] = {
         Fig("plot", 420),
     ),
     "story/gravitational-echolocation.html": (
+        Fig("plot", 540),
         Fig("plot", 420),
         Fig("clip", 550, "demo_echolocation_3d"),
         Fig("plot", 540),
@@ -262,6 +263,25 @@ EXPECTED_ALT: dict[str, tuple[str, ...]] = {
         "particles, ranked by value within each count, so that runs with equal "
         "values form a strip, with a line at their median. Diamonds are the "
         "four runs at ten times the particles. The true count is two.",
+    ),
+    "story/gravitational-echolocation.html": (
+        "Two stacked scatter plots sharing a logarithmic range axis in head "
+        "circumradii, divided into six bands by vertical lines. The top panel "
+        "plots each case of the population study by its direction error in "
+        "degrees, the bottom panel by its distance error as a fraction of the "
+        "true distance. In each band a larger dot marks the median error and a "
+        "vertical bar spans the middle half of the cases.",
+        "Line chart on a logarithmic vertical axis of the largest orthonormal "
+        "contrast an exterior mass leaves on the head, against range in "
+        "circumradii. The curve, labeled differential signal, falls as the range "
+        "grows. A dashed horizontal line, labeled noise of one observation, marks "
+        "the noise of a single observation, and the region below it is shaded.",
+        "Two stacked panels sharing a range axis in circumradii, position error "
+        "above and mass error below, each on a logarithmic scale. Dots are "
+        "individual runs. At each range a circle marks the median error and a "
+        "square the median posterior standard deviation, each series joined by a "
+        "line. A dashed line in each panel marks the pass limit, and counts along "
+        "the top give the runs within both limits.",
     ),
     "reproduce/reproducibility.html": (
         "Dot plot of success rate across six bands on a logarithmic range axis in "
@@ -400,6 +420,97 @@ _POPULATION_MASS = re.compile(
     r"when it passed on position\."
 )
 
+# Page 8's population-study sentences (`clocks._reach_figure`): pass counts,
+# the tolerances as `:g` prints them and the spacing in head circumradii to two
+# decimals; each of six bands' median and middle half, angles to one decimal
+# and distances as whole percents; and the verdict's band edges to two decimals.
+_TOLERANCE = r"\d+(?:\.\d+)?"
+_BAND_PASSES = re.compile(
+    r"Nearest band first, \d+(?:, \d+)* and \d+ of the \d+ cases in each band "
+    rf"passed, where passing means a straight-line position error of at most "
+    rf"{_TOLERANCE} in model units \(one clock spacing, about \d+\.\d{{2}} head "
+    rf"circumradii\) and a mass error of at most {_TOLERANCE}\."
+)
+_ANGLES = r"\d+\.\d° \(\d+\.\d–\d+\.\d°\)"
+_DIRECTION = re.compile(
+    r"Median angle between the estimated and true directions, nearest band first, "
+    rf"with the middle half of cases in brackets: {_ANGLES}(?:; {_ANGLES}){{5}}\."
+)
+_SHARES = r"\d+% \(\d+–\d+%\)"
+_DISTANCE = re.compile(
+    r"Median error in the estimated distance, as a share of the true distance, "
+    r"nearest band first, with the middle half of cases in brackets: "
+    rf"{_SHARES}(?:; {_SHARES}){{5}}\."
+)
+_REACH_VERDICT = re.compile(
+    r"In this sample, the farthest band in which most cases passed was "
+    r"\d+\.\d{2} to \d+\.\d{2} head circumradii, where \d+ of \d+ passed, and "
+    r"the largest median direction error in any band was \d+\.\d°\."
+)
+
+# Page 8's range-study sentences (`clocks._echo_study`): a whole-number fold,
+# the farthest range as `:g` prints it and run counts; the mass guess and its
+# error to four decimals, the true mass to three, and the tolerance.
+_LOST = re.compile(
+    r"From the closest range to the farthest, the filter’s median position "
+    r"uncertainty grows about \d+-fold, and at the farthest range, "
+    rf"{_TOLERANCE} circumradii, the truth lay within three posterior standard "
+    r"deviations, coordinate by coordinate and in mass, in \d+ of the \d+ runs\."
+)
+_RANGE_MASS = re.compile(
+    r"In the range study, a fixed guess halfway across the prior’s nominal mass "
+    r"range, \d+\.\d{4}, would sit \d+\.\d{4} from the true mass of \d+\.\d{3}, "
+    rf"inside the mass tolerance of {_TOLERANCE}\."
+)
+
+# Page 8's coda sentences (`clocks._coda`): powers of ten and values to two
+# significant figures in Unicode superscripts, number words, durations in one
+# unit, and orders of magnitude named in words.
+_POWER = r"10⁻?[⁰¹²³⁴-⁹]+"
+_VALUE = rf"\d\.\d × {_POWER}"
+_WORD = r"[a-z]+"
+_DURATION = r"about \d+ (?:seconds|minutes|hours|days|years)"
+_ORDER = (
+    r"more than (?:ten|a hundred|(?:a|ten|a hundred) "
+    r"(?:thousand|million|billion|trillion))"
+)
+_ASSUMPTIONS = re.compile(
+    r"Give the head a \d+ cm clock baseline, and assume that comparing two of her "
+    rf"clocks has a fractional-frequency instability near {_POWER}/√τ and a "
+    rf"systematic floor around {_POWER}\."
+)
+_EARTH = re.compile(
+    rf"Earth clears the assumed systematic floor by a factor of about {_WORD}: the "
+    rf"vertical gradient across her head is {_VALUE}\. Averaging brings it level "
+    r"with her clocks’ statistical noise, a signal-to-noise ratio of one, in "
+    rf"{_DURATION}, the table’s sitting time; a ratio of {_WORD} takes {_WORD} "
+    rf"times longer, {_DURATION}\. Over a single millimeter, the same gravity "
+    rf"predicts a fractional frequency difference gL/c² of about {_VALUE}\."
+)
+_SUN = re.compile(
+    r"Held static at one astronomical unit, the head would feel the full solar "
+    rf"gradient, {_VALUE}: {_DURATION} of averaging would bring it level with the "
+    r"statistical noise alone, but it sits about \d+(?:\.\d)? times beneath the "
+    r"assumed systematic floor\. From a chair on Earth, the tidal differential at "
+    rf"its most favorable alignment is {_VALUE}, {_ORDER} times smaller again and "
+    rf"{_ORDER} times beneath the floor\."
+)
+_JUPITER = re.compile(
+    rf"From a chair on Earth, Jupiter’s tidal differential is {_VALUE}, {_ORDER} "
+    r"times beneath the floor\. Hovering \d{1,3}(?:,\d{3})* km from Jupiter’s "
+    rf"center, the head would feel {_VALUE}, about \d+\.\d times what Earth "
+    rf"gives it from a chair, and {_DURATION} of averaging would bring it level "
+    r"with the statistical noise\."
+)
+_HORIZON = re.compile(
+    rf"Setting the static solar gradient against the {_POWER} floor gives the "
+    r"head a detection horizon of about \d+\.\d{2} AU for a Sun-sized mass, and "
+    rf"the Sun sits about {_WORD} times beyond it\. Even inside the horizon, the "
+    r"curvature term that separates mass from distance is weaker than the "
+    r"gradient by a further factor of range over baseline: "
+    rf"{_ORDER} at one astronomical unit\."
+)
+
 # Page -> patterns for its computed sentences, in rendered order.
 EXPECTED_PROSE: dict[str, tuple[re.Pattern[str], ...]] = {
     "story/clocks-as-gravimeters.html": (_SCALE,),
@@ -415,6 +526,20 @@ EXPECTED_PROSE: dict[str, tuple[re.Pattern[str], ...]] = {
         _SPREAD,
         _RANKING,
         _VERDICT,
+    ),
+    "story/gravitational-echolocation.html": (
+        _BAND_PASSES,
+        _DIRECTION,
+        _DISTANCE,
+        _LOST,
+        _RANGE_MASS,
+        _POPULATION_MASS,
+        _REACH_VERDICT,
+        _ASSUMPTIONS,
+        _EARTH,
+        _SUN,
+        _JUPITER,
+        _HORIZON,
     ),
     "reproduce/reproducibility.html": (_BANDS, _OVERALL_RATE),
 }

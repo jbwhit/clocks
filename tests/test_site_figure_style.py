@@ -92,6 +92,14 @@ from clocks._blob_figures import (
 from clocks._circles import LEFT_PAIRS, RIGHT_PAIRS, ROW_X, equal_ratio_figure
 from clocks._clip_parts import standard_deviations
 from clocks._clips import CLIP_HEIGHTS
+from clocks._coda import (
+    assumptions_sentence,
+    earth_sentence,
+    horizon_sentence,
+    jupiter_sentence,
+    sun_sentence,
+)
+from clocks._echo_study import load_study, lost_sentence, range_mass_sentence
 from clocks._figures import PROFILE_BAND, trace_decimals
 from clocks._grid_posterior import clock_array_of, twin_of_truth
 from clocks._labels_figure import label_average_sentence
@@ -110,8 +118,15 @@ from clocks._population_study import (
     load_population_study,
     overall_sentence,
     read_population_study,
+    stratum_summary,
 )
-from clocks._reach_figure import population_mass_sentence
+from clocks._reach_figure import (
+    band_passes_sentence,
+    direction_sentence,
+    distance_sentence,
+    population_mass_sentence,
+    reach_verdict_sentence,
+)
 from clocks._reliability import load_manifest
 from clocks._replay import Replay, load_replay
 from clocks._scale import scale_sentence
@@ -124,7 +139,7 @@ from clocks._worlds_figures import (
     surviving_sentence,
     twin_sentence,
 )
-from clocks.physics import clock_rates_density_gaussian
+from clocks.physics import WEAK_FIELD_LIMIT, clock_rates_density_gaussian
 
 _SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "check_site_figures.py"
 _SPEC = importlib.util.spec_from_file_location("check_site_figures", _SCRIPT)
@@ -4368,6 +4383,185 @@ def test_population_mass_pattern_refuses_the_bare_tolerance() -> None:
     assert not check_site_figures._POPULATION_MASS.fullmatch(edited)
 
 
+@pytest.mark.parametrize(
+    ("name", "index"),
+    [
+        ("_BAND_PASSES", 0),
+        ("_DIRECTION", 1),
+        ("_DISTANCE", 2),
+        ("_LOST", 3),
+        ("_RANGE_MASS", 4),
+        ("_POPULATION_MASS", 5),
+        ("_REACH_VERDICT", 6),
+        ("_ASSUMPTIONS", 7),
+        ("_EARTH", 8),
+        ("_SUN", 9),
+        ("_JUPITER", 10),
+        ("_HORIZON", 11),
+    ],
+)
+def test_page_8_patterns_fit_the_sentences(name: str, index: int) -> None:
+    pattern = getattr(check_site_figures, name)
+    assert REAL_PROSE["story/gravitational-echolocation.html"][index] is pattern
+    assert pattern.fullmatch(_page_8_sentences()[index])
+
+
+@pytest.mark.parametrize("index", range(6))
+def test_direction_pattern_refuses_a_median_with_two_decimals(index: int) -> None:
+    sentence = direction_sentence(_load_population_release())
+    edited = _replace_match(sentence, r"\d+\.\d(?=° \()", index, "0.54")
+    assert edited != sentence
+    assert not check_site_figures._DIRECTION.fullmatch(edited)
+
+
+def test_direction_pattern_accepts_ten_degrees() -> None:
+    sentence = direction_sentence(_load_population_release())
+    edited = _replace_match(sentence, r"\d+\.\d(?=° \()", 5, "10.0")
+    assert check_site_figures._DIRECTION.fullmatch(edited)
+
+
+@pytest.mark.parametrize("index", range(6))
+def test_distance_pattern_refuses_a_percent_with_a_decimal(index: int) -> None:
+    sentence = distance_sentence(_load_population_release())
+    edited = _replace_match(sentence, r"\d+(?=% \()", index, "2.5")
+    assert edited != sentence
+    assert not check_site_figures._DISTANCE.fullmatch(edited)
+
+
+def test_distance_pattern_accepts_a_hundred_percent() -> None:
+    sentence = distance_sentence(_load_population_release())
+    edited = _replace_match(sentence, r"\d+(?=% \()", 0, "100")
+    assert check_site_figures._DISTANCE.fullmatch(edited)
+
+
+@pytest.mark.parametrize("index", range(2))
+def test_reach_verdict_pattern_refuses_an_edge_with_one_decimal(index: int) -> None:
+    sentence = reach_verdict_sentence(_load_population_release())
+    edited = _replace_match(sentence, r"\d+\.\d{2}", index, "3.2")
+    assert edited != sentence
+    assert not check_site_figures._REACH_VERDICT.fullmatch(edited)
+
+
+def test_lost_pattern_refuses_a_fractional_fold() -> None:
+    sentence = lost_sentence(
+        load_study(REPO / "assets" / "echolocation_range_study.json")
+    )
+    edited = _replace_match(sentence, r"\d+(?=-fold)", 0, "66.5")
+    assert edited != sentence
+    assert not check_site_figures._LOST.fullmatch(edited)
+
+
+def test_page_8_head_is_the_lattice() -> None:
+    """Only this ties page 8's "twenty-seven" and "3×3×3" to the head the
+    model builds (``build_head_lattice()``): its clock count as a number word,
+    and its distinct coordinate values on each axis. Each is pinned in its body
+    paragraph, and the word is read three times on the page, captions and alt
+    text included."""
+    from clocks._scenarios import build_head_lattice
+
+    positions = build_head_lattice().positions
+    per_axis = {len(np.unique(positions[:, j])) for j in range(positions.shape[1])}
+    assert positions.shape[1] == 3 and len(per_axis) == 1
+    grid = "×".join([str(per_axis.pop())] * 3)
+    word = {27: "twenty-seven"}[len(positions)]
+    opening, reference, _ = _page_8_section("A sense you weren't born with")
+    assert f"in her head: {word} of them, in a neat {grid} grid." in opening
+    assert f"contrasts the rates of its {word} clocks with one another" in reference
+    exterior = _page_8_section("What an exterior mass shows the head")[0]
+    assert exterior.startswith(
+        f"An exterior mass is a harder target: it shifts all {word} clocks by"
+    )
+    everything = _visible_paragraphs(_PAGE_8)
+    assert _read_count(everything, word) == 3
+    assert _read_count(everything, grid) == 1
+
+
+def test_page_8_bound_numbers_are_body_prose() -> None:
+    """Each number a ``PROSE_NUMBERS`` row binds on page 8 is in the body
+    paragraph its anchor names, not only in a caption on a cell that draws
+    nothing, which Quarto never renders."""
+    body = _body_paragraphs(_PAGE_8)
+    for row in PROSE_NUMBERS["story/gravitational-echolocation.qmd"]:
+        found = [block for block in body if row.anchor in block]
+        assert len(found) == 1, row.anchor
+        assert row.literal in found[0], row
+
+
+def test_page_8_opens_on_the_heads_own_reference() -> None:
+    """The premise says what the head compares: no distant reference, only
+    rates within the head (Global Constraints, page 8's reference)."""
+    _, reference, _ = _page_8_section("A sense you weren't born with")
+    assert reference.startswith(
+        "One constraint makes this premise honest: the head makes no distant "
+        "reference measurement."
+    )
+
+
+def test_page_8_figure_words_are_the_data() -> None:
+    """F7's alt text names six bands, the population study's range strata;
+    the signal plot's alt text says its curve falls as range grows, which the
+    cell's own computation shows."""
+    from clocks import clock_rates
+    from clocks._reliability import RELIABILITY_RANGE_STRATUM_EDGES
+    from clocks._scenarios import build_head_lattice, contrast_matrix, echo_mass_config
+
+    bands = len(RELIABILITY_RANGE_STRATUM_EDGES) - 1
+    assert len(stratum_summary(_load_population_release())) == bands
+    reach, signal_cell, _ = _plot_cells(_PAGE_8)
+    for alt in _option_entries(reach, "fig-alt"):
+        assert f"divided into {COUNT[bands]} bands by vertical lines" in alt
+    head = build_head_lattice()
+    q = contrast_matrix(len(head.positions))
+    ranges = np.linspace(2.0, 10.0, 60)
+    assert "ranges = np.linspace(2.0, 10.0, 60)" in signal_cell
+    signal = [
+        np.max(np.abs(q @ clock_rates(echo_mass_config(float(r)), head)))
+        for r in ranges
+    ]
+    assert np.all(np.diff(signal) < 0)
+    for alt in _option_entries(signal_cell, "fig-alt"):
+        assert (
+            "The curve, labeled differential signal, falls as the range grows." in alt
+        )
+
+
+def test_page_8_mass_check_is_qualified() -> None:
+    """The two mass sentences are followed by the fixed qualification, and the
+    deleted claims are gone: no hand-typed pass counts, no fold, no claim that
+    every run recovered the mass, and nothing says the check "means more"."""
+    section = _page_8_section("Does it know when it's lost?")
+    (paragraph,) = [block for block in section if "mass check" in block]
+    assert paragraph.startswith("Two facts bear on the mass check.")
+    assert paragraph.endswith(
+        "So passing the mass check does not, by itself, establish that the "
+        "filter learned the mass."
+    )
+    everything = _visible_paragraphs(_PAGE_8)
+    assert _read_count(everything, "learned the mass") == 1
+    for gone in (
+        "66-fold",
+        "means more",
+        "All twelve still recover",
+        "Pass counts out of twelve",
+        "tell the two apart",
+        "population reliability",
+        "most favorable",
+    ):
+        assert _read_count(everything, gone) == 0, gone
+
+
+def test_page_8_verdict_is_a_sample_result() -> None:
+    """The verdict sentence is introduced as one sample result for this
+    setup, and closes on its conditions, not on a threshold of its own."""
+    (paragraph,) = _page_8_section("Verdict")
+    assert (
+        "The population study gives one sample result for this setup. "
+        "`{python} reach_verdict_sentence(population)` It comes with its "
+        "conditions attached: this noise level, this prior, this particle budget, "
+        "this pass rule."
+    ) in paragraph
+
+
 # --- every plot of a story page carries its alt text -------------------------
 
 # The pages whose every plot cell carries a fig-alt pair that EXPECTED_ALT pins.
@@ -4379,6 +4573,7 @@ STORY_ALT_PAGES: tuple[str, ...] = (
     "story/point-or-blob.qmd",
     "story/two-hidden-masses.qmd",
     "story/how-many-masses.qmd",
+    "story/gravitational-echolocation.qmd",
     "reproduce/reproducibility.qmd",
 )
 
@@ -4619,8 +4814,7 @@ class PinnedCell(NamedTuple):
 
 
 # The pages this pull request rewrites, independent of the pins below, so a
-# missing pin fails instead of going uncollected. Page 8 is skipped until the
-# task that rewrites it removes its mark. Page 7 is not listed: its
+# missing pin fails instead of going uncollected. Page 7 is not listed: its
 # ``PAGE_SENTENCES`` would run the build-time study inside the unit suite, so it
 # keeps its own ``PAGE_7_*`` pins.
 REWRITTEN_PAGES = (
@@ -4631,10 +4825,7 @@ REWRITTEN_PAGES = (
     "story/where-to-put-the-clocks.qmd",
     "story/point-or-blob.qmd",
     "story/two-hidden-masses.qmd",
-    pytest.param(
-        "story/gravitational-echolocation.qmd",
-        marks=pytest.mark.skip(reason="Task 10"),
-    ),
+    "story/gravitational-echolocation.qmd",
 )
 _LANDING_ROUND_TRIP = """\
 import numpy as np
@@ -4844,6 +5035,93 @@ for theme in THEMES:
         fig = label_switch_figure(replay, colors)
         show(fig)
 """
+_PAGE_8_SETUP = """\
+from pathlib import Path
+
+from clocks._coda import (
+    assumptions_sentence,
+    earth_sentence,
+    horizon_sentence,
+    jupiter_sentence,
+    sun_sentence,
+)
+from clocks._echo_study import lost_sentence, range_mass_sentence
+from clocks._population_study import read_population_study
+from clocks._reach_figure import (
+    band_passes_sentence,
+    direction_sentence,
+    distance_sentence,
+    population_mass_sentence,
+    reach_figure,
+    reach_verdict_sentence,
+)
+from clocks._reliability import load_manifest
+from clocks.viz import THEMES, show, style
+
+# A cell runs in its page's directory: the study is two levels up.
+manifest = load_manifest(Path("../../assets/echolocation_population_manifest.json"))
+population = read_population_study(
+    Path("../../assets/echolocation_population_study.json"), manifest
+)
+"""
+_PAGE_8_REACH = """\
+for theme in THEMES:
+    with style(theme) as colors:
+        fig = reach_figure(population, colors)
+        show(fig)
+"""
+_PAGE_8_SIGNAL = """\
+import matplotlib.pyplot as plt
+import numpy as np
+from clocks import clock_rates
+from clocks._scenarios import (
+    ECHO_NOISE_STD,
+    build_head_lattice,
+    contrast_matrix,
+    echo_mass_config,
+)
+from clocks.viz import THEMES, show, style
+
+head = build_head_lattice()
+ranges = np.linspace(2.0, 10.0, 60)  # from the validated exterior minimum
+signal = []
+q = contrast_matrix(len(head.positions))
+for r in ranges:
+    rates = clock_rates(echo_mass_config(float(r)), head)
+    signal.append(np.max(np.abs(q @ rates)))
+
+for theme in THEMES:
+    with style(theme) as colors:
+        fig, ax = plt.subplots()
+        ax.semilogy(ranges, signal, color=colors.ink)
+        ax.axhline(ECHO_NOISE_STD, color=colors.threshold, linestyle="--")
+        lower, upper = ax.get_ylim()
+        ax.axhspan(
+            lower, ECHO_NOISE_STD, color=colors.threshold, alpha=0.12,
+            linewidth=0,
+        )
+        ax.set_ylim(lower, upper)
+        # Labelled at its near end, in the open space above the noise.
+        ax.annotate(
+            "differential signal", xy=(ranges[0], signal[0]),
+            xytext=(8, 0), textcoords="offset points",
+            ha="left", va="center", color=colors.ink,
+        )
+        ax.annotate(
+            "noise of one observation", xy=(ax.get_xlim()[1], ECHO_NOISE_STD),
+            xytext=(-2, 3), textcoords="offset points",
+            ha="right", va="bottom", color=colors.threshold,
+        )
+        ax.set_xlabel("range (circumradii)")
+        ax.set_ylabel("max orthonormal contrast")
+        show(fig)
+"""
+_PAGE_8_CODA = """\
+from IPython.display import Markdown
+from clocks._coda import coda_table
+
+Markdown(coda_table())
+"""
 _PAGE_6_SUPERPOSITION = """\
 import matplotlib.pyplot as plt
 import numpy as np
@@ -4923,6 +5201,16 @@ PAGE_CELLS: dict[str, tuple[PinnedCell, ...]] = {
         PinnedCell(None, _PAGE_6_LABELS),
         PinnedCell(None, _PAGE_6_SUPERPOSITION),
     ),
+    # The setup cell binds ``population`` and ``manifest``, and imports the
+    # sentence functions, the coda's among them; the range-study cell binds
+    # ``study``, which the two range-study expressions after it reuse.
+    "story/gravitational-echolocation.qmd": (
+        PinnedCell("#| code-fold: true", _PAGE_8_SETUP),
+        PinnedCell(None, _PAGE_8_REACH),
+        PinnedCell(None, _PAGE_8_SIGNAL),
+        PinnedCell(None, BUILDER_CELL_PROGRAMS["range_study_figure"]),
+        PinnedCell("#| code-fold: true", _PAGE_8_CODA),
+    ),
 }
 # Page -> its inline ``{python}`` expressions, in source order.
 PAGE_EXPRESSIONS: dict[str, list[str]] = {
@@ -4942,6 +5230,20 @@ PAGE_EXPRESSIONS: dict[str, list[str]] = {
         "ridge_sentence(replay)",
     ],
     "story/two-hidden-masses.qmd": ["label_average_sentence(replay)"],
+    "story/gravitational-echolocation.qmd": [
+        "band_passes_sentence(population)",
+        "direction_sentence(population)",
+        "distance_sentence(population)",
+        "lost_sentence(study)",
+        "range_mass_sentence(study)",
+        "population_mass_sentence(population, manifest)",
+        "reach_verdict_sentence(population)",
+        "assumptions_sentence()",
+        "earth_sentence()",
+        "sun_sentence()",
+        "jupiter_sentence()",
+        "horizon_sentence()",
+    ],
 }
 # Page -> the sentences its inline expressions produce, as the library makes
 # them, in rendered order.
@@ -4962,7 +5264,29 @@ PAGE_SENTENCES: dict[str, Callable[[], list[str]]] = {
         ridge_sentence(_demo_density()),
     ],
     "story/two-hidden-masses.qmd": lambda: [label_average_sentence(_demo_multi_mass())],
+    "story/gravitational-echolocation.qmd": lambda: _page_8_sentences(),
 }
+
+
+def _page_8_sentences() -> list[str]:
+    """Page 8's twelve sentences on the committed studies, in page order."""
+    population = _load_population_release()
+    manifest = _population_manifest()
+    study = load_study(REPO / "assets" / "echolocation_range_study.json")
+    return [
+        band_passes_sentence(population),
+        direction_sentence(population),
+        distance_sentence(population),
+        lost_sentence(study),
+        range_mass_sentence(study),
+        population_mass_sentence(population, manifest),
+        reach_verdict_sentence(population),
+        assumptions_sentence(),
+        earth_sentence(),
+        sun_sentence(),
+        jupiter_sentence(),
+        horizon_sentence(),
+    ]
 
 
 def _pinned_cells_violations(text: str, pinned: Sequence[PinnedCell]) -> list[str]:
@@ -5385,11 +5709,10 @@ PROSE_NUMBER_PAGES = (
     pytest.param("story/point-or-blob.qmd"),
     pytest.param("story/two-hidden-masses.qmd"),
     pytest.param("story/how-many-masses.qmd"),
-    pytest.param(
-        "story/gravitational-echolocation.qmd",
-        marks=pytest.mark.skip(reason="Task 10"),
-    ),
+    pytest.param("story/gravitational-echolocation.qmd"),
 )
+# The cited millimeter measurement on page 8.
+BOTHWELL_DOI = "https://doi.org/10.1038/s41586-021-04349-7"
 # Page -> the rows binding the numbers its prose states, in any order; rows on
 # one paragraph claim their literals' occurrences in row order.
 PROSE_NUMBERS: dict[str, tuple[ProseNumber, ...]] = {
@@ -5460,7 +5783,30 @@ PROSE_NUMBERS: dict[str, tuple[ProseNumber, ...]] = {
             for literal in literals
         ),
     ),
-    "story/gravitational-echolocation.qmd": (),
+    # The head's grid, pinned to the lattice by a dedicated test; the model's
+    # scalings and units restated in math; the weak-field limit read from the
+    # physics; and the cited measurement and its year, linked in their
+    # paragraph. The coda's numbers are generated, and the lead-in's are words
+    # pinned by its test.
+    "story/gravitational-echolocation.qmd": (
+        ProseNumber("in a neat", "3×3×3", BoundBy("test_page_8_head_is_the_lattice")),
+        ProseNumber("An exterior mass is a harder target", "$1/R^2$", MODEL),
+        ProseNumber("An exterior mass is a harder target", "$M/R^2$", MODEL),
+        ProseNumber("An exterior mass is a harder target", "$1/R^3$", MODEL),
+        ProseNumber(
+            "The surrogate poses a coherent inverse problem",
+            "$|2\\Phi|\\le0.1$",
+            lambda: f"$|2\\Phi|\\le{WEAK_FIELD_LIMIT}$",
+        ),
+        ProseNumber("nothing stops us from asking", "$G = c = 1$", MODEL),
+        ProseNumber(
+            "A laboratory has resolved",
+            "−9.8(2.3) × 10⁻²⁰",
+            External(BOTHWELL_DOI),
+        ),
+        ProseNumber("A laboratory has resolved", "2022", External(BOTHWELL_DOI)),
+        ProseNumber("is further out of reach", "$1/R^2$", MODEL),
+    ),
 }
 
 # Front matter: a leading ``---`` block whose every line is a YAML key, or is
