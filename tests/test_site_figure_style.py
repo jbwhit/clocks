@@ -1963,10 +1963,13 @@ def _sentences_echolocation(replay: Replay) -> list[str]:
     lo, hi = ranges[0]
     cloud = replay.arrays["cloud"][0]
     for j in range(3):
-        # "reaching near every side of it": in each of x, y and z the dots reach
-        # within 5% of both ends (the overview draws x and z; y is checked too)
-        assert cloud[:, j].min() - lo < 0.05 * (hi - lo)
-        assert hi - cloud[:, j].max() < 0.05 * (hi - lo)
+        # "spread over the search box, reaching near every side of it": in each
+        # of x, y and z every dot is inside the box, and the dots come within
+        # 5% of both ends (the overview draws x and z; y is checked too)
+        low, high = float(cloud[:, j].min()), float(cloud[:, j].max())
+        assert lo <= low and high <= hi
+        assert abs(low - lo) < 0.05 * (hi - lo)
+        assert abs(hi - high) < 0.05 * (hi - lo)
     weight = replay.arrays["weight_in_view"]
     shown = f"{100 * weight[1:].min():.1f}"
     # "After every reading the clip shows N%": the clip prints each row's share
@@ -2260,8 +2263,8 @@ def test_the_echolocation_lead_in_is_the_archives() -> None:
     """Only this ties the paragraph before the clip to the run it introduces:
     the range in circumradii, which is the range study's closest; a direction
     off every axis; the observation count; and a camera that turns less than
-    a full circle (``clocks._clip_echo.TURN``). The paragraph opens its
-    section, and its two counts are read once on the page."""
+    a full circle (``clocks._clip_echo.TURN``). The paragraph is the one
+    directly before the embed, and its two counts are read once on the page."""
     from clocks._clip_echo import TURN
     from clocks._echo_study import load_study
     from clocks._scenarios import ECHO_R_HEAD
@@ -2286,7 +2289,15 @@ def test_the_echolocation_lead_in_is_the_archives() -> None:
         "while the camera turns part of the way around the head. It is a single run "
         "at the closest range of the range study below."
     )
-    assert _page_8_section("Watching the head lock on")[0] == lead_in
+    # The paragraph directly before the embed, in source: nothing may come
+    # between the lead-in and the clip it introduces. It is also body prose.
+    text = (SITE / "story/gravitational-echolocation.qmd").read_text(encoding="utf-8")
+    (embed,) = REPLAY_EMBEDS["story/gravitational-echolocation.qmd"]
+    block = _embed_block(embed, "story/gravitational-echolocation.qmd")
+    assert text.count(block) == 1
+    before = text[: text.index(block)].rstrip("\n").split("\n\n")[-1]
+    assert " ".join(before.split()) == lead_in
+    assert lead_in in _page_8_section("Watching the head lock on")
     everything = _visible_paragraphs(SITE / "story/gravitational-echolocation.qmd")
     assert _read_count(everything, "circumradii, off-axis") == 1
     assert _read_count(everything, "differential observations") == 1
@@ -4378,7 +4389,7 @@ def test_population_mass_pattern_refuses_the_bare_tolerance() -> None:
     sentence = population_mass_sentence(
         _load_population_release(), _population_manifest()
     )
-    edited = sentence.replace(" model units of its true position", "")
+    edited = sentence.replace(" model unit of its true position", "")
     assert edited != sentence
     assert not check_site_figures._POPULATION_MASS.fullmatch(edited)
 
@@ -4449,6 +4460,25 @@ def test_lost_pattern_refuses_a_fractional_fold() -> None:
     edited = _replace_match(sentence, r"\d+(?=-fold)", 0, "66.5")
     assert edited != sentence
     assert not check_site_figures._LOST.fullmatch(edited)
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "fits"),
+    [
+        ("within 1 model unit of", "within 1 model units of", False),
+        ("within 1 model unit of", "within 0.5 model units of", True),
+        ("within 1 model unit of", "within 0.5 model unit of", False),
+    ],
+)
+def test_population_mass_pattern_takes_the_unit_s_number(
+    old: str, new: str, fits: bool
+) -> None:
+    sentence = population_mass_sentence(
+        _load_population_release(), _population_manifest()
+    )
+    edited = sentence.replace(old, new)
+    assert edited != sentence
+    assert bool(check_site_figures._POPULATION_MASS.fullmatch(edited)) is fits
 
 
 def test_page_8_head_is_the_lattice() -> None:
@@ -4526,18 +4556,26 @@ def test_page_8_figure_words_are_the_data() -> None:
 
 
 def test_page_8_mass_check_is_qualified() -> None:
-    """The two mass sentences are followed by the fixed qualification, and the
-    deleted claims are gone: no hand-typed pass counts, no fold, no claim that
-    every run recovered the mass, and nothing says the check "means more"."""
-    section = _page_8_section("Does it know when it's lost?")
-    (paragraph,) = [block for block in section if "mass check" in block]
-    assert paragraph.startswith("Two facts bear on the mass check.")
-    assert paragraph.endswith(
-        "So passing the mass check does not, by itself, establish that the "
-        "filter learned the mass."
+    """The paragraph that holds both mass sentences is exactly the opening
+    line, the two sentences and the fixed qualification, so the qualification
+    cannot drift to another paragraph and leave the results unqualified; and
+    the deleted claims are gone: no hand-typed pass counts, no fold, no claim
+    that every run recovered the mass, and nothing says the check "means
+    more"."""
+    calls = (
+        "`{python} range_mass_sentence(study)`",
+        "`{python} population_mass_sentence(population, manifest)`",
     )
+    section = _page_8_section("Does it know when it's lost?")
+    holding = [block for block in section if any(call in block for call in calls)]
+    assert holding == [
+        f"Two facts bear on the mass check. {calls[0]} {calls[1]} So passing the "
+        "mass check does not, by itself, establish that the filter learned the "
+        "mass."
+    ]
     everything = _visible_paragraphs(_PAGE_8)
     assert _read_count(everything, "learned the mass") == 1
+    assert _read_count(everything, "two facts bear on the mass check") == 1
     for gone in (
         "66-fold",
         "means more",
@@ -4547,6 +4585,31 @@ def test_page_8_mass_check_is_qualified() -> None:
         "population reliability",
         "most favorable",
     ):
+        assert _read_count(everything, gone) == 0, gone
+
+
+def test_page_8_range_study_paragraph_is_the_studys() -> None:
+    """Only this ties the range-study paragraph to the study it describes:
+    every run is at one of the study's ranges, and at each range the
+    experiment is repeated with different seeds (each range holds every seed
+    once). The paragraph opens its section and states no count of design
+    settings, which the study file does not record."""
+    study = load_study(REPO / "assets" / "echolocation_range_study.json")
+    runs = [(run["range_r"], run["seed"]) for run in study["results"]]
+    assert {range_r for range_r, _ in runs} == set(study["ranges"])
+    for range_r in study["ranges"]:
+        seeds = [seed for at, seed in runs if at == range_r]
+        assert sorted(seeds) == sorted(study["seeds"])
+        assert len(set(seeds)) == len(seeds) > 1
+    opening = _page_8_section("Does it know when it's lost?")[0]
+    assert opening.startswith(
+        "These are the range study's runs: the mass placed at each of the "
+        "study's ranges, and the whole experiment repeated at each with "
+        "different random seeds. They describe this setup, not a general "
+        "success rate;"
+    )
+    everything = _visible_paragraphs(_PAGE_8)
+    for gone in ("one fixed direction", "one noise level", "one particle budget"):
         assert _read_count(everything, gone) == 0, gone
 
 

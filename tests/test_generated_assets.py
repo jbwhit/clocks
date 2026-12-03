@@ -432,12 +432,20 @@ def test_the_range_caption_counts_the_studys_runs_and_ranges() -> None:
         f"{_NUMBER_WORDS[per_range.pop()]} runs at each of "
         f"{_NUMBER_WORDS[len(ranges)]} ranges"
     )
-    lines = (ROOT / "site/story/gravitational-echolocation.qmd").read_text()
-    captions = [
-        line for line in lines.splitlines() if line.startswith('#|   - "Resolution')
+    # The captions of the one cell that draws the range study, so the counts
+    # cannot travel with a caption moved onto another figure.
+    from test_site_figure_style import _facade_builders, _option_entries, _plot_cells
+
+    cells = [
+        cell
+        for cell in _plot_cells(ROOT / "site/story/gravitational-echolocation.qmd")
+        if "range_study_figure" in _facade_builders(cell)
     ]
+    assert len(cells) == 1
+    captions = _option_entries(cells[0], "fig-cap")
 
     assert len(captions) == 2
+    assert all(caption.startswith("Resolution against range,") for caption in captions)
     for caption in captions:
         assert phrase in caption
         assert (

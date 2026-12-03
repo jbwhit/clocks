@@ -32,7 +32,8 @@ from clocks._coda import (
     tide,
 )
 
-WORDS = {1: "one", 3: "three", 9: "nine", 11: "eleven", 12: "twelve"}
+WORDS = {1: "one", 3: "three", 4: "four", 9: "nine", 11: "eleven", 12: "twelve"}
+WORDS |= {14: "fourteen"}
 SUPERSCRIPT = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
 
 
@@ -61,6 +62,7 @@ def test_the_constants_are_the_values_the_page_assumes() -> None:
     assert _coda.JUPITER_FROM_EARTH == 4.2 * 1.495979e11
     assert _coda.JUPITER_HOVER_M == 1.0e8
     assert (_coda.MILLIMETRE, _coda.TARGET_SNR) == (1e-3, 3)
+    assert _coda.R_SUN == 6.957e8
 
 
 def test_coda_rows_are_each_sources_signal() -> None:
@@ -113,20 +115,20 @@ def test_earth_sentence() -> None:
     assert (round(tau), round(9 * tau / 60)) == (84, 13)  # 84.0 s, 12.6 min
     assert earth_sentence() == (
         "Earth clears the assumed systematic floor by a factor of about "
-        f"{WORDS[round(signal / FLOOR)]}: the vertical gradient across her head is "
-        f"{scientific(signal)}. Averaging brings it level with her clocks’ "
-        "statistical noise, a signal-to-noise ratio of one, in about "
-        f"{round(tau)} seconds, the table’s sitting time; a ratio of "
-        f"{WORDS[3]} takes {WORDS[9]} times longer, about {round(9 * tau / 60)} "
-        "minutes. Over a single millimeter, the same gravity predicts a "
-        "fractional frequency difference gL/c² of about "
-        f"{scientific(G_SURFACE * MILLIMETRE / C2)}."
+        f"{WORDS[round(signal / FLOOR)]}: the fractional frequency difference "
+        f"across her {round(100 * BASELINE)} cm baseline is {scientific(signal)}. "
+        "Averaging brings it level with her clocks’ statistical noise, a "
+        f"signal-to-noise ratio of one, in about {round(tau)} seconds, the table’s "
+        f"sitting time; a ratio of {WORDS[3]} takes {WORDS[9]} times longer, about "
+        f"{round(9 * tau / 60)} minutes. The same gravity predicts a fractional "
+        "frequency gradient, g/c², of about "
+        f"{scientific(G_SURFACE * MILLIMETRE / C2)} per millimeter."
     )
 
 
 def test_earth_sentence_states_the_predicted_millimetre_gradient() -> None:
     assert scientific(G_SURFACE * MILLIMETRE / C2) == "1.1 × 10⁻¹⁹"
-    assert "gL/c² of about 1.1 × 10⁻¹⁹." in earth_sentence()
+    assert "g/c², of about 1.1 × 10⁻¹⁹ per millimeter." in earth_sentence()
 
 
 def test_sun_sentence() -> None:
@@ -139,8 +141,9 @@ def test_sun_sentence() -> None:
     assert math.floor(math.log10(static / tidal)) == 4
     assert math.floor(math.log10(FLOOR / tidal)) == 6
     assert sun_sentence() == (
-        "Held static at one astronomical unit, the head would feel the full solar "
-        f"gradient, {scientific(static)}: about {round(years)} years of averaging "
+        "Held static at one astronomical unit, the full solar gradient would give a "
+        "fractional frequency difference across the baseline of "
+        f"{scientific(static)}: about {round(years)} years of averaging "
         "would bring it level with the statistical noise alone, but it sits about "
         "150 times beneath the assumed systematic floor. From a chair on Earth, "
         "the tidal differential at its most favorable alignment is "
@@ -162,11 +165,12 @@ def _jupiter_text(hover_m: float, hover_label: str) -> str:
     assert math.floor(math.log10(FLOOR / tidal)) == 11  # measured: 1.38e11
     return (
         f"From a chair on Earth, Jupiter’s tidal differential is {scientific(tidal)}, "
-        "more than a hundred billion times beneath the floor. Hovering "
-        f"{hover_label} from Jupiter’s center, the head would feel "
-        f"{scientific(hover)}, about {hover / earth:.1f} times what Earth gives it "
-        f"from a chair, and {duration} of averaging would bring it level with the "
-        "statistical noise."
+        "more than a hundred billion times beneath the floor. Held static "
+        f"{hover_label} from Jupiter’s center, the head would see a fractional "
+        f"frequency difference across the baseline of {scientific(hover)}, about "
+        f"{WORDS[round(hover / FLOOR)]} times the floor and about "
+        f"{hover / earth:.1f} times what Earth gives it from a chair, and "
+        f"{duration} of averaging would bring it level with the statistical noise."
     )
 
 
@@ -187,18 +191,44 @@ def test_jupiter_follows_its_hover_radius(monkeypatch: pytest.MonkeyPatch) -> No
 
 def test_horizon_sentence() -> None:
     horizon = math.sqrt(GM_SUN * BASELINE / (FLOOR * C2))
+    reach = (GM_SUN * BASELINE**2 / (FLOOR * C2)) ** (1 / 3)
     assert round(horizon / AU, 2) == 0.08  # measured: 0.0812
     assert round(AU / horizon) == 12  # measured: 12.3
-    assert math.floor(math.log10(AU / BASELINE)) == 12  # measured: 1.5e12
+    # the curvature example sits at the horizon: range over baseline there is
+    # 1.2e11, and the curvature term meets the floor at 2,453 km, far inside
+    # the Sun's 695,700 km
+    assert math.floor(math.log10(horizon / BASELINE)) == 11
+    assert reach < 6.957e8
     assert horizon_sentence() == (
         "Setting the static solar gradient against the "
         f"10{str(round(math.log10(FLOOR))).translate(SUPERSCRIPT)} floor gives the "
         f"head a detection horizon of about {horizon / AU:.2f} AU for a Sun-sized "
         f"mass, and the Sun sits about {WORDS[round(AU / horizon)]} times beyond "
-        "it. Even inside the horizon, the curvature term that separates mass from "
-        "distance is weaker than the gradient by a further factor of range over "
-        "baseline: more than a trillion at one astronomical unit."
+        "it. At the horizon, where the leading signal only just reaches the floor, "
+        "the curvature term that separates mass from distance is weaker by a "
+        "further factor of range over baseline, more than a hundred billion; that "
+        f"term reaches the floor only within about {reach / 1e3:,.0f} km of a "
+        "Sun-sized mass, inside the Sun’s own radius of 695,700 km."
     )
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "sentence", "match"),
+    [
+        ("FLOOR", 1e-21, "sun_sentence", "reaches the floor"),
+        ("JUPITER_HOVER_M", 1.0e9, "jupiter_sentence", "does not clear the floor"),
+        ("R_SUN", 1.0e6, "horizon_sentence", "curvature term reaches the floor"),
+    ],
+)
+def test_a_coda_claim_the_numbers_no_longer_support_is_refused(
+    monkeypatch: pytest.MonkeyPatch, name: str, value: float, sentence: str, match: str
+) -> None:
+    """The fixed prose around each sentence says the static Sun stays beneath
+    the floor, the hovering head clears it, and the curvature term meets the
+    floor only inside the Sun; a sentence whose numbers say otherwise raises."""
+    monkeypatch.setattr(_coda, name, value)
+    with pytest.raises(ValueError, match=match):
+        getattr(_coda, sentence)()
 
 
 @pytest.mark.parametrize(

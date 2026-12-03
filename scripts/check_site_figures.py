@@ -50,7 +50,9 @@ closed `<details>`, Quarto's code fold, among them), inline `<code>` included:
   the n-th string;
 - `EXPECTED_PROSE` gives, for a listed page, patterns for its computed
   sentences in rendered order, each found after the one before in the visible
-  text outside `<code>`, so code never satisfies one.
+  text of body paragraphs (inside a `<p>` and outside every `<figcaption>`),
+  outside `<code>`: so code never satisfies one, and neither does a caption,
+  a heading, a table cell or a list item.
 
 A key of either that `EXPECTED_FIGURES` does not list is a failure, and so is an
 `EXPECTED_ALT` entry with one string too few or too many for the page's plots.
@@ -409,14 +411,16 @@ _LABEL_AVERAGE = re.compile(
 
 # Page 8's population mass sentence (`clocks._reach_figure`): the guess and the
 # population's mass bounds to two decimals, the rejected and total counts, and
-# the position tolerance as `:g` prints it.
+# the position tolerance as `:g` prints it, "1 model unit" singular and any
+# other length plural.
 _MASS = r"\d+\.\d{2}"
 _POPULATION_MASS = re.compile(
     rf"In the population study, a fixed guess of {_MASS}, halfway between the "
     rf"population’s mass bounds of {_MASS} and {_MASS}, would pass the mass check "
     r"for every mass between them\. The check rejected \d+ of the \d+ estimates, "
-    r"but every case that placed the mass within \d+(?:\.\d+)? model units of its "
-    r"true position also passed on mass, so in this study a case passed exactly "
+    r"but every case that placed the mass within (?:1 model unit|(?!1 model)"
+    r"\d+(?:\.\d+)? model units) of its true position also passed on mass, so in "
+    r"this study a case passed exactly "
     r"when it passed on position\."
 )
 
@@ -479,36 +483,42 @@ _ASSUMPTIONS = re.compile(
     rf"clocks has a fractional-frequency instability near {_POWER}/√τ and a "
     rf"systematic floor around {_POWER}\."
 )
+_KILOMETRES = r"\d{1,3}(?:,\d{3})* km"
 _EARTH = re.compile(
     rf"Earth clears the assumed systematic floor by a factor of about {_WORD}: the "
-    rf"vertical gradient across her head is {_VALUE}\. Averaging brings it level "
-    r"with her clocks’ statistical noise, a signal-to-noise ratio of one, in "
-    rf"{_DURATION}, the table’s sitting time; a ratio of {_WORD} takes {_WORD} "
-    rf"times longer, {_DURATION}\. Over a single millimeter, the same gravity "
-    rf"predicts a fractional frequency difference gL/c² of about {_VALUE}\."
+    r"fractional frequency difference across her \d+ cm baseline is "
+    rf"{_VALUE}\. Averaging brings it level with her clocks’ statistical noise, a "
+    rf"signal-to-noise ratio of one, in {_DURATION}, the table’s sitting time; a "
+    rf"ratio of {_WORD} takes {_WORD} times longer, {_DURATION}\. The same gravity "
+    rf"predicts a fractional frequency gradient, g/c², of about {_VALUE} per "
+    r"millimeter\."
 )
 _SUN = re.compile(
-    r"Held static at one astronomical unit, the head would feel the full solar "
-    rf"gradient, {_VALUE}: {_DURATION} of averaging would bring it level with the "
-    r"statistical noise alone, but it sits about \d+(?:\.\d)? times beneath the "
-    r"assumed systematic floor\. From a chair on Earth, the tidal differential at "
-    rf"its most favorable alignment is {_VALUE}, {_ORDER} times smaller again and "
-    rf"{_ORDER} times beneath the floor\."
+    r"Held static at one astronomical unit, the full solar gradient would give a "
+    rf"fractional frequency difference across the baseline of {_VALUE}: "
+    rf"{_DURATION} of averaging would bring it level with the statistical noise "
+    r"alone, but it sits about \d+(?:\.\d)? times beneath the assumed systematic "
+    r"floor\. From a chair on Earth, the tidal differential at its most favorable "
+    rf"alignment is {_VALUE}, {_ORDER} times smaller again and {_ORDER} times "
+    r"beneath the floor\."
 )
 _JUPITER = re.compile(
     rf"From a chair on Earth, Jupiter’s tidal differential is {_VALUE}, {_ORDER} "
-    r"times beneath the floor\. Hovering \d{1,3}(?:,\d{3})* km from Jupiter’s "
-    rf"center, the head would feel {_VALUE}, about \d+\.\d times what Earth "
-    rf"gives it from a chair, and {_DURATION} of averaging would bring it level "
-    r"with the statistical noise\."
+    rf"times beneath the floor\. Held static {_KILOMETRES} from Jupiter’s center, "
+    r"the head would see a fractional frequency difference across the baseline "
+    rf"of {_VALUE}, about {_WORD} times the floor and about \d+\.\d times what "
+    rf"Earth gives it from a chair, and {_DURATION} of averaging would bring it "
+    r"level with the statistical noise\."
 )
 _HORIZON = re.compile(
     rf"Setting the static solar gradient against the {_POWER} floor gives the "
     r"head a detection horizon of about \d+\.\d{2} AU for a Sun-sized mass, and "
-    rf"the Sun sits about {_WORD} times beyond it\. Even inside the horizon, the "
-    r"curvature term that separates mass from distance is weaker than the "
-    r"gradient by a further factor of range over baseline: "
-    rf"{_ORDER} at one astronomical unit\."
+    rf"the Sun sits about {_WORD} times beyond it\. At the horizon, where the "
+    r"leading signal only just reaches the floor, the curvature term that "
+    r"separates mass from distance is weaker by a further factor of range over "
+    rf"baseline, {_ORDER}; that term reaches the floor only within about "
+    rf"{_KILOMETRES} of a Sun-sized mass, inside the Sun’s own radius of "
+    rf"{_KILOMETRES}\."
 )
 
 # Page -> patterns for its computed sentences, in rendered order.
@@ -657,8 +667,12 @@ class _FigureParser(HTMLParser):
         self._in_raw_text = 0  # inside a <style> or <script>, whose text is code
         self._in_pre = 0
         self._in_code = 0
+        self._in_paragraph = 0  # inside a <p>
+        self._in_figcaption = 0  # inside a <figcaption>, a figure's caption
         self._visible: list[str] = []  # text a reader sees, inline code included
-        self._prose: list[str] = []  # the same, without inline code
+        # The same in body paragraphs only: inside a <p> and outside every
+        # <figcaption>, without inline code.
+        self._prose: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag in _RAW_TEXT_TAGS:
@@ -667,6 +681,10 @@ class _FigureParser(HTMLParser):
             self._in_pre += 1
         if tag == "code":
             self._in_code += 1
+        if tag == "p":
+            self._in_paragraph += 1
+        if tag == "figcaption":
+            self._in_figcaption += 1
         for element in self._tracked():
             if element.tag == tag:
                 element.depth += 1
@@ -709,6 +727,10 @@ class _FigureParser(HTMLParser):
             self._in_pre -= 1
         if tag == "code" and self._in_code:
             self._in_code -= 1
+        if tag == "p" and self._in_paragraph:
+            self._in_paragraph -= 1
+        if tag == "figcaption" and self._in_figcaption:
+            self._in_figcaption -= 1
         if tag == "figcaption" and self._caption is not None:
             sink, parts = self._caption
             sink.append(" ".join("".join(parts).split()))
@@ -729,7 +751,8 @@ class _FigureParser(HTMLParser):
             return  # style and script contents are not description text
         if not self._hiders and not self._in_pre:
             self._visible.append(data)
-            self._prose.append(_PROSE_GAP if self._in_code else data)
+            body = self._in_paragraph and not self._in_figcaption
+            self._prose.append(data if body and not self._in_code else _PROSE_GAP)
         else:
             self._prose.append(_PROSE_GAP)
         for element in self._text_elements:
@@ -746,7 +769,9 @@ class _FigureParser(HTMLParser):
 
     @property
     def prose_text(self) -> str:
-        """The visible text outside inline ``<code>``, whitespace-normalised."""
+        """The visible text of body paragraphs (inside a ``<p>``, outside every
+        ``<figcaption>``) outside inline ``<code>``, whitespace-normalised; any
+        other text leaves a gap."""
         return " ".join("".join(self._prose).split())
 
     def _tracked(self) -> Iterator[_Open]:

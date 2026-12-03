@@ -22,6 +22,7 @@ GM_SUN, GM_JUP = 1.327124e20, 1.266865e17  # m^3/s^2
 AU, R_EARTH, G_SURFACE = 1.495979e11, 6.371e6, 9.80665
 JUPITER_FROM_EARTH = 4.2 * AU  # m, Jupiter's distance from Earth near opposition
 JUPITER_HOVER_M = 1.0e8  # m, the hovering head's distance from Jupiter's center
+R_SUN = 6.957e8  # m, the IAU 2015 nominal solar radius
 MILLIMETRE = 1e-3  # m
 TARGET_SNR = 3  # the signal-to-noise ratio the Earth paragraph also asks for
 SECONDS_PER_YEAR = 3.156e7
@@ -117,33 +118,40 @@ def assumptions_sentence() -> str:
 
 
 def earth_sentence() -> str:
-    """Earth's gradient against the floor and the noise, and the predicted
-    gradient over one millimetre."""
+    """Earth's difference across the baseline against the floor and the noise,
+    and the gradient it predicts per millimetre."""
     signal = earth_signal()
     tau = _sitting_seconds(signal)
     return (
         "Earth clears the assumed systematic floor by a factor of "
-        f"{_about(signal / FLOOR)}: the vertical gradient across her head is "
-        f"{_scientific(signal)}. Averaging brings it level with her clocks’ "
-        f"statistical noise, a signal-to-noise ratio of one, in {_duration(tau)}, "
-        f"the table’s sitting time; a ratio of {_word(TARGET_SNR)} takes "
-        f"{_word(TARGET_SNR**2)} times longer, {_duration(TARGET_SNR**2 * tau)}. "
-        "Over a single millimeter, the same gravity predicts a fractional "
-        f"frequency difference gL/c² of about "
-        f"{_scientific(G_SURFACE * MILLIMETRE / C2)}."
+        f"{_about(signal / FLOOR)}: the fractional frequency difference across "
+        f"her {100 * BASELINE:g} cm baseline is {_scientific(signal)}. Averaging "
+        "brings it level with her clocks’ statistical noise, a signal-to-noise "
+        f"ratio of one, in {_duration(tau)}, the table’s sitting time; a ratio of "
+        f"{_word(TARGET_SNR)} takes {_word(TARGET_SNR**2)} times longer, "
+        f"{_duration(TARGET_SNR**2 * tau)}. The same gravity predicts a "
+        "fractional frequency gradient, g/c², of about "
+        f"{_scientific(G_SURFACE * MILLIMETRE / C2)} per millimeter."
     )
 
 
 def sun_sentence() -> str:
-    """The Sun's static gradient and its tidal differential from Earth, each
-    against the noise or the floor."""
+    """The Sun's static difference across the baseline and its tidal
+    differential from Earth, each against the noise or the floor.
+
+    The page says the floor stays above the static signal, so a static signal
+    at or above the floor is refused.
+    """
     static = gradient(GM_SUN, AU)
     tidal = tide(GM_SUN, AU)
+    if static >= FLOOR:
+        raise ValueError(f"the static solar signal {static!r} reaches the floor")
     return (
-        "Held static at one astronomical unit, the head would feel the full "
-        f"solar gradient, {_scientific(static)}: {_duration(_sitting_seconds(static))} "
-        "of averaging would bring it level with the statistical noise alone, but "
-        f"it sits about {_two_figures(FLOOR / static)} times beneath the assumed "
+        "Held static at one astronomical unit, the full solar gradient would give "
+        "a fractional frequency difference across the baseline of "
+        f"{_scientific(static)}: {_duration(_sitting_seconds(static))} of "
+        "averaging would bring it level with the statistical noise alone, but it "
+        f"sits about {_two_figures(FLOOR / static)} times beneath the assumed "
         "systematic floor. From a chair on Earth, the tidal differential at its "
         f"most favorable alignment is {_scientific(tidal)}, "
         f"{_more_than(static / tidal)} times smaller again and "
@@ -152,33 +160,51 @@ def sun_sentence() -> str:
 
 
 def jupiter_sentence() -> str:
-    """Jupiter's tidal differential from Earth, and its gradient on a head
-    hovering at ``JUPITER_HOVER_M``."""
+    """Jupiter's tidal differential from Earth, and the difference across the
+    baseline of a head held static at ``JUPITER_HOVER_M``.
+
+    The page says the hovering head clears the floor, so a hover signal at or
+    below the floor is refused.
+    """
     tidal = tide(GM_JUP, JUPITER_FROM_EARTH)
     hover = gradient(GM_JUP, JUPITER_HOVER_M)
+    if hover <= FLOOR:
+        raise ValueError(f"the hovering signal {hover!r} does not clear the floor")
     return (
         "From a chair on Earth, Jupiter’s tidal differential is "
         f"{_scientific(tidal)}, {_more_than(FLOOR / tidal)} times beneath the "
-        f"floor. Hovering {JUPITER_HOVER_M / 1e3:,.0f} km from Jupiter’s center, "
-        f"the head would feel {_scientific(hover)}, about "
-        f"{hover / earth_signal():.1f} times what Earth gives it from a chair, and "
-        f"{_duration(_sitting_seconds(hover))} of averaging would bring it level "
-        "with the statistical noise."
+        f"floor. Held static {JUPITER_HOVER_M / 1e3:,.0f} km from Jupiter’s "
+        "center, the head would see a fractional frequency difference across the "
+        f"baseline of {_scientific(hover)}, {_about(hover / FLOOR)} times the "
+        f"floor and about {hover / earth_signal():.1f} times what Earth gives it "
+        f"from a chair, and {_duration(_sitting_seconds(hover))} of averaging "
+        "would bring it level with the statistical noise."
     )
 
 
 def horizon_sentence() -> str:
-    """The range at which the static solar gradient meets the floor, and how
-    much weaker the curvature term is at one astronomical unit."""
+    """The range at which the static solar gradient meets the floor, how much
+    weaker the curvature term is there, and how close a Sun-sized mass the
+    curvature term itself would reach the floor.
+
+    The curvature term is the gradient times baseline over range, an
+    order-of-magnitude scaling. The page says that reach lies inside the Sun,
+    so a reach at or beyond ``R_SUN`` is refused.
+    """
     horizon = math.sqrt(GM_SUN * BASELINE / (FLOOR * C2))
+    reach = (GM_SUN * BASELINE**2 / (FLOOR * C2)) ** (1 / 3)
+    if reach >= R_SUN:
+        raise ValueError(f"the curvature term reaches the floor at {reach!r} m")
     return (
         "Setting the static solar gradient against the "
         f"{_power_of_ten(FLOOR)} floor gives the head a detection horizon of about "
         f"{horizon / AU:.2f} AU for a Sun-sized mass, and the Sun sits "
-        f"{_about(AU / horizon)} times beyond it. Even inside the horizon, the "
-        "curvature term that separates mass from distance is weaker than the "
-        "gradient by a further factor of range over baseline: "
-        f"{_more_than(AU / BASELINE)} at one astronomical unit."
+        f"{_about(AU / horizon)} times beyond it. At the horizon, where the "
+        "leading signal only just reaches the floor, the curvature term that "
+        "separates mass from distance is weaker by a further factor of range over "
+        f"baseline, {_more_than(horizon / BASELINE)}; that term reaches the floor "
+        f"only within about {reach / 1e3:,.0f} km of a Sun-sized mass, inside the "
+        f"Sun’s own radius of {R_SUN / 1e3:,.0f} km."
     )
 
 

@@ -341,13 +341,24 @@ def test_page_8_leaves_commands_to_getting_started() -> None:
     assert ".callout" not in text
 
 
-# The coda's fixed sentences that bound its generated numbers to the assumed
-# instrument, in page order, each in the paragraph that its generated sentence
-# opens or follows.
-CODA_BOUNDS = (
+# The coda's assumptions paragraph: the first under its heading, directly
+# before the table.
+CODA_ASSUMPTIONS = (
+    "The simulation runs in units where $G = c = 1$, but nothing stops us from "
+    "asking the question in SI. `{python} assumptions_sentence()` These are "
+    "assumptions for an estimate, not measured properties of any head. Sitting "
+    "long and still enough, could she feel the Sun? Jupiter?"
+)
+# The coda's paragraphs after the table, whole, in page order: each generated
+# sentence with the fixed prose that bounds it to the assumed instrument.
+CODA_PARAGRAPHS = (
     (
-        "`{python} assumptions_sentence()` These are assumptions for an estimate, "
-        "not measured properties of any head."
+        "`{python} earth_sentence()` A laboratory has resolved a gradient of that "
+        "size: [Bothwell et al., Nature 2022]"
+        "(https://doi.org/10.1038/s41586-021-04349-7) measured a fractional "
+        "frequency gradient of −9.8(2.3) × 10⁻²⁰ per millimeter, in their "
+        "apparatus's coordinates, within a millimeter-scale sample of ultracold "
+        "strontium, and report it consistent with the predicted redshift."
     ),
     (
         "The Sun is stranger, because the Earth falls freely around it. "
@@ -355,57 +366,64 @@ CODA_BOUNDS = (
         "the common-mode offset; it leaves the gradient alone. Free fall does "
         "not: in the Earth's freely falling frame the leading solar gradient "
         "cancels, the equivalence principle enforcing itself, and what survives "
-        "inside the head is a tidal differential. `{python} sun_sentence()` With "
-        "these clocks, this baseline and this floor, the static sense waits until "
-        "her comparison's floor falls below the solar signal, and no amount of "
-        "focus recovers the term that free fall has removed."
+        "inside the head is a tidal differential. `{python} sun_sentence()` "
+        "Averaging longer lowers only the statistical noise: with these clocks, "
+        "this baseline and this floor, the assumed systematic floor stays above "
+        "the static solar signal however long she sits, and no amount of focus "
+        "recovers the term that free fall has removed."
     ),
     (
-        "`{python} jupiter_sentence()` With the assumed clocks, baseline and "
-        "floor, to feel Jupiter she would have to go there and *hold station*, "
-        "engines burning: an orbit is free fall, which removes the leading "
-        "$1/R^2$ gradient and leaves only the much smaller tidal differential."
+        "Jupiter, from Earth, is further out of reach. `{python} jupiter_sentence()` "
+        "For the assumed clocks, baseline and floor, the arithmetic shows two "
+        "things: from a chair on Earth the tide falls far beneath the floor, and a "
+        "head that *holds station* at that distance from Jupiter, engines burning, "
+        "would clear it. It does not show that hovering is the only way to feel "
+        "Jupiter; it shows why the example hovers rather than orbits: an orbit is "
+        "free fall, which removes the leading $1/R^2$ gradient and leaves only a "
+        "tidal differential."
     ),
     (
-        "There is a familiar shape in all this. `{python} horizon_sentence()` "
-        "That horizon is an instrument estimate, from the assumed floor and the "
-        "static solar gradient, not a physical limit, and the Sun sitting beyond "
-        "it shows how quickly a differential signal loses to an instrument floor. "
-        "For these clocks, this baseline and this floor, the caveat about range "
-        "becomes absolute at astronomical distances: she could feel direction "
-        "and pull, never distance, a presence, not a place. Which may be the most "
-        "meditative conclusion physics has on offer."
+        "There is a familiar shape in all this. `{python} horizon_sentence()` That "
+        "horizon is an instrument estimate, from the assumed floor and the static "
+        "solar gradient, not a physical limit, and the Sun sitting beyond it shows "
+        "how quickly a differential signal loses to an instrument floor. For these "
+        "clocks, this baseline and this floor, the caveat about range becomes "
+        "absolute for a Sun-sized mass: held static within the horizon, where the "
+        "leading signal clears the floor, she could feel direction and pull, but "
+        "never distance anywhere outside the Sun itself, a presence, not a place. "
+        "Which may be the most meditative conclusion physics has on offer."
     ),
 )
 
 
 def test_the_coda_is_bounded() -> None:
     """The coda's qualified claims are fixed prose around its generated
-    numbers: the horizon is an instrument estimate from the assumed floor and
-    the static solar gradient; the freely falling Earth keeps only a tidal
-    term, and subtracting the mean removes only a spatial constant; "never
-    distance", "absolute" and Jupiter's "she would have to go there" are bound
-    to the assumed clocks, baseline and floor. Each is body prose in its coda
-    paragraph, the horizon's paragraph ends the page, the claims the coda cut
-    are gone, and the millimeter measurement is cited, not stated flatly."""
+    numbers: the assumptions are called assumptions, directly before the
+    table; averaging lowers only the statistical noise, and the assumed floor
+    stays above the static Sun; the freely falling Earth keeps only a tidal
+    term, and subtracting the mean removes only a spatial constant; the
+    Jupiter arithmetic shows what it shows and no more; the horizon is an
+    instrument estimate, and "direction and pull" holds within it while
+    "never distance" and "absolute" hold for a Sun-sized mass and the assumed
+    clocks, baseline and floor. The coda's body after its heading is exactly
+    these paragraphs, in order, so none can move or gain a neighbour; the last
+    ends the page; the cut claims are gone; and the millimeter measurement is
+    cited, not stated flatly."""
     from test_site_figure_style import _read_count
 
+    text = (SITE / "story" / "gravitational-echolocation.qmd").read_text("utf-8")
+    heading = "## Coda: could she feel the Sun?\n"
+    assert text.count(heading) == 1
+    before_table, table = text.split(heading, 1)[1].split("```{python}\n", 1)
+    assert " ".join(before_table.split()) == CODA_ASSUMPTIONS
+    assert table.startswith(
+        "#| code-fold: true\nfrom IPython.display import Markdown\n"
+        "from clocks._coda import coda_table\n\nMarkdown(coda_table())\n```\n"
+    )
     body, everything = _page_8_reading()
     coda = body[body.index("## Coda: could she feel the Sun?") + 1 :]
-    assert not any(block.startswith("#") for block in coda)
-    for bound in CODA_BOUNDS:
-        assert any(bound in block for block in coda), bound
-    assert body[-1].endswith(CODA_BOUNDS[-1])
-    (earth,) = [block for block in coda if "earth_sentence()" in block]
-    assert earth == (
-        "`{python} earth_sentence()` A laboratory has resolved a gradient of that "
-        "size: [Bothwell et al., Nature 2022]"
-        "(https://doi.org/10.1038/s41586-021-04349-7) measured a fractional "
-        "frequency gradient of −9.8(2.3) × 10⁻²⁰ per millimeter, in their "
-        "apparatus's coordinates, within a millimeter-scale sample of ultracold "
-        "strontium, and report it consistent with the predicted redshift."
-    )
-    for phrase in ("never distance", "becomes absolute", "she would have to go"):
+    assert coda == [CODA_ASSUMPTIONS, *CODA_PARAGRAPHS]
+    for phrase in ("never distance", "becomes absolute", "direction and pull"):
         assert _read_count(everything, phrase) == 1, phrase
     for gone in (
         "centering erases",
@@ -413,5 +431,7 @@ def test_the_coda_is_bounded() -> None:
         "clock networks",
         "beyond hopeless",
         "no future clock",
+        "even inside the horizon",
+        "she would have to go",
     ):
         assert _read_count(everything, gone) == 0, gone

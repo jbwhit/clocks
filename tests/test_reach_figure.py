@@ -243,7 +243,8 @@ def test_population_mass_sentence(
         f"between the population’s mass bounds of {lo:.2f} and {hi:.2f}, would pass "
         f"the mass check for every mass between them. The check rejected {k} of the "
         f"{len(release.cases)} estimates, but every case that placed the mass within "
-        f"{p:g} model units of its true position also passed on mass, so in this "
+        f"{p:g} model unit{'' if p == 1 else 's'} of its true position also passed "
+        "on mass, so in this "
         "study a case passed exactly when it passed on position."
     )
     assert (
@@ -251,7 +252,7 @@ def test_population_mass_sentence(
         "of 0.02 and 0.08" in actual
     )
     assert "rejected 106 of the 384 estimates" in actual
-    assert "within 1 model units of its true position also passed" in actual
+    assert "within 1 model unit of its true position also passed" in actual
     assert all(c.mass_error <= m for c in release.cases if c.position_error <= p)
 
 
@@ -375,3 +376,13 @@ def test_reach_figure_draws_every_case_and_band(
                     )
         finally:
             plt.close(fig)
+
+
+@pytest.mark.parametrize(
+    ("length", "text"),
+    [(1.0, "1 model unit"), (0.5, "0.5 model units"), (2.0, "2 model units")],
+)
+def test_model_units_is_singular_only_for_one(length: float, text: str) -> None:
+    from clocks._reach_figure import _model_units
+
+    assert _model_units(length) == text

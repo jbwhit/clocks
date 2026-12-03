@@ -1706,6 +1706,13 @@ EXCLUSIONS = {
     "inline_code": ("<p><code>", "</code></p>"),
     "pre": ("<pre>", "</pre>"),
     "closed_details": ("<details><p>", "</p></details>"),
+    "figcaption": ("<figure><figcaption>", "</figcaption></figure>"),
+    "paragraph_in_a_figcaption": (
+        "<figure><figcaption><p>",
+        "</p></figcaption></figure>",
+    ),
+    "heading": ("<h2>", "</h2>"),
+    "list_item": ("<ul><li>", "</li></ul>"),
 }
 
 
@@ -1770,3 +1777,43 @@ def test_the_wrong_number_of_alt_strings(
     assert check_site_figures.figure_failures(site) == [
         f"{PAGE_7}: {count} alt strings for 2 plots"
     ]
+
+
+# --- page 8: a computed sentence counts only in a body paragraph -------------
+
+PAGE_8 = "story/gravitational-echolocation.html"
+
+
+def _page_8_sentence() -> str:
+    from clocks._echo_study import load_study, lost_sentence
+
+    study = load_study(
+        Path(__file__).resolve().parents[1] / "assets" / "echolocation_range_study.json"
+    )
+    return lost_sentence(study)
+
+
+@pytest.mark.parametrize(
+    ("around", "found"),
+    [
+        (("<p>", "</p>"), True),
+        (("<figure><figcaption>", "</figcaption></figure>"), False),
+        (("<figure><figcaption><p>", "</p></figcaption></figure>"), False),
+        (('<div class="quarto-figure"><figure><p>', "</p></figure></div>"), True),
+    ],
+    ids=["body", "caption", "paragraph_in_caption", "figure_body_paragraph"],
+)
+def test_a_page_8_sentence_in_a_caption_is_not_found(
+    monkeypatch: pytest.MonkeyPatch, around: tuple[str, str], found: bool
+) -> None:
+    """Page 8's range-study sentence, rendered: in a body paragraph it is
+    found; moved into a figure's caption it is not, so a caption cannot stand
+    in for the paragraph the pattern binds."""
+    monkeypatch.setattr(
+        check_site_figures, "EXPECTED_PROSE", {PAGE_8: (check_site_figures._LOST,)}
+    )
+    parser = check_site_figures._FigureParser()
+    sentence = html.escape(_page_8_sentence(), quote=False)
+    parser.feed(f"<main>{around[0]}{sentence}{around[1]}</main>")
+    failures = check_site_figures._prose_failures(PAGE_8, parser)
+    assert failures == ([] if found else [f"{PAGE_8}: prose 1: not found in order"])

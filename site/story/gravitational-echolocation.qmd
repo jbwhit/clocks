@@ -194,12 +194,11 @@ and M = 0.078 ± 0.002, against true values of 0.99, 1.48, 2.97 and 0.080. Each
 
 ## Does it know when it's lost?
 
-These are the range study's runs: the mass placed along one fixed direction
-at a series of ranges, and the whole experiment repeated with different
-random seeds at each, under one noise level, one prior and one particle
-budget. They are not a general success rate;
-[Reproducibility](../reproduce/reproducibility.qmd#sec-figures) describes how
-the settings were fixed before these seeds were run. The figure sets each
+These are the range study's runs: the mass placed at each of the study's
+ranges, and the whole experiment repeated at each with different random
+seeds. They describe this setup, not a general success rate;
+[Reproducibility](../reproduce/reproducibility.qmd#sec-figures) describes the
+settings and how they were fixed before these seeds were run. The figure sets each
 run's errors against the spread the filter claims for itself, which shows
 whether the two grow together, not by itself whether the filter is
 calibrated.
@@ -269,22 +268,25 @@ the mean across the head removes only a spatial constant, the common-mode
 offset; it leaves the gradient alone. Free fall does not: in the Earth's
 freely falling frame the leading solar gradient cancels, the equivalence
 principle enforcing itself, and what survives inside the head is a tidal
-differential. `{python} sun_sentence()` With these clocks, this baseline and
-this floor, the static sense waits until her comparison's floor falls below
-the solar signal, and no amount of focus recovers the term that free fall has
-removed.
+differential. `{python} sun_sentence()` Averaging longer lowers only the
+statistical noise: with these clocks, this baseline and this floor, the
+assumed systematic floor stays above the static solar signal however long she
+sits, and no amount of focus recovers the term that free fall has removed.
 
 Jupiter, from Earth, is further out of reach. `{python} jupiter_sentence()`
-With the assumed clocks, baseline and floor, to feel Jupiter she would have to
-go there and *hold station*, engines burning: an orbit is free fall, which
-removes the leading $1/R^2$ gradient and leaves only the much smaller tidal
-differential.
+For the assumed clocks, baseline and floor, the arithmetic shows two things:
+from a chair on Earth the tide falls far beneath the floor, and a head that
+*holds station* at that distance from Jupiter, engines burning, would clear it.
+It does not show that hovering is the only way to feel Jupiter; it shows why
+the example hovers rather than orbits: an orbit is free fall, which removes
+the leading $1/R^2$ gradient and leaves only a tidal differential.
 
 There is a familiar shape in all this. `{python} horizon_sentence()` That
 horizon is an instrument estimate, from the assumed floor and the static solar
 gradient, not a physical limit, and the Sun sitting beyond it shows how quickly
 a differential signal loses to an instrument floor. For these clocks, this
-baseline and this floor, the caveat about range becomes absolute at
-astronomical distances: she could feel direction and pull, never distance, a
-presence, not a place. Which may be the most meditative conclusion physics has
-on offer.
+baseline and this floor, the caveat about range becomes absolute for a
+Sun-sized mass: held static within the horizon, where the leading signal
+clears the floor, she could feel direction and pull, but never distance
+anywhere outside the Sun itself, a presence, not a place. Which may be the
+most meditative conclusion physics has on offer.
