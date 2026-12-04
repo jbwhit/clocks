@@ -3389,8 +3389,12 @@ POPULATION_PASSAGES = (
 POPULATION_DEPARTS = "The implementation departs"
 
 
-def _population_passage_problems(subsection: str) -> list[str]:
+def _population_passage_problems(page: str) -> list[str]:
     """Report each pinned passage that is not the page's own text, once.
+
+    The whole page is read as plain first, and the subsection is the text
+    under its heading (``_section``), so nothing that opens above the
+    subsection, a comment or an example, can hide it or cut it in half.
 
     ``_population_prose_digits`` takes a passage out wherever it stands, so
     alone it lets one sit in a fenced example while the body says something
@@ -3401,6 +3405,8 @@ def _population_passage_problems(subsection: str) -> list[str]:
     departs" (``_plain_blocks``), so a claim added to that paragraph is
     reported though it holds no digit.
     """
+    _plain_blocks(page)
+    subsection = _section(page, POPULATION_HEADING)
     text = _masked_cells(subsection)
     fences = [block for _, block in _fences(subsection)]
     problems = []
@@ -3443,7 +3449,8 @@ def test_population_fixed_prose_keeps_numbers_in_the_pinned_passages() -> None:
     text = (SITE / POPULATION_PAGE).read_text(encoding="utf-8")
     subsection = _population_subsection(text)
     assert _population_prose_digits(subsection) == []
-    assert _population_passage_problems(subsection) == []
+    assert _population_passage_problems(text) == []
+    assert _section(text, POPULATION_HEADING).strip() == subsection.strip()
     assert "head circumradii" in subsection
     assert "head radii" not in subsection.casefold()
     assert "It does not estimate population reliability" in text
@@ -3529,18 +3536,43 @@ def test_population_passages_are_the_pages_own_text(
     departures paragraph: the digit guard passes each of these edits."""
     text = (SITE / POPULATION_PAGE).read_text(encoding="utf-8")
     assert text.count(old) == 1
-    subsection = _population_subsection(text.replace(old, new))
-    assert _population_prose_digits(subsection) == []
-    assert _population_passage_problems(subsection) == problems
+    text = text.replace(old, new)
+    assert _population_prose_digits(_population_subsection(text)) == []
+    assert _population_passage_problems(text) == problems
 
 
 def test_a_repeated_population_passage_is_reported() -> None:
     text = (SITE / POPULATION_PAGE).read_text(encoding="utf-8")
     end = text.index("\n## Locked Python dependencies")
     text = text[:end] + _in_an_example(POPULATION_TIMING) + "\n" + text[end:]
-    assert _population_passage_problems(_population_subsection(text)) == [
-        "'Before the manifest': 2 copies"
-    ]
+    assert _population_passage_problems(text) == ["'Before the manifest': 2 copies"]
+
+
+POPULATION_WRAPPERS = {
+    # The comment opens above the subsection, under its lead-in paragraph.
+    "a_comment": ("\nTaken together: ", "\n<!--\n\nTaken together: ", "-->\n"),
+    "an_example": ("\nTaken together: ", "\n~~~markdown\n\nTaken together: ", "~~~\n"),
+}
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "close"),
+    list(POPULATION_WRAPPERS.values()),
+    ids=list(POPULATION_WRAPPERS),
+)
+def test_a_hidden_population_subsection_is_refused(
+    old: str, new: str, close: str
+) -> None:
+    """Only this catches the subsection wrapped, from above its heading, in
+    something that hides it: the digit guard and the inherited slice
+    (``_population_subsection``) pass each of these."""
+    text = (SITE / POPULATION_PAGE).read_text(encoding="utf-8")
+    assert text.count(old) == 1
+    end = text.index("\n## Locked Python dependencies")
+    text = (text[:end] + "\n" + close + text[end:]).replace(old, new)
+    assert _population_prose_digits(_population_subsection(text)) == []
+    with pytest.raises(AssertionError):
+        _population_passage_problems(text)
 
 
 @pytest.fixture(
@@ -4342,30 +4374,102 @@ def _emptied_cell(cell: re.Match[str]) -> str:
 
 
 _READ_WORD = re.compile(r"[^\W_]+")
+# Text that Markdown shows or not by something one block cannot tell. After a
+# label's ``]``: a destination in parentheses, title and all, and a reference
+# in brackets, which is not shown when a definition or a heading anywhere on
+# the page names it and is printed as written when none does. After ``]``,
+# ``)`` or a backtick: attributes in braces. Anywhere: a footnote mark, an
+# inline note, an HTML comment and an HTML tag, which are printed as written
+# inside code. ``_read_count`` reads each such part both ways.
+_PARENS = r"\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)"  # nested twice at most
+_MAYBE_UNSHOWN = re.compile(
+    rf"(?<=\]){_PARENS}"
+    r"|(?<=\])\[[^\[\]]+\]"
+    r"|(?<=[\])`])\{[^{}]*\}"
+    r"|\[\^[^\[\]\s]+\]|\^\[[^\[\]]*\]"
+    r"|<!--.*?-->|</?[A-Za-z][^<>]*>",
+    re.DOTALL,
+)
 
 
-def _as_read(text: str) -> str:
-    """The words of ``text`` as a reader meets them, one space apart and
-    casefolded. Link destinations go and entities are decoded; whatever is
-    not a letter or digit only separates words, so a capital, emphasis
-    markers, a code span's backticks, punctuation, and any whitespace or a
-    no-break space, all read the same."""
-    plain = html.unescape(_without_destinations(text))
-    return " ".join(_READ_WORD.findall(plain.casefold()))
+def _read_tokens(text: str) -> list[tuple[str, int | None]]:
+    """The words of ``text`` in order, casefolded, each with the number of
+    the part of ``_MAYBE_UNSHOWN`` it lies in, or None for a word a reader
+    always meets.
+
+    The destination of a link of ``_LINK``'s form is never shown and goes
+    first. Entities are decoded. Whatever is not a letter or digit only
+    separates words, so a capital, emphasis markers, a code span's backticks,
+    punctuation, and any whitespace or a no-break space, all read the same.
+    """
+    text = _without_destinations(text)
+    tokens: list[tuple[str, int | None]] = []
+    at = 0
+    for number, part in enumerate(_MAYBE_UNSHOWN.finditer(text)):
+        tokens += [(word, None) for word in _read_words(text[at : part.start()])]
+        tokens += [(word, number) for word in _read_words(part.group())]
+        at = part.end()
+    return tokens + [(word, None) for word in _read_words(text[at:])]
+
+
+def _read_words(text: str) -> list[str]:
+    return _READ_WORD.findall(html.unescape(text).casefold())
+
+
+def _reads_from(
+    tokens: Sequence[tuple[str, int | None]], start: int, words: Sequence[str]
+) -> bool:
+    """Whether some reading of ``tokens`` has ``words``, whole and in order,
+    from the word at ``start``.
+
+    A reading shows or leaves out each part of ``_MAYBE_UNSHOWN`` whole. So
+    from the first word of such a part the match may step over the part, or
+    go on through its words; once inside a part it reads on to its end.
+    """
+
+    def step(at: int, done: int, inside: int | None) -> bool:
+        if done == len(words):
+            return True
+        if at == len(tokens):
+            return False
+        word, part = tokens[at]
+        if part is not None and part != inside:
+            after = at
+            while after < len(tokens) and tokens[after][1] == part:
+                after += 1
+            if step(after, done, None):
+                return True
+        return word == words[done] and step(at + 1, done + 1, part)
+
+    return step(start, 0, tokens[start][1])
 
 
 def _read_count(blocks: Sequence[str], *phrases: str) -> int:
     """How many times any of ``phrases`` is read in ``blocks``: as whole
-    words, in order, within one block (``_as_read``). So "nearly threefold"
-    is no reading of "nearly three", and a plural is another phrase.
+    words, in order, within one block (``_read_tokens``). So "nearly
+    threefold" is no reading of "nearly three", and a plural is another
+    phrase.
+
+    A phrase is counted at every word from which some reading of the block
+    has it (``_reads_from``): with a link's reference, a titled destination,
+    attributes, a note or an HTML tag left out, as Markdown may leave it out,
+    or shown. Which it is depends on the rest of the page, so the count is
+    at least that of the page as rendered and can be higher: a second claim
+    does not pass because one of its words is a link.
 
     A paraphrase is not counted, and neither is a word broken by a character
-    no reader sees: the first is the prose reviewer's to catch, and the
-    second is no honest mistake.
+    no reader sees (emphasis inside a word, a soft hyphen): the first is the
+    prose reviewer's to catch, and the second is no honest mistake.
     """
-    wanted = "|".join(re.escape(_as_read(phrase)) for phrase in phrases)
-    pattern = re.compile(rf"\b(?:{wanted})\b")
-    return sum(len(pattern.findall(_as_read(block))) for block in blocks)
+    wanted = [_read_words(_without_destinations(phrase)) for phrase in phrases]
+    assert all(wanted), phrases
+    count = 0
+    for tokens in map(_read_tokens, blocks):
+        count += sum(
+            any(_reads_from(tokens, start, words) for words in wanted)
+            for start in range(len(tokens))
+        )
+    return count
 
 
 @pytest.mark.parametrize(
@@ -4385,6 +4489,41 @@ def _read_count(blocks: Sequence[str], *phrases: str) -> int:
             "They differ by nearly [three](three.html) of them.", 1, id="a_link"
         ),
         pytest.param("Nearly three here, and nearly three there.", 2, id="twice"),
+        pytest.param("They differ by [nearly][gap] three.", 1, id="a_reference_link"),
+        pytest.param(
+            "They differ by [nearly][three] of them.", 1, id="a_reference_no_link"
+        ),
+        pytest.param(
+            "They [differ][gap] by [nearly][three] of them.", 1, id="references_mixed"
+        ),
+        pytest.param("They differ by [nearly][] three.", 1, id="a_collapsed_link"),
+        pytest.param("They differ by [nearly] three.", 1, id="a_shortcut_link"),
+        pytest.param(
+            'They differ by [nearly](gap.html "The gap") three.', 1, id="a_titled_link"
+        ),
+        pytest.param(
+            "They differ by [nearly](<the gap.html>) three.", 1, id="an_angled_link"
+        ),
+        pytest.param(
+            "They differ by [nearly](gap_(a_(b)_c).html (gap)) three.",
+            1,
+            id="parentheses_in_a_link",
+        ),
+        pytest.param(
+            "They differ by [nearly](gap.html){.gap} three.", 1, id="link_attributes"
+        ),
+        pytest.param("They differ by [nearly]{.gap} three.", 1, id="a_span"),
+        pytest.param("They differ by `nearly`{.gap} three.", 1, id="code_attributes"),
+        pytest.param("They differ by nearly[^gap] three.", 1, id="a_footnote_mark"),
+        pytest.param("They differ by nearly^[A gap.] three.", 1, id="an_inline_note"),
+        pytest.param(
+            'They differ by <span class="gap">nearly</span> three.', 1, id="an_html_tag"
+        ),
+        pytest.param(
+            "They differ by nearly <!-- a gap --> three.", 1, id="an_html_comment"
+        ),
+        pytest.param("They differ by [nearly gap][three].", 0, id="a_label_between"),
+        pytest.param("They differ by nearly &lt;b&gt; three.", 0, id="a_shown_tag"),
         pytest.param("The gap grew nearly threefold.", 0, id="a_longer_word_after"),
         pytest.param("It grew linearly three times.", 0, id="a_longer_word_before"),
         pytest.param("They differ by three, nearly.", 0, id="another_order"),
@@ -4392,6 +4531,20 @@ def _read_count(blocks: Sequence[str], *phrases: str) -> int:
 )
 def test_read_count_reads_words_not_markup(block: str, count: int) -> None:
     assert _read_count([block], "nearly three") == count
+
+
+def test_read_count_reads_a_maybe_unshown_part_whole() -> None:
+    """A part is shown whole or not at all: no reading takes one word of a
+    reference and leaves the other, and a phrase may start or end inside a
+    part that is shown."""
+    block = "They differ by [nearly][the three] of them."
+    assert _read_count([block], "nearly three") == 0
+    assert _read_count([block], "nearly the three of") == 1
+    assert _read_count([block], "nearly of them") == 1
+    assert _read_count([block], "the three") == 1
+    assert _read_count([block], "by nearly the") == 1
+    # Shown, the note makes a second reading that the first must not use up.
+    assert _read_count(["They are nearly^[three nearly] three."], "nearly three") == 2
 
 
 def test_read_count_reads_each_block_alone_and_any_of_its_phrases() -> None:
@@ -4436,6 +4589,7 @@ def test_body_paragraphs_need_the_guards_subset(tmp_path: Path) -> None:
 # --- body prose of a page outside the guard's Markdown subset ----------------
 
 _PLAIN_HEADING = re.compile(r"#{1,6} \S")
+_HTML_TAG = re.compile(r"</?[A-Za-z][^<>]*>")
 
 
 def _section(text: str, heading: str) -> str:
@@ -4443,19 +4597,37 @@ def _section(text: str, heading: str) -> str:
     line after it to the next heading of its level or above, or to the end.
 
     Headings are read with every fenced block blanked (``_masked_fences``), so
-    a heading shown inside an example is none. The text returned keeps its
-    fences.
+    a heading shown inside an example is none, and only after a blank line, as
+    Pandoc reads them. The text returned keeps its fences.
+
+    A slice can cut in half what hides text: a comment that opens above the
+    heading leaves only its end in the section. So whoever reads a section
+    reads the whole page first (``_plain_section_blocks``).
     """
     lines = _masked_fences(text).split("\n")
     starts = [0]
     for line in lines:
         starts.append(starts[-1] + len(line) + 1)
-    at = [index for index, line in enumerate(lines) if line == heading]
+    headings = [
+        index
+        for index, line in enumerate(lines)
+        if _PLAIN_HEADING.match(line) and (index == 0 or not lines[index - 1].strip())
+    ]
+    at = [index for index in headings if lines[index] == heading]
     assert len(at) == 1, f"{len(at)} heading lines {heading!r}"
     level = len(heading) - len(heading.lstrip("#"))
     closes = re.compile(rf"#{{1,{level}}} ")
-    after = [i for i in range(at[0] + 1, len(lines)) if closes.match(lines[i])]
+    after = [i for i in headings if i > at[0] and closes.match(lines[i])]
     return text[starts[at[0] + 1] : starts[after[0]] if after else len(text)]
+
+
+def _plain_section_blocks(page: str, heading: str) -> list[str]:
+    """The body prose under one heading of ``page`` (``_plain_blocks`` of its
+    ``_section``), once the whole page has been read as plain: no section is
+    read from a page that holds, anywhere, something the plain reader
+    refuses."""
+    _plain_blocks(page)
+    return _plain_blocks(_section(page, heading))
 
 
 def _plain_blocks(text: str) -> list[str]:
@@ -4472,20 +4644,30 @@ def _plain_blocks(text: str) -> list[str]:
     that needs the reader to see a paragraph as the page's own claim looks
     for it here.
 
-    What is left must be plain: it fails on an HTML comment, and on a line
-    that is indented (but for a list item's two-space continuation), opens or
-    closes a div (``:::``) or starts with ``<``, each of which can hide text
-    or show it as an example. It does not read inline HTML or an attribute
-    span, which could hide words inside a block.
+    What is left must be plain: it fails on an HTML comment, on a line that
+    is indented (but for a list item's two-space continuation), opens or
+    closes a div (``:::``), starts with ``<`` or underlines a heading, and on
+    an HTML tag, raw HTML (a ``{=`` fence or code span) or a shortcode, each
+    of which can hide text, bring in text from elsewhere, or show it as an
+    example or under another heading. A heading is one only after a blank
+    line, as Pandoc reads it; elsewhere its line is running text.
+
+    A part of a page read alone can miss a refusal: see ``_section``. And
+    this reads the source: it does not read a span's attributes, a cell's
+    output, the front matter or a stylesheet, any of which can hide text on
+    the rendered page. Only the rendered-site check sees that.
     """
     assert "<!--" not in text, "an HTML comment hides text from the reader"
+    raw = [block.info for _, block in _fences(text) if block.info.startswith("{=")]
+    assert not raw, f"a raw block {raw[0]}"
     blocks: list[list[str]] = [[]]
     in_item = False
+    after_blank = True
     for line in _FRONT_MATTER.sub("", _masked_fences(text)).split("\n"):
         if not line.strip():
             blocks.append([])
             in_item = False
-        elif _PLAIN_HEADING.match(line):
+        elif after_blank and _PLAIN_HEADING.match(line):
             blocks += [[line], []]
             in_item = False
         elif line.startswith("- "):
@@ -4495,8 +4677,17 @@ def _plain_blocks(text: str) -> list[str]:
             continues = in_item and re.match(r"  \S", line) is not None
             refused = line.startswith((" ", "\t", ":::", "<"))
             assert continues or not refused, f"not plain body prose: {line!r}"
+            underlines = not after_blank and re.fullmatch(r"=+|-+", line.strip())
+            assert not underlines, f"a heading underlined with {line!r}"
             blocks[-1].append(line)
-    return [" ".join(" ".join(lines).split()) for lines in blocks if lines]
+        after_blank = not line.strip()
+    folded = [" ".join(" ".join(lines).split()) for lines in blocks if lines]
+    for block in folded:
+        assert "`{=" not in block, f"raw HTML in {block!r}"
+        assert "{{<" not in block, f"a shortcode in {block!r}"
+        tag = _HTML_TAG.search(_without_code(block))
+        assert tag is None, f"an HTML tag in {block!r}"
+    return folded
 
 
 def _raw_blocks(text: str) -> list[str]:
@@ -4531,6 +4722,35 @@ def test_section_is_the_text_under_its_heading() -> None:
 def test_section_needs_its_heading_exactly_once(heading: str) -> None:
     with pytest.raises(AssertionError, match="heading lines"):
         _section(_SECTIONS + "\n## Two\n\nFifth.\n", heading)
+
+
+def test_a_heading_needs_a_blank_line_before_it() -> None:
+    """Pandoc reads ``## One`` under a line of text as more of that text, so
+    it neither opens nor closes a section, and is no block of its own."""
+    page = "First.\n## One\nstill first.\n\n## One\n\nSecond.\n## Two\n\n## Two\n"
+    assert _section(page, "## One") == "\nSecond.\n## Two\n\n"
+    assert _section("## One\n\nFirst.\n", "## One") == "\nFirst.\n"
+    assert _plain_blocks(page) == [
+        "First. ## One still first.",
+        "## One",
+        "Second. ## Two",
+        "## Two",
+    ]
+
+
+_COMMENTED = "Above.\n\n<!--\n\n## One\n\nHidden.\n\n-->\n\n## Two\n\nShown.\n"
+
+
+def test_a_section_is_read_only_from_a_plain_page() -> None:
+    """Only this catches a section read without its page: the comment opens
+    above the heading, so the section's own text holds no opening mark and
+    reads as plain, while the page shows none of it."""
+    assert _plain_blocks(_section(_COMMENTED, "## One")) == ["Hidden.", "-->"]
+    with pytest.raises(AssertionError, match="an HTML comment"):
+        _plain_section_blocks(_COMMENTED, "## One")
+    with pytest.raises(AssertionError, match="an HTML comment"):
+        _plain_section_blocks(_COMMENTED, "## Two")
+    assert _plain_section_blocks(_SECTIONS, "## Two") == ["Fourth."]
 
 
 PLAIN_FENCES = {
@@ -4574,12 +4794,43 @@ def test_plain_blocks_leave_out_a_quoted_fence() -> None:
         "\tThe body says this.",
         ":::{.content-hidden}\nThe body says this.\n:::",
         "<div hidden>The body says this.</div>",
+        "The body <span hidden>says this.",
+        "The body says</span> this.",
+        "The body `<span hidden>`{=html} says this.",
+        "```{=html}\n<div hidden>\n```\n\nThe body says this.",
+        "The body says this\n------------------",
+        "The body says this\n=",
+        "{{< include _other.md >}}",
     ],
-    ids=["comment", "inline_comment", "indented", "tabbed", "div", "html_block"],
+    ids=[
+        "comment",
+        "inline_comment",
+        "indented",
+        "tabbed",
+        "div",
+        "html_block",
+        "an_opening_tag",
+        "a_closing_tag",
+        "raw_html",
+        "a_raw_block",
+        "a_setext_heading",
+        "a_short_underline",
+        "a_shortcode",
+    ],
 )
 def test_plain_blocks_refuse_what_they_do_not_read(block: str) -> None:
     with pytest.raises(AssertionError):
         _plain_blocks(f"Shown.\n\n{block}\n")
+
+
+def test_plain_blocks_read_a_tag_in_code_as_text() -> None:
+    page = "It reads `assets/<name>.npz` and `<path>`, with x < y and y > z.\n"
+    assert _plain_blocks(page) == [page.strip()]
+
+
+def test_plain_blocks_keep_a_rule_and_a_list_under_a_blank_line() -> None:
+    page = "Shown.\n\n---\n\n- An item.\n"
+    assert _plain_blocks(page) == ["Shown.", "---", "- An item."]
 
 
 def test_raw_blocks_keep_what_no_reader_sees() -> None:

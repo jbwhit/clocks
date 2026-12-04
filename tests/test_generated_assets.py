@@ -9,7 +9,7 @@ from pathlib import Path
 from statistics import median
 
 import pytest
-from test_site_figure_style import _plain_blocks, _raw_blocks, _read_count, _section
+from test_site_figure_style import _plain_section_blocks, _raw_blocks, _read_count
 
 from clocks import _blob_figures
 from clocks._demos import demo_model_comparison
@@ -323,9 +323,10 @@ def test_range_study_provenance_names_its_source() -> None:
 
 
 # The readers of tests/test_site_figure_style.py, imported so that both files
-# read the page one way. ``_plain_blocks`` is the body prose outside every
-# fenced block, ``_section`` the text under one heading, and ``_read_count``
-# counts a phrase as it is read, whatever its capitals, emphasis or entities.
+# read the page one way. ``_plain_section_blocks`` is the body prose under one
+# heading, outside every fenced block, of a page that is plain throughout, and
+# ``_read_count`` counts a phrase as it is read, whatever its capitals,
+# emphasis, entities or links.
 CI_HEADING = "## CI"
 FIGURES_HEADING = "## Where the figures come from {#sec-figures}"
 SITE_YML_ITEM = "- [`site.yml`]"
@@ -335,8 +336,8 @@ REPLAY_DATA = "**Replay data.**"
 def _own_block(page: str, heading: str, start: str) -> str:
     """The one block of the page's body prose under ``heading`` that starts
     with ``start``: a copy in another section, in a fenced example or in a
-    cell's options is none."""
-    blocks = _plain_blocks(_section(page, heading))
+    cell's options is none, and neither is one on a page that hides text."""
+    blocks = _plain_section_blocks(page, heading)
     found = [block for block in blocks if block.startswith(start)]
     assert len(found) == 1, f"{len(found)} blocks under {heading!r} start {start!r}"
     return found[0]
@@ -344,7 +345,8 @@ def _own_block(page: str, heading: str, start: str) -> str:
 
 def _check_read(page: str, phrase: str, times: int) -> None:
     """``phrase`` must be read ``times`` times on the whole page, in or out
-    of a fence (``_raw_blocks``), in any capitals or emphasis."""
+    of a fence (``_raw_blocks``), in any capitals or emphasis, with a word of
+    it a link or not."""
     count = _read_count(_raw_blocks(page), phrase)
     assert count == times, f"{phrase!r} is read {count} times, not {times}"
 
@@ -431,6 +433,12 @@ DEPLOY_EDITS = (
     "moved_out_of_its_section",
     "a_second_item",
     "a_second_claim_in_bold",
+    "a_second_claim_in_a_reference_link",
+    "a_second_claim_in_a_collapsed_link",
+    "a_second_claim_in_a_shortcut_link",
+    "a_second_claim_in_a_titled_link",
+    "its_section_in_a_comment",
+    "its_section_in_an_example",
 )
 
 
@@ -439,13 +447,24 @@ def test_the_deploy_item_must_be_the_pages_own_text(edit: str) -> None:
     """Only this catches the deploy binder accepting the pinned item from an
     example fence or from another section while the CI list says something
     else, or missing a second item or a second claim that differs in capitals
-    and emphasis."""
+    and emphasis or has a link among its words, or reading the item from a
+    section that a comment or an example opened above its heading hides."""
     page = _reproducibility_page()
     item = _raw_site_yml_item(page)
     figures = f"\n{FIGURES_HEADING}\n"
     with_example = (figures, f"\n{_in_an_example(item)}{figures}")
     copied = "- The `site.yml` workflow copies every figure from a committed image.\n"
-    second = f"{SITE_YML_ITEM}(site.yml) copies every figure from an image.\n"
+    second_item = f"{SITE_YML_ITEM}(site.yml) copies every figure from an image.\n"
+    ci = f"\n{CI_HEADING}\n"
+    twice = "'redrawn at deploy time' is read 2 times, not 1"
+
+    def second(deploy: str, label: str) -> tuple[str, str]:
+        """A second claim under the CI list, its "deploy" written ``deploy``,
+        with a definition for ``label`` under it."""
+        claim = f"**Redrawn at {deploy} time**, every figure is copied."
+        definition = f"{label}: https://github.com/jbwhit/clocks/actions"
+        return figures, f"\n{claim}\n\n{definition}\n{figures}"
+
     no_item = f"0 blocks under {CI_HEADING!r} start {SITE_YML_ITEM!r}"
     edited, message = {
         "shown_only_in_an_example": (
@@ -463,7 +482,7 @@ def test_the_deploy_item_must_be_the_pages_own_text(edit: str) -> None:
             no_item,
         ),
         "a_second_item": (
-            _edited(page, (item, f"{item}{second}")),
+            _edited(page, (item, f"{item}{second_item}")),
             f"2 blocks under {CI_HEADING!r} start {SITE_YML_ITEM!r}",
         ),
         "a_second_claim_in_bold": (
@@ -474,7 +493,31 @@ def test_the_deploy_item_must_be_the_pages_own_text(edit: str) -> None:
                     f"\n**Redrawn at deploy time**, every figure is copied.\n{figures}",
                 ),
             ),
-            "'redrawn at deploy time' is read 2 times, not 1",
+            twice,
+        ),
+        "a_second_claim_in_a_reference_link": (
+            _edited(page, second("[deploy][workflow]", "[workflow]")),
+            twice,
+        ),
+        "a_second_claim_in_a_collapsed_link": (
+            _edited(page, second("[deploy][]", "[deploy]")),
+            twice,
+        ),
+        "a_second_claim_in_a_shortcut_link": (
+            _edited(page, second("[deploy]", "[deploy]")),
+            twice,
+        ),
+        "a_second_claim_in_a_titled_link": (
+            _edited(page, second('[deploy](https://example.org "Actions")', "[x]")),
+            twice,
+        ),
+        "its_section_in_a_comment": (
+            _edited(page, (ci, f"\n<!--\n{ci}"), (figures, f"\n-->\n{figures}")),
+            "an HTML comment hides text from the reader",
+        ),
+        "its_section_in_an_example": (
+            _edited(page, (ci, f"\n~~~markdown\n{ci}"), (figures, f"\n~~~\n{figures}")),
+            f"0 heading lines {CI_HEADING!r}",
         ),
     }[edit]
 
@@ -594,6 +637,8 @@ REPLAY_DATA_EDITS = (
     "a_ridge_sentence_before_the_ending",
     "a_second_label_switching_claim",
     "a_ridge_claim_in_a_caption",
+    "a_label_switching_claim_in_a_reference_link",
+    "its_section_in_a_comment",
 )
 
 
@@ -602,10 +647,13 @@ def test_the_replay_data_passage_must_be_the_pages_own_text(edit: str) -> None:
     """Only this catches the Replay data binder accepting the pinned passage
     from an example fence while the paragraph says something else, or missing
     a second, conflicting sentence about one of the three figures it adds, in
-    the body or in a caption."""
+    the body or in a caption, or with a link among its words, or reading the
+    paragraph from a section that a comment opened above its heading hides."""
     page = _reproducibility_page()
     paragraph = _raw_replay_data_paragraph(page)
     after = "\nThe density demo samples a uniform box"
+    figures = f"\n{FIGURES_HEADING}\n"
+    population = "\n### Echolocation population study {#sec-population-study}\n"
     with_example = (after, f"\n{_in_an_example(paragraph)}{after}")
     wrong_archive = (
         "`demo_multi_mass` archive's final cloud and its reflection.",
@@ -653,6 +701,25 @@ def test_the_replay_data_passage_must_be_the_pages_own_text(edit: str) -> None:
                 ),
             ),
             "'ridge' is read 3 times, not 2",
+        ),
+        "a_label_switching_claim_in_a_reference_link": (
+            _edited(
+                page,
+                (
+                    after,
+                    "\n[Label][plots] switching is drawn by hand.\n\n"
+                    f"[plots]: https://example.org\n{after}",
+                ),
+            ),
+            "'label-switching' is read 3 times, not 2",
+        ),
+        "its_section_in_a_comment": (
+            _edited(
+                page,
+                (figures, f"\n<!--\n{figures}"),
+                (population, f"\n-->\n{population}"),
+            ),
+            "an HTML comment hides text from the reader",
         ),
     }[edit]
 
