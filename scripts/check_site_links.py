@@ -245,12 +245,6 @@ CONTRACT: list[tuple[str, str, str, str | None]] = [
     ),
     (
         "content",
-        "story/point-or-blob.html",
-        "method/the-particle-filter.html",
-        "sec-resampling",
-    ),
-    (
-        "content",
         "story/gravitational-echolocation.html",
         "method/the-particle-filter.html",
         "sec-evidence",

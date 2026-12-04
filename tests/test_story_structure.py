@@ -223,11 +223,13 @@ def test_each_hand_off_sentence_is_present() -> None:
     hidden = _prose("two-hidden-masses.qmd")
     many = _prose("how-many-masses.qmd")
 
-    assert (
-        "First, though, back to point masses, now "
-        "[two of them](two-hidden-masses.qmd)." in blob
+    # Page 5 ends on its hand-off, and its old callout and its link are gone.
+    assert blob.endswith(
+        "The [next page](two-hidden-masses.qmd) goes back to point masses, "
+        "two of them, and asks which is which."
     )
     assert "one last question" not in blob
+    assert "someday-maybe" not in blob
     # The page ends on its hand-off, so the sentence is in its last paragraph.
     assert clocks.endswith(
         "The [next page](point-or-blob.qmd) asks whether the mass is a point at all."
@@ -243,14 +245,207 @@ def test_each_hand_off_sentence_is_present() -> None:
     )
 
 
+def _landing_entries() -> dict[str, str]:
+    """Each landing-list entry, keyed by the page it links, whitespace folded.
+
+    An entry is a ``N. [Title](path)`` line plus its indented continuation
+    lines, up to the blank line that ends the list.
+    """
+    lines = (SITE / "index.qmd").read_text("utf-8").splitlines()
+    start = lines.index("## Read the idea in eight pages") + 1
+    entries: list[str] = []
+    for line in lines[start:]:
+        if re.match(r"\d+\. ", line):
+            entries.append(line)
+        elif entries and line.strip():
+            entries[-1] += " " + line
+        elif entries:
+            break
+    keyed: dict[str, str] = {}
+    for entry in entries:
+        link = re.search(r"\]\((story/[^)]+\.qmd)\)", entry)
+        assert link is not None, f"landing entry without a story link: {entry!r}"
+        keyed[link.group(1)] = re.sub(r"\s+", " ", entry).strip()
+    return keyed
+
+
+def _first_paragraph(path: str) -> str:
+    """The page's first paragraph in the source, whitespace folded.
+
+    It starts after the front matter and at most one ``## `` heading line,
+    skipping the blank lines after each, and runs to the next blank line.
+    """
+    text = (SITE / path).read_text("utf-8")
+    match = re.match(r"---\n.*?\n---\n", text, re.DOTALL)
+    assert match is not None, f"{path} has no front matter"
+    lines = text[match.end() :].splitlines()
+    i = 0
+    while i < len(lines) and not lines[i].strip():
+        i += 1
+    if i < len(lines) and lines[i].startswith("## "):
+        i += 1
+        while i < len(lines) and not lines[i].strip():
+            i += 1
+    paragraph: list[str] = []
+    while i < len(lines) and lines[i].strip():
+        paragraph.append(lines[i])
+        i += 1
+    return re.sub(r"\s+", " ", " ".join(paragraph)).strip()
+
+
+def test_each_page_states_its_landing_question() -> None:
+    entries = _landing_entries()
+    assert len(_CHECK.QUESTIONS) == len(STORY)
+    for (_, path), question in zip(STORY, _CHECK.QUESTIONS, strict=True):
+        assert path in entries, f"no landing entry links {path}"
+        assert entries[path].endswith(f"— {question}"), entries[path]
+        paragraph = _first_paragraph(path)
+        assert _CHECK.states_question(paragraph, question), (
+            f"{path}: first paragraph does not state {question!r} as a sentence: "
+            f"{paragraph!r}"
+        )
+
+
 def test_page_8_makes_no_claim_about_every_earlier_page() -> None:
     """Page 8 once opened this paragraph with a claim about every earlier
     page, which a rewrite of any of them could make false; the paragraph now
-    opens on its own claim."""
+    opens on its own claim, and says what the target is harder than: the
+    same mass read against a distant reference, which would keep the shared
+    offset the contrasts discard."""
     echo = _prose("gravitational-echolocation.qmd")
     heading = "## What an exterior mass shows the head "
     assert "Every previous page" not in echo
     assert "every previous page" not in echo
     assert heading in echo
     after = echo.split(heading, 1)[1]
-    assert after.startswith("An exterior mass is a harder target")
+    assert after.startswith(
+        "An exterior mass is a harder target without a distant reference than "
+        "with one: it shifts all"
+    )
+
+
+def _page_8_reading():
+    """Page 8 read as the prose-number guard reads it: its body paragraphs, and
+    its visible blocks with captions and alt text (``test_site_figure_style``)."""
+    from test_site_figure_style import _body_paragraphs, _visible_paragraphs
+
+    page = SITE / "story" / "gravitational-echolocation.qmd"
+    return _body_paragraphs(page), _visible_paragraphs(page)
+
+
+def test_page_8_leaves_commands_to_getting_started() -> None:
+    """The Reproduce callout is gone, and with it every command: Getting
+    Started says what ``demo-echolocation-3d`` writes."""
+    from test_site_figure_style import _read_count
+
+    _, everything = _page_8_reading()
+    for gone in ("uv run", "demo-echolocation-3d", "scan_echolocation_range"):
+        assert _read_count(everything, gone) == 0, gone
+    text = (SITE / "story" / "gravitational-echolocation.qmd").read_text("utf-8")
+    assert 'title="Reproduce"' not in text
+    assert ".callout" not in text
+
+
+# The coda's assumptions paragraph: the first under its heading, directly
+# before the table.
+CODA_ASSUMPTIONS = (
+    "The simulation runs in units where $G = c = 1$, but nothing stops us from "
+    "asking the question in SI. `{python} assumptions_sentence()` These are "
+    "assumptions for an estimate, not measured properties of any head. Sitting "
+    "long and still enough, could she feel the Sun? Jupiter?"
+)
+# The coda's paragraphs after the table, whole, in page order: each generated
+# sentence with the fixed prose that bounds it to the assumed instrument.
+CODA_PARAGRAPHS = (
+    (
+        "`{python} earth_sentence()` A laboratory has resolved a gradient of that "
+        "size: [Bothwell et al., Nature 2022]"
+        "(https://doi.org/10.1038/s41586-021-04349-7) measured a fractional "
+        "frequency gradient of −9.8(2.3) × 10⁻²⁰ per millimeter, in their "
+        "apparatus's coordinates, within a millimeter-scale sample of ultracold "
+        "strontium, and report it consistent with the predicted redshift."
+    ),
+    (
+        "The Sun is stranger, because the Earth falls freely around it. "
+        "Subtracting the mean across the head removes only a spatial constant, "
+        "the common-mode offset; it leaves the gradient alone. Free fall does "
+        "not: in the Earth's freely falling frame the leading solar gradient "
+        "cancels, the equivalence principle enforcing itself, and what survives "
+        "inside the head is a tidal differential. `{python} sun_sentence()` "
+        "Averaging longer lowers only the statistical noise: with these clocks, "
+        "this baseline and this floor, the assumed systematic floor stays above "
+        "the static solar signal however long she sits, and no amount of focus "
+        "recovers the term that free fall has removed."
+    ),
+    (
+        "Jupiter, from Earth, is further out of reach. `{python} jupiter_sentence()` "
+        "For the assumed clocks, baseline and floor, the arithmetic shows two "
+        "things: from a chair on Earth the tide falls far beneath the floor, and a "
+        "head that *holds station* at that distance from Jupiter, engines burning, "
+        "would clear it. It does not show that hovering is the only way to feel "
+        "Jupiter; it shows why the example hovers rather than orbits: an orbit is "
+        "free fall, which removes the leading $1/R^2$ gradient and leaves only a "
+        "tidal differential."
+    ),
+    (
+        "There is a familiar shape in all this. `{python} horizon_sentence()` That "
+        "horizon is an instrument estimate, from the assumed floor and the static "
+        "solar gradient, not a physical limit, and the Sun sitting beyond it shows "
+        "how quickly a differential signal loses to an instrument floor. For these "
+        "clocks, this baseline and this floor, the caveat about range becomes "
+        "absolute for a Sun-sized mass: held static within the horizon, where the "
+        "leading signal clears the floor, she could feel direction and pull, but, "
+        "not knowing how massive it is, never distance anywhere outside the Sun "
+        "itself, a presence, not a place. Which may be the most meditative "
+        "conclusion physics has on offer."
+    ),
+)
+
+
+def test_the_coda_is_bounded() -> None:
+    """The coda's qualified claims are fixed prose around its generated
+    numbers: the assumptions are called assumptions, directly before the
+    table; averaging lowers only the statistical noise, and the assumed floor
+    stays above the static Sun; the freely falling Earth keeps only a tidal
+    term, and subtracting the mean removes only a spatial constant; the
+    Jupiter arithmetic shows what it shows and no more; the horizon is an
+    instrument estimate, and "direction and pull" holds within it while
+    "never distance" and "absolute" hold for a Sun-sized mass whose mass she
+    does not know ("not knowing how massive it is") and the assumed clocks,
+    baseline and floor: the curvature term that separates mass from range
+    stays beneath the floor outside the Sun, while with the mass known the
+    gradient alone would give the range. The coda's body after its heading is exactly
+    these paragraphs, in order, so none can move or gain a neighbour; the last
+    ends the page; the cut claims are gone; and the millimeter measurement is
+    cited, not stated flatly."""
+    from test_site_figure_style import _read_count
+
+    text = (SITE / "story" / "gravitational-echolocation.qmd").read_text("utf-8")
+    heading = "## Coda: could she feel the Sun?\n"
+    assert text.count(heading) == 1
+    before_table, table = text.split(heading, 1)[1].split("```{python}\n", 1)
+    assert " ".join(before_table.split()) == CODA_ASSUMPTIONS
+    assert table.startswith(
+        "#| code-fold: true\nfrom IPython.display import Markdown\n"
+        "from clocks._coda import coda_table\n\nMarkdown(coda_table())\n```\n"
+    )
+    body, everything = _page_8_reading()
+    coda = body[body.index("## Coda: could she feel the Sun?") + 1 :]
+    assert coda == [CODA_ASSUMPTIONS, *CODA_PARAGRAPHS]
+    for phrase in (
+        "never distance",
+        "becomes absolute",
+        "direction and pull",
+        "not knowing how massive it is",
+    ):
+        assert _read_count(everything, phrase) == 1, phrase
+    for gone in (
+        "centering erases",
+        "cloud tops",
+        "clock networks",
+        "beyond hopeless",
+        "no future clock",
+        "even inside the horizon",
+        "she would have to go",
+    ):
+        assert _read_count(everything, gone) == 0, gone

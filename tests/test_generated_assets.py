@@ -10,6 +10,7 @@ from statistics import median
 
 import pytest
 
+from clocks import _blob_figures
 from clocks._demos import demo_model_comparison
 from clocks._model_study import (
     MAIN_PARTICLES,
@@ -126,10 +127,10 @@ def test_current_prose_identifies_corrected_assets_and_honest_model_results() ->
     # certification artifact; the 12/12 figures and factor 20 are literals.
     pass_counts, total, std_ratio = _certified_range_summary()
     assert pass_counts == "12, 12, 11, 8, 3, 0"
-    assert (
-        f"Pass counts out of twelve, from closest to farthest: {pass_counts}. "
-        in echo_story
-    )
+    # The story page no longer types the range study's pass counts: the
+    # figure draws them, and the Reproducibility record below states them.
+    assert "Pass counts out of twelve" not in echo_story
+    assert pass_counts not in echo_story
     assert (
         f"The frozen cell passed {total} cases overall; pass counts from close "
         f"to far were {pass_counts}. The close range passed 12/12. The far/close "
@@ -162,9 +163,9 @@ def test_current_prose_identifies_corrected_assets_and_honest_model_results() ->
         "fixed-data studies. The summaries are computed at each build, on a "
         "fixed simulated dataset per case. The two-mass study uses the "
         "animation's truth; the one-mass study places a single mass at "
-        f"x = {ONE_MASS_X} with M = {ONE_MASS_M}. For each case, "
-        f"{data.n_observations} observations are simulated once, with data seed "
-        f"{data.seed}, and the comparison is run {len(MAIN_SEEDS)} times at "
+        f"x = {ONE_MASS_X} with M = {ONE_MASS_M}. Each case uses one fixed "
+        f"simulated dataset of {data.n_observations} observations, drawn with "
+        f"data seed {data.seed}, and the comparison is run {len(MAIN_SEEDS)} times at "
         f"{MAIN_PARTICLES:,} particles per candidate (inference seeds "
         f"{MAIN_SEEDS[0]}–{MAIN_SEEDS[-1]}) and {len(TENFOLD_SEEDS)} times at "
         f"{TENFOLD_PARTICLES:,} (seeds {TENFOLD_SEEDS[0]}–{TENFOLD_SEEDS[-1]}). "
@@ -275,11 +276,24 @@ def test_the_cloud_size_in_the_prose_is_the_archives() -> None:
     meta = load_replay(ROOT / "assets/replays/demo_density.npz").meta
     size = meta["cloud_size"]
     reproducibility = " ".join(_reproducibility_page().split())
-    story = " ".join((ROOT / "site/story/point-or-blob.qmd").read_text().split())
+    page = (ROOT / "site/story/point-or-blob.qmd").read_text()
+    story = " ".join(page.split())
     caption = f"from {size} particles sampled from the final posterior"
+    # The trace the builder draws (test_traces_follow_the_archive): a mean, not
+    # a median, with a one-standard-deviation band.
+    trace = (
+        "posterior mean after each observation, with a band of one standard deviation"
+    )
 
     assert f"a {size}-particle sample for display" in reproducibility
     assert story.count(caption) == 2
+    captions = [line for line in page.splitlines() if caption in line]
+    assert len(captions) == 2
+    assert all(trace in line for line in captions)
+    # The density cell's two alt entries describe the same trace.
+    alts = [line for line in page.splitlines() if "A wide panel above three" in line]
+    assert len(alts) == 2
+    assert all(trace in line for line in alts)
     for archive in sorted((ASSETS / "replays").glob("*.npz")):
         replay = load_replay(archive)
         if "cloud" in replay.arrays:
@@ -307,17 +321,86 @@ def test_range_study_provenance_names_its_source() -> None:
     assert "range-study PNG" not in page
 
 
-def test_deploy_sentence_says_how_each_figure_is_redrawn() -> None:
-    page = " ".join(_reproducibility_page().split())
+# The tests below pin the wording of two passages of the page's source, and
+# its front matter. Where the rendered page shows each passage, and that it
+# shows it once, is the rendered-site check's to establish (``EXPECTED_CLAIMS``
+# in scripts/check_site_figures.py, tested in tests/test_check_site_claims.py):
+# nothing here decides what a reader is shown.
+SITE_YML_ITEM = "- [`site.yml`]"
+REPLAY_DATA = "**Replay data.**"
 
-    assert (
-        "so every figure and animation is redrawn at deploy time: the six "
-        "animations and the density, range-study and population-study figures "
-        "from committed data files, the figures on One Clock Is Not Enough and "
-        "The Search from the committed replay archives, the figure on Where to "
-        "Put the Clocks from a committed replay archive and the library, and the "
-        "rest by running the model again from source."
-    ) in page
+
+def _source_block(page: str, start: str) -> str:
+    """The one block of the page's source that starts with ``start``, its
+    white space folded. A block is what blank lines, or the start of a list
+    item, set apart, wherever it stands: so a second block with that start,
+    in an example or anywhere else, fails here rather than being told apart."""
+    blocks = re.split(r"\n[ \t]*\n|\n(?=- )", page)
+    found = [
+        folded
+        for folded in (" ".join(block.split()) for block in blocks)
+        if folded.startswith(start)
+    ]
+    assert len(found) == 1, f"{len(found)} blocks start {start!r}"
+    return found[0]
+
+
+def _edited(page: str, *swaps: tuple[str, str]) -> str:
+    """``page`` with each ``old`` text, found once, replaced by its ``new``."""
+    for old, new in swaps:
+        assert page.count(old) == 1, old
+        page = page.replace(old, new)
+    return page
+
+
+def _listed_plots() -> dict[str, int]:
+    """Page -> how many plots the figure manifest lists for it, if any."""
+    counts = {
+        page: sum(figure.kind == "plot" for figure in figures)
+        for page, figures in check_site_figures.EXPECTED_FIGURES.items()
+    }
+    return {page: count for page, count in counts.items() if count}
+
+
+def _deploy_item() -> str:
+    """The ``site.yml`` list item, whole, its count of animations read from
+    the figure manifest's distinct clips."""
+    clips = {
+        figure.clip
+        for figures in check_site_figures.EXPECTED_FIGURES.values()
+        for figure in figures
+        if figure.kind == "clip"
+    }
+    return (
+        "- [`site.yml`](https://github.com/jbwhit/clocks/blob/main/.github/"
+        "workflows/site.yml) is triggered by each push to `main` and re-renders "
+        "and redeploys this site, "
+        "so every figure and animation is redrawn at deploy time: the "
+        f"{_NUMBER_WORDS[len(clips)]} "
+        "animations and the density, range-study, population-study and "
+        "direction-and-distance figures from committed data files; the figures "
+        "on One Clock Is Not Enough and The Search, the ridge figure on Point or "
+        "Blob? and the label-switching figure on Two Hidden Masses from the "
+        "committed replay archives; the figure on Where to Put the Clocks and "
+        "the twin-profile figure on Point or Blob? from a committed replay "
+        "archive and the library; and the rest by running the model again from "
+        "source."
+    )
+
+
+def _check_deploy_item(page: str) -> None:
+    """The page's one ``site.yml`` item is the pinned text, whole."""
+    item = _source_block(page, SITE_YML_ITEM)
+    assert item == _deploy_item(), f"the site.yml item is {item!r}"
+
+
+def test_deploy_sentence_says_how_each_figure_is_redrawn() -> None:
+    """Only this catches the deploy bullet filing a figure under the wrong
+    source or miscounting the animations (``_check_deploy_item``)."""
+    raw = _reproducibility_page()
+    page = " ".join(raw.split())
+
+    _check_deploy_item(raw)
     assert "most figures" not in page
     assert "demo GIFs" not in page
     assert "committed images" not in page
@@ -325,25 +408,217 @@ def test_deploy_sentence_says_how_each_figure_is_redrawn() -> None:
     assert "range-study PNG" not in page
 
 
-def test_replay_data_paragraph_names_the_story_page_figures() -> None:
-    page = " ".join(_reproducibility_page().split())
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        ("the six animations", "the seven animations", "the site.yml item is "),
+        ("Search, the ridge figure on", "Search, the figure on", "item is "),
+        (
+            "- [`site-check.yml`]",
+            "- [`site.yml`](site.yml) copies every figure.\n- [`site-check.yml`]",
+            f"2 blocks start {SITE_YML_ITEM!r}",
+        ),
+        ("- [`site.yml`]", "- [The deploy workflow]", "0 blocks start "),
+    ],
+    ids=["a_wrong_count", "a_figure_unnamed", "a_second_item", "no_item"],
+)
+def test_the_deploy_item_is_pinned_whole(old: str, new: str, message: str) -> None:
+    edited = _edited(_reproducibility_page(), (old, new))
+    with pytest.raises(AssertionError, match=re.escape(message)):
+        _check_deploy_item(edited)
 
-    assert (
-        "The surviving-worlds figure on "
-        "[One Clock Is Not Enough](../story/one-clock-is-not-enough.qmd) and "
-        "the search-frames figure on [The Search](../story/the-search.qmd) "
-        "evaluate the model's own posterior directly on a grid for the "
-        "`demo_1d` archive's readings, and the search-frames figure also draws "
-        "that archive's cloud. The convergence plot on The Search is drawn from "
-        "the archive's summaries and true parameter values. The figure on "
-        "[Where to Put the Clocks](../story/where-to-put-the-clocks.qmd) is "
-        "computed in closed form. Its left panel uses the `demo_2d` archive's "
-        "clocks and truth. Its right panel uses that truth and a row of clocks "
-        "set in the library (`ROW_X` in `src/clocks/_circles.py`). The pairs of "
-        "clocks on both panels are library constants."
-    ) in page
+
+# How many of each page's plots the deploy bullet files under each source, in
+# the bullet's order: from committed data files; from the committed replay
+# archives; from a committed replay archive and the library; and "the rest",
+# by running the model again.
+DEPLOY_SOURCE_COUNTS = {
+    "story/clocks-as-gravimeters.html": (0, 0, 0, 1),  # the curve
+    "story/one-clock-is-not-enough.html": (0, 1, 0, 0),
+    "story/the-search.html": (0, 2, 0, 0),
+    "story/where-to-put-the-clocks.html": (0, 0, 1, 0),
+    # density; ridge; twin profiles; the spreading plot
+    "story/point-or-blob.html": (1, 1, 1, 1),
+    "story/two-hidden-masses.html": (0, 1, 0, 1),  # labels; superposition
+    "story/how-many-masses.html": (0, 0, 0, 2),  # the two study plots
+    # direction and distance, and the range study; the signal plot
+    "story/gravitational-echolocation.html": (2, 0, 0, 1),
+    "method/the-particle-filter.html": (0, 0, 0, 1),
+    "reproduce/reproducibility.html": (1, 0, 0, 0),  # the population study
+}
+
+
+def test_deploy_source_counts_add_up_to_each_pages_plots() -> None:
+    """A plot added to a page, or dropped from one, fails here until the
+    counts are brought up to date and the deploy bullet is read again.
+
+    It checks counts only. The filing is by hand: nothing here reads a cell
+    to see what it loads, and two plots of one page changing places between
+    sources leave every count as it was. Which archive reaches which plot is
+    pinned by the cell pins of tests/test_site_figure_style.py. The totals
+    are the figures the bullet names under each source: four from data files,
+    five from the replay archives (One Clock Is Not Enough has one and The
+    Search two), two from an archive and the library, and the rest.
+    """
+    counts = DEPLOY_SOURCE_COUNTS
+    assert {page: sum(row) for page, row in counts.items()} == _listed_plots()
+    totals = tuple(sum(column) for column in zip(*counts.values(), strict=True))
+    assert totals == (4, 5, 2, 7)
+
+
+REPLAY_DATA_ENDING = (
+    "The surviving-worlds figure on "
+    "[One Clock Is Not Enough](../story/one-clock-is-not-enough.qmd) and "
+    "the search-frames figure on [The Search](../story/the-search.qmd) "
+    "evaluate the model's own posterior directly on a grid for the "
+    "`demo_1d` archive's readings, and the search-frames figure also draws "
+    "that archive's cloud. The convergence plot on The Search is drawn from "
+    "the archive's summaries and true parameter values. The figure on "
+    "[Where to Put the Clocks](../story/where-to-put-the-clocks.qmd) is "
+    "computed in closed form. Its left panel uses the `demo_2d` archive's "
+    "clocks and truth. Its right panel uses that truth and a row of clocks "
+    "set in the library (`ROW_X` in `src/clocks/_circles.py`). The pairs of "
+    "clocks on both panels are library constants. The twin-profile figure on "
+    "[Point or Blob?](../story/point-or-blob.qmd) computes noise-free rates "
+    "by quadrature at the `demo_density` archive's clocks, for its truth and "
+    "for a twin profile set in the library (`TWIN_PROFILE` in "
+    "`src/clocks/_blob_figures.py`); the ridge figure there draws that "
+    "archive's final cloud. The label-switching figure on "
+    "[Two Hidden Masses](../story/two-hidden-masses.qmd) draws the "
+    "`demo_multi_mass` archive's final cloud and its reflection."
+)
+
+
+def _check_replay_data(page: str) -> None:
+    """The page's one paragraph that starts "**Replay data.**" ends with the
+    pinned passage, so nothing after it in the paragraph can take it back."""
+    paragraph = _source_block(page, REPLAY_DATA)
+    ending = paragraph[-len(REPLAY_DATA_ENDING) :]
+    assert ending == REPLAY_DATA_ENDING, f"the Replay data paragraph ends {ending!r}"
+
+
+def test_replay_data_paragraph_names_the_story_page_figures() -> None:
+    """Only this catches the Replay data paragraph naming the wrong archive or
+    constant for a story-page figure (``_check_replay_data``). The constant
+    it names is in the library file it names."""
+    raw = _reproducibility_page()
+    page = " ".join(raw.split())
+
+    _check_replay_data(raw)
+    assert (ROOT / "src/clocks/_blob_figures.py").is_file()
+    assert isinstance(_blob_figures.TWIN_PROFILE, tuple)
     assert "smaller example in an executed cell" not in page
     assert "exact posterior" not in page
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        (
+            "`demo_multi_mass` archive's final cloud and its reflection.",
+            "`demo_multi_mass_2d` archive's final cloud.",
+            "the Replay data paragraph ends ",
+        ),
+        (
+            "final cloud and its reflection.\n",
+            "final cloud and its reflection. It is drawn by hand.\n",
+            "the Replay data paragraph ends ",
+        ),
+        (REPLAY_DATA, "**Replay files.**", "0 blocks start "),
+    ],
+    ids=["a_wrong_archive", "a_sentence_after_it", "no_paragraph"],
+)
+def test_the_replay_data_passage_is_pinned_whole(
+    old: str, new: str, message: str
+) -> None:
+    edited = _edited(_reproducibility_page(), (old, new))
+    with pytest.raises(AssertionError, match=re.escape(message)):
+        _check_replay_data(edited)
+
+
+# The keys Reproducibility's front matter may set. Any other can change what
+# the page shows without a word of its body changing: ``css``, ``theme``,
+# ``header-includes`` and ``include-in-header`` bring in style rules,
+# ``format`` holds any of them, and so on. The rendered-site check refuses a
+# style or stylesheet the site does not have; this fails first, in the suite.
+FRONT_MATTER_KEYS = {"title"}
+
+
+def _front_matter_keys(page: str) -> list[str]:
+    """The keys of the page's front matter: the lines from its first, which
+    is ``---``, to the next ``---`` or ``...``.
+
+    A blank line or a ``#`` comment sets nothing. Every other line must be a
+    key at column 0 with its value on the same line, so nothing nested or
+    continued is read past: each such line fails.
+    """
+    lines = page.split("\n")
+    assert lines[0] == "---", "the page does not open with front matter"
+    ends = [n for n, line in enumerate(lines[1:], 1) if line in ("---", "...")]
+    assert ends, "the front matter is not closed"
+    keys = []
+    for line in lines[1 : ends[0]]:
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        found = re.fullmatch(r"([A-Za-z_][\w-]*):(?: .*)?", line)
+        assert found is not None, f"front matter line {line!r} is not `key: value`"
+        keys.append(found.group(1))
+    return keys
+
+
+def test_reproducibility_front_matter_sets_only_allowed_keys() -> None:
+    keys = _front_matter_keys(_reproducibility_page())
+    assert keys and set(keys) <= FRONT_MATTER_KEYS, keys
+
+
+def test_front_matter_keys_tolerate_a_comment_and_a_blank_line() -> None:
+    page = '---\n# The name.\ntitle: "Reproducibility"  # as listed\n\n  # more\n---\n'
+    assert _front_matter_keys(page) == ["title"]
+
+
+def test_front_matter_keys_are_of_the_leading_block_only() -> None:
+    """The limit: Pandoc also reads a metadata block further down the page,
+    and this does not. What such a block brings into the page's head, the
+    rendered-site check refuses."""
+    page = "---\ntitle: x\n...\n\n## CI\n\n---\ncss: hide.css\n---\n"
+    assert _front_matter_keys(page) == ["title"]
+
+
+@pytest.mark.parametrize(
+    ("front_matter", "found"),
+    [
+        ('title: "Reproducibility"\ncss: hide.css\n', ["title", "css"]),
+        ("header-includes: <style>#ci{display:none}</style>\n", ["header-includes"]),
+        ("title: x\ninclude-in-header:\n", ["title", "include-in-header"]),
+        ("title: x\ntheme: [cosmo, hide.scss]\n", ["title", "theme"]),
+    ],
+    ids=["css", "header_includes", "include_in_header", "theme"],
+)
+def test_front_matter_keys_name_every_key_set(
+    front_matter: str, found: list[str]
+) -> None:
+    keys = _front_matter_keys(f"---\n{front_matter}---\n\n## CI\n")
+    assert keys == found
+    assert not set(keys) <= FRONT_MATTER_KEYS
+
+
+@pytest.mark.parametrize(
+    ("page", "message"),
+    [
+        ("## CI\n\n---\ntitle: x\n---\n", "does not open with front matter"),
+        ("---\ntitle: x\n\n## CI\n", "is not closed"),
+        ("---\ntitle: x\nformat:\n  html:\n    css: y\n---\n", "'  html:'"),
+        ("---\ntitle: x\n  - y\n---\n", "'  - y'"),
+        ('---\n"css": y\n---\n', "'\"css\": y'"),
+        ("---\n{css: y}\n---\n", "'{css: y}'"),
+    ],
+    ids=["not_first", "unclosed", "nested", "a_list", "a_quoted_key", "a_flow_map"],
+)
+def test_front_matter_that_is_not_plain_keys_is_refused(
+    page: str, message: str
+) -> None:
+    with pytest.raises(AssertionError, match=re.escape(message)):
+        _front_matter_keys(page)
 
 
 def test_provenance_section_describes_figures_drawn_at_build_time() -> None:
@@ -419,12 +694,20 @@ def test_the_range_caption_counts_the_studys_runs_and_ranges() -> None:
         f"{_NUMBER_WORDS[per_range.pop()]} runs at each of "
         f"{_NUMBER_WORDS[len(ranges)]} ranges"
     )
-    lines = (ROOT / "site/story/gravitational-echolocation.qmd").read_text()
-    captions = [
-        line for line in lines.splitlines() if line.startswith('#|   - "Resolution')
+    # The captions of the one cell that draws the range study, so the counts
+    # cannot travel with a caption moved onto another figure.
+    from test_site_figure_style import _facade_builders, _option_entries, _plot_cells
+
+    cells = [
+        cell
+        for cell in _plot_cells(ROOT / "site/story/gravitational-echolocation.qmd")
+        if "range_study_figure" in _facade_builders(cell)
     ]
+    assert len(cells) == 1
+    captions = _option_entries(cells[0], "fig-cap")
 
     assert len(captions) == 2
+    assert all(caption.startswith("Resolution against range,") for caption in captions)
     for caption in captions:
         assert phrase in caption
         assert (

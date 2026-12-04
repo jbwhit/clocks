@@ -11,7 +11,8 @@ Run after ``quarto render``. It reads Quarto 1.11.9's markup in
   normalized, and every checked href or redirect value must end in the
   page's ``.html`` file name, which refuses an empty href, a trailing ``/``,
   ``/.`` and ``/..``; the landing list must not start at a number other
-  than 1;
+  than 1; each landing entry's whitespace-folded text is its page's title,
+  `` — `` and its question from ``QUESTIONS``, exactly;
 - the page titles;
 - each hand-off: some link whose text and target match sits in a
   ``callout-note`` of the named title (which must occur exactly once on its
@@ -19,21 +20,23 @@ Run after ``quarto render``. It reads Quarto 1.11.9's markup in
   is the only link with that text in its nearest ``p``, and lies inside the
   exact sentence, found in the paragraph's whitespace-folded text; other
   links with the same text and target elsewhere in the block are allowed;
-- that How Many Masses opens with the opening sentence, exact and
-  whitespace-folded, at the start of a ``p`` that is the first block of body
-  content after the title block, with at most one leading ``h2`` (which may
-  be absent) before it; an ``img`` before the opening sentence's first text
-  fails; any other heading (``h1``, ``h3`` or deeper, a
-  second ``h2``, a nested section's heading) or any other block before it
-  fails, while the paragraph may sit above that ``h2`` or stand without it;
+- that each of the eight story pages opens on its landing question: the
+  first block of body content after the title block, with at most one
+  leading ``h2`` (which may be absent) before it, is a ``p`` whose
+  whitespace-folded text holds the question, exact, as a whole sentence (at
+  the start of the paragraph or after ``.``, ``?``, ``!`` or ``:`` and a
+  space, and followed by a space or the paragraph's end); an ``img`` before
+  the paragraph's first text fails; any other heading (``h1``, ``h3`` or
+  deeper, a second ``h2``, a nested section's heading) or any other block
+  before it fails, while the paragraph may sit above that ``h2`` or stand
+  without it;
 - that each redirect map holds only the plain-URL entry, pointing at the new
   page.
 
 It does not establish: visibility through CSS or scripts, or native HTML
 hiding (``details``, ``hidden``); inline formatting, such as ``code`` or
-``del``, inside a hand-off sentence or the opening sentence; the
-``<head><title>``; the landing
-descriptions; the text of pagination labels; extra lists elsewhere on the
+``del``, inside a hand-off sentence or an opening question; the
+``<head><title>``; the text of pagination labels; extra lists elsewhere on the
 landing page; or whether the redirect script runs, since it reads the map
 and does not execute it. The last-paragraph check assumes nothing follows
 the closing paragraph in the main content: a footnotes section or appendix
@@ -65,6 +68,18 @@ STORY: tuple[tuple[str, str], ...] = (
     ("How Many Masses?", "story/how-many-masses.html"),
     ("Gravitational Echolocation", "story/gravitational-echolocation.html"),
 )
+# Each story page's question, parallel to STORY: the landing list ends each
+# entry with it, and the page's opening paragraph states it.
+QUESTIONS: tuple[str, ...] = (
+    "Is this real?",
+    "Near and light, or far and heavy?",
+    "How does a machine do what the last page did by hand?",
+    "Why not a neat row?",
+    "Is it even a point?",
+    "Which is which?",
+    "Who told you there were two?",
+    "How far does the sense reach?",
+)
 REDIRECTS: dict[str, str] = {
     "story/the-search-in-one-dimension.html": "story/the-search.html",
     "story/into-the-plane.html": "story/where-to-put-the-clocks.html",
@@ -84,10 +99,11 @@ LAST_PARAGRAPH = "last paragraph"
 HAND_OFFS: tuple[HandOff, ...] = (
     HandOff(
         "story/point-or-blob.html",
-        "Where this could go",
-        "two of them",
+        LAST_PARAGRAPH,
+        "next page",
         "story/two-hidden-masses.html",
-        "First, though, back to point masses, now two of them.",
+        "The next page goes back to point masses, two of them, and asks which is "
+        "which.",
     ),
     HandOff(
         "story/where-to-put-the-clocks.html",
@@ -111,11 +127,6 @@ HAND_OFFS: tuple[HandOff, ...] = (
         "The last page turns from counting masses to a stranger question: "
         "could a head full of clocks feel one?",
     ),
-)
-OPENING_PAGE = "story/how-many-masses.html"
-OPENING = (
-    "In the point-mass searches so far, we supplied the number of masses in "
-    "advance — detection with the answer key half-open."
 )
 
 LANDING_HEADING = "Read the idea in eight pages"
@@ -272,6 +283,16 @@ def _resolve(page: str, href: str) -> str:
     return posixpath.normpath(posixpath.join(posixpath.dirname(page), href))
 
 
+def states_question(text: str, question: str) -> bool:
+    """True if folded ``text`` holds ``question``, exact, as a whole sentence.
+
+    The question starts the text or follows ``.``, ``?``, ``!`` or ``:`` and
+    a space, and ends the text or is followed by a space.
+    """
+    pattern = rf"(?:^|(?<=[.?!:]) ){re.escape(question)}(?= |$)"
+    return re.search(pattern, text) is not None
+
+
 def _content(root: Node) -> Node | None:
     found = root.find("main", id_="quarto-document-content")
     return found[0] if found else None
@@ -311,6 +332,12 @@ def check_landing(root: Node, errors: list[str]) -> None:
         )
         if got != (title, path):
             errors.append(f"landing entry {i + 1} is {got}, expected {(title, path)}")
+        text = entries[i].text()
+        expected = f"{title} — {QUESTIONS[i]}"
+        if text != expected:
+            errors.append(
+                f"landing entry {i + 1} reads {text!r}, expected {expected!r}"
+            )
 
 
 def check_sidebar(page: str, root: Node, errors: list[str]) -> None:
@@ -522,13 +549,13 @@ def _image_before_text(block: Node) -> bool:
     return False
 
 
-def check_opening(root: Node, errors: list[str]) -> None:
+def check_opening(index: int, root: Node, errors: list[str]) -> None:
+    path, question = STORY[index][1], QUESTIONS[index]
     main = _content(root)
     block = _opening_block(main) if main is not None else None
     text = block.text() if block is not None else ""
-    opens = text == OPENING or text.startswith(OPENING + " ")
     has_image = block is not None and _image_before_text(block)
-    opens = opens and not has_image
+    opens = states_question(text, question) and not has_image
     if block is None or block.tag != "p" or not opens:
         found = (
             f"<{block.tag}> reading {text[:120]!r}"
@@ -537,9 +564,9 @@ def check_opening(root: Node, errors: list[str]) -> None:
             else "nothing"
         )
         errors.append(
-            f"{OPENING_PAGE}: the first block after the title block (and an "
-            f"optional h2) is "
-            f"{found}, not a paragraph opening with the sentence {OPENING!r}"
+            f"{path}: the first block after the title block (and an optional "
+            f"h2) is {found}, not a paragraph stating the question "
+            f"{question!r} as a sentence"
         )
 
 
@@ -577,11 +604,10 @@ def main(output: Path = OUTPUT) -> int:
         if path in pages:
             check_page(index, pages[path], errors)
             check_sidebar(path, pages[path], errors)
+            check_opening(index, pages[path], errors)
     for hand_off in HAND_OFFS:
         if hand_off.page in pages:
             check_hand_off(hand_off, pages[hand_off.page], errors)
-    if OPENING_PAGE in pages:
-        check_opening(pages[OPENING_PAGE], errors)
     for old, new in REDIRECTS.items():
         if old in pages:
             check_redirect(old, new, pages[old], errors)
@@ -591,7 +617,8 @@ def main(output: Path = OUTPUT) -> int:
         return 1
     print(
         f"Story contract OK: {len(STORY)} pages, {len(STORY) - 1} transitions, "
-        f"{len(HAND_OFFS)} hand-offs, {len(REDIRECTS)} redirects."
+        f"{len(HAND_OFFS)} hand-offs, {len(QUESTIONS)} questions, "
+        f"{len(REDIRECTS)} redirects."
     )
     return 0
 

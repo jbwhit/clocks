@@ -37,10 +37,12 @@ Four workflows run on GitHub Actions:
 - [`site.yml`](https://github.com/jbwhit/clocks/blob/main/.github/workflows/site.yml)
   is triggered by each push to `main` and re-renders and redeploys this site, so every
   figure and animation is redrawn at deploy time: the six animations and the
-  density, range-study and population-study figures from committed data files,
-  the figures on One Clock Is Not Enough and The Search from the committed
-  replay archives, the figure on Where to Put the Clocks from a committed
-  replay archive and the library, and the rest by running the model again from
+  density, range-study, population-study and direction-and-distance figures
+  from committed data files; the figures on One Clock Is Not Enough and The
+  Search, the ridge figure on Point or Blob? and the label-switching figure on
+  Two Hidden Masses from the committed replay archives; the figure on Where to
+  Put the Clocks and the twin-profile figure on Point or Blob? from a committed
+  replay archive and the library; and the rest by running the model again from
   source.
 - [`site-check.yml`](https://github.com/jbwhit/clocks/blob/main/.github/workflows/site-check.yml)
   renders this site and runs the link and figure checks on non-draft pull
@@ -88,7 +90,14 @@ values. The figure on [Where to Put the Clocks](../story/where-to-put-the-clocks
 is computed in closed form. Its left panel uses the `demo_2d` archive's clocks
 and truth. Its right panel uses that truth and a row of clocks set in the
 library (`ROW_X` in `src/clocks/_circles.py`). The pairs of clocks on both
-panels are library constants.
+panels are library constants. The twin-profile figure on
+[Point or Blob?](../story/point-or-blob.qmd) computes noise-free rates by
+quadrature at the `demo_density` archive's clocks, for its truth and for a
+twin profile set in the library (`TWIN_PROFILE` in
+`src/clocks/_blob_figures.py`); the ridge figure there draws that archive's
+final cloud. The label-switching figure on
+[Two Hidden Masses](../story/two-hidden-masses.qmd) draws the
+`demo_multi_mass` archive's final cloud and its reflection.
 
 The density demo samples a uniform box in $(\mu,\sigma,A)$ conditioned on
 that box and weak-field validity, and uses the same support for its prior
@@ -105,7 +114,8 @@ truth, its final estimate is K=2: 0.3990 and K=3: 0.6010. The page's two
 figures and their spread summaries come from two fixed-data studies. The
 summaries are computed at each build, on a fixed simulated dataset per case.
 The two-mass study uses the animation's truth; the one-mass study places a
-single mass at x = 1.5 with M = 0.05. For each case, 80 observations are simulated once, with data seed 42, and the comparison is
+single mass at x = 1.5 with M = 0.05. Each case uses one fixed simulated
+dataset of 80 observations, drawn with data seed 42, and the comparison is
 run 30 times at 2,000 particles per candidate (inference seeds 0–29) and 4
 times at 20,000 (seeds 100–103). A run counts as led by the count with the
 highest estimated probability, a tie going to the smaller count. A different
@@ -194,7 +204,10 @@ holds the truth position and seeds. The files are
 The pass rule and both errors follow the preregistration. The position
 error uses floating-point subtraction for the residuals, then a fixed
 40-digit decimal calculation for the norm before conversion back to float.
-The explanation in the story is deferred to the story rewrite.
+The story's account of the study is on
+[Gravitational Echolocation](../story/gravitational-echolocation.qmd), whose
+direction-and-distance figure is drawn from each case's stored posterior mean
+and the manifest's true position.
 
 Before the manifest was frozen or reviewed, a timing probe on macOS arm64
 ran `echolocation-population-v1-release-s00-c000` on 2026-11-29 and took

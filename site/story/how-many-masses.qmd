@@ -4,9 +4,9 @@ title: "How Many Masses?"
 
 ## The question behind the question
 
-In the point-mass searches so far, we supplied the number of masses in advance — detection with
-the answer key half-open. Real detection must infer the *model*, not just
-its parameters. The Bayesian answer is to run a separate particle filter
+Who told you there were two? In the point-mass searches so far, we supplied
+the number of masses in advance. Real detection must infer the *model*, not
+just its parameters. The Bayesian answer is to run a separate particle filter
 for each candidate count $K$ and compare **evidence**: the marginal
 probability each model assigned to the data. The filter produces an
 [estimate of it](../method/the-particle-filter.qmd#sec-evidence) as a
@@ -16,18 +16,17 @@ by-product of running, and that estimate carries sampling noise of its own.
 
 Start with a case whose answer key is simple: a single mass at $x = 1.5$,
 with $M = 0.05$, read by the same clocks, with the same noise and as many
-observations, as the two-mass case below. The readings are simulated once and
-then held fixed, and the comparison is run many times on them, each run with a
-different seed for the filter's own randomness. So
-the runs below show how the *estimated* probabilities vary with that
-randomness for one fixed dataset, not how often fresh data would mislead.
-Both budgets are finite-particle estimates: the main runs, and four runs with
-ten times the particles.
+observations, as the two-mass case below. Each case uses one fixed simulated
+dataset, and the comparison is run many times on it, each run with a different
+seed for the filter's own randomness. So the strips below show the
+estimated support for each count on this one dataset, and how it varies with
+that randomness; they do not show how often fresh data would mislead. Both
+budgets are finite-particle estimates: the main runs, and four runs with ten
+times the particles.
 
-Two or three masses can fit these readings about as closely as one. Split the
-mass among two or three nearby positions, in order along the line, and the
-clocks feel almost the same pull, as long as each piece stays above the
-prior's mass floor.
+In the model, splitting a mass among two or three nearby positions, in order
+along the line, changes the clocks' pull only a little, as long as each piece
+stays above the prior's mass floor.
 
 ```{python}
 #| code-fold: true
@@ -72,11 +71,10 @@ model can approximate a smaller one by pushing an extra mass toward the lower
 [prior](../method/notation-and-glossary.qmd#term-prior) bound or into a weakly
 visible location. Here that lower bound is strictly positive and positions are
 bounded, so in general the candidate models are not guaranteed to be nested: a
-larger $K$ need not have an equally good best fit, though here, as above,
-splitting the mass lets it come close. Evidence does not score the best fit
-anyway. It averages the likelihood over each model's prior, on its ordered,
-weak-field-valid support, and a model that can fit closely somewhere in that
-support can still earn lower evidence on average. That averaging *can* lower a
+larger $K$ need not have an equally good best fit. Evidence does not score
+the best fit anyway. It averages the likelihood over each model's prior, on its
+ordered, weak-field-valid support, and a model that can fit closely somewhere
+in that support can still earn lower evidence on average. That averaging *can* lower a
 larger model's evidence; it need not. The one-mass figure above is the
 illustration: it shows what these runs estimated, and the runs measure no share
 of prior volume. Complexity isn't punished by rule; it can be punished by
@@ -85,8 +83,8 @@ arithmetic.
 ## Two masses
 
 Now the truth holds two masses, and the scenario is the one animated
-below. No single source can fit readings pulled by two separated ones, so this
-case does not test the razor against one mass. Between two and three, the runs
+below. In that run, the estimated posterior probability of one mass is below
+one in a million after every observation. Between two and three, the runs
 below show what they estimate.
 
 ```{python}
@@ -99,7 +97,7 @@ clip_replay = load_replay(Path("../../assets/replays/demo_model_comparison.npz")
 <figure class="replay">
 <video class="light-content" aria-label="Animation: the probability of one, two and three masses" aria-describedby="demo-model-comparison-text" src="../media/demo_model_comparison.light.mp4" poster="../media/demo_model_comparison.light.png" width="750" height="420" controls playsinline preload="none"></video>
 <video class="dark-content" aria-label="Animation: the probability of one, two and three masses" aria-describedby="demo-model-comparison-text" src="../media/demo_model_comparison.dark.mp4" poster="../media/demo_model_comparison.dark.png" width="750" height="420" controls playsinline preload="none"></video>
-<figcaption>One simulated run: posterior probability over K=1, 2, 3 as 80 observations accumulate. Truth is K=2.</figcaption>
+<figcaption>One simulated run: the estimated posterior probability of K=1, 2 and 3 as 80 observations accumulate. Truth is K=2.</figcaption>
 </figure>
 ```
 
@@ -111,8 +109,7 @@ out by the first observation. Three masses lead at
 first, two take over around the tenth observation, and from about the
 twentieth three stay ahead: the run ends at about 40% for two masses and 60%
 for three, leaning toward the wrong answer. That is one run's
-estimate from finite data and a finite particle cloud, a weak preference
-rather than a verdict.
+estimate from finite data and a finite particle cloud.
 :::
 
 `{python} clip_sentence(two_masses, clip_replay)`
@@ -134,9 +131,9 @@ for theme in THEMES:
 
 `{python} spread_sentence(two_masses)` `{python} ranking_sentence(two_masses)` `{python} verdict_sentence(two_masses)`
 
-(One geometric note: this scenario keeps the second mass at $x = 3.0$,
-directly atop a clock — the placement the previous page avoided for
-parameter estimation.)
+(One geometric note: this scenario keeps the second mass at $x = 3.0$, the
+same $x$ as one of the clocks, though not on it: the clocks sit off the track,
+at a perpendicular distance of $1.0$.)
 
 These runs leave the exact posterior ranking of two masses against three open.
 

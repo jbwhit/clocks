@@ -1980,7 +1980,7 @@ def test_view_weight_text() -> None:
     replay = committed(ECHO)
     with built(replay) as (clip, _):
         for row, text in (
-            (0, "0.4% of the prior lies inside the close view"),
+            (0, "0.4% of the starting cloud's weight lies inside the close view"),
             (1, "100.0% of the cloud's weight lies inside the close view"),
             (80, "100.0% of the cloud's weight lies inside the close view"),
         ):

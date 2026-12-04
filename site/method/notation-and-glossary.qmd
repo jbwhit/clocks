@@ -119,9 +119,10 @@ averaging for time $\tau$.
   candidate mass count $K$ and comparing evidence
   ([How Many Masses?](../story/how-many-masses.qmd)).
 - [**Label switching**]{#term-label-switching} — with several masses the
-  exchangeable posterior is symmetric under relabeling; the library
-  represents its normalized form strictly ordered by the first spatial
-  coordinate
+  likelihood is unchanged when their labels are swapped, so a prior that
+  treated the labels alike would give a posterior with the same symmetry;
+  the library's prior does not treat them alike: it accepts only hypotheses
+  whose masses are in strict order of their first spatial coordinate
   ([Two Hidden Masses](../story/two-hidden-masses.qmd)).
 - [**Observation noise**]{#term-sigma-obs} — the Gaussian noise
   $\sigma_{\text{obs}}$ added to every clock reading; the floor that

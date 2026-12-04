@@ -50,10 +50,55 @@ closed `<details>`, Quarto's code fold, among them), inline `<code>` included:
   the n-th string;
 - `EXPECTED_PROSE` gives, for a listed page, patterns for its computed
   sentences in rendered order, each found after the one before in the visible
-  text outside `<code>`, so code never satisfies one.
+  text of body paragraphs (inside a `<p>` with no `figcaption`, `li`, `td`,
+  `th`, `dd`, `dt` or `blockquote` around it), outside `<code>`: so code never
+  satisfies one, and neither does a caption, a heading, a list item (bare or
+  as Pandoc's loose-list `<li><p>`), a table cell, a definition list or a
+  quotation.
 
-A key of either that `EXPECTED_FIGURES` does not list is a failure, and so is an
-`EXPECTED_ALT` entry with one string too few or too many for the page's plots.
+A fourth check reads a page's text one run at a time, a run being the text
+that no tag but inline markup interrupts: the words of one paragraph, list
+item, heading or table cell. `EXPECTED_CLAIMS` gives, for a listed page,
+phrases that one run must hold, whole: no claim is put together from two
+elements. Words are read casefolded, whatever the inline tags between them,
+and the mark of a footnote reference is no word. Each claim is read:
+
+- once in its home, or as often as the claim says (`Claim.inside`): the
+  paragraphs or the list items of the one `<section>` with a given `id`, a
+  `<p>` that is the section's own child, or an `<li>` of a `<ul>` that is (or
+  a `<p>` that Pandoc puts in the item of a loose list). The check does not
+  ask what hides an element. It reads a home only on a path it knows a reader
+  is shown: from `<main>` down through sections to that element, every
+  element carrying nothing but what Quarto writes there (`_PLAIN_ATTRIBUTES`,
+  `_PLAIN_CLASSES`), and inside the element only through inline tags that
+  carry no attribute (a link's `href` aside) and do not strike their text
+  through (`<del>`, `<s>`). So a claim under a `hidden` or `aria-hidden`
+  attribute, an inline style, a class such as `d-none`, a `<div>`, a closed
+  `<details>` or a heading that opened another section is read nowhere, and
+  fails;
+- and a set number of times in all the page's runs (`Claim.shown`), hidden
+  or not, code blocks and captions included: a copy beyond that number fails
+  wherever it is.
+
+Such a page may hold no `<style>` element but Pandoc's default styles
+(`KNOWN_STYLES`) and link no stylesheet but the site's (`SITE_STYLESHEETS`),
+since a rule in either can hide what the path shows; and the output must hold
+one of each of the site's compiled stylesheets, so that the one the page links
+is not a theme of its own. The page's source is pinned by tests for its
+wording only; this check is what establishes where the rendered page shows
+each claim, and that it reads it the number of times the claim is configured
+with: `Claim.inside` times in its home and `Claim.shown` times on the whole
+page (once each by default; "twin" is read three times in its home and four
+on the page).
+
+A key of any of the manifests that `EXPECTED_FIGURES` does not list is a
+failure, and so is an `EXPECTED_ALT` entry with one string too few or too many
+for the page's plots.
+
+Alt coverage is a check of the manifests alone, which `main` reports beside
+the site's failures (`_alt_coverage_failures`; `figure_failures` does not make
+it): every page of `EXPECTED_FIGURES` with at least one plot must have an
+`EXPECTED_ALT` entry, and no string of an entry may be blank.
 
 A page not in the manifest must hold no themed element at all. Images outside
 the wrappers are ignored. The output's `media/` must hold only
@@ -74,6 +119,9 @@ stylesheet is parsed (decision D45). It establishes that a clip has the frame
 count of its archive's schedule, not that its frames show that archive; the
 full render, which redraws every clip from `assets/replays/` and fails the
 build when it cannot, ties the published files to their inputs (decision D27).
+The claim check has the same limit one step further out: it refuses a style or
+stylesheet the site does not have, and reads no rule of the ones it has, so a
+rule of the site's own stylesheets, or a script, can still hide a claim.
 
 Run from the repo root, after rendering the site:
 
@@ -83,11 +131,16 @@ Run from the repo root, after rendering the site:
 
 from __future__ import annotations
 
+import hashlib
+import posixpath
 import re
 import sys
+import textwrap
 import zlib
+from collections import Counter
 from collections.abc import Iterator, Sequence
 from html.parser import HTMLParser
+from itertools import takewhile
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import unquote, urlsplit
@@ -96,6 +149,7 @@ from PIL import Image, UnidentifiedImageError
 
 from clocks._replay import load_replay
 from clocks._video import FPS, EncoderNotFound, dwell_frames, find_encoder, probe
+from clocks._worlds_figures import region_mass
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "site" / "_output"
@@ -116,8 +170,85 @@ _VOID_TAGS = frozenset(
     {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta"}
     | {"source", "track", "wbr"}
 )
+# Elements whose paragraphs are not body prose for `EXPECTED_PROSE`: a figure's
+# caption; a list item, which Pandoc writes as `<li><p>` in a loose list; a
+# table cell or header; a definition list's term or definition; and a block
+# quote, which quotes rather than states. A computed sentence belongs in a
+# paragraph of the page's own running text.
+_NOT_BODY_TAGS = frozenset({"figcaption", "li", "td", "th", "dd", "dt", "blockquote"})
 # Elements whose contents are code, never counted as a description's text.
 _RAW_TEXT_TAGS = frozenset({"style", "script"})
+# Elements that only mark up the words of a sentence: HTML's phrasing content,
+# as far as Pandoc writes it. A run of text (`_Run`) ends at any other tag.
+_PHRASING_TAGS = frozenset(
+    {"a", "abbr", "b", "bdi", "bdo", "br", "cite", "code", "data", "del", "dfn"}
+    | {"em", "i", "img", "ins", "kbd", "mark", "q", "s", "samp", "small", "span"}
+    | {"strong", "sub", "sup", "time", "u", "var", "wbr"}
+)
+# What an element may carry on the path where a claim is read (`_is_plain`):
+# the attributes Quarto 1.11.9 writes on `<main>`, on a section and on a link,
+# and for `class` its values. Any other element may carry nothing. An attribute
+# or class outside these is not known to leave the element shown, so the claim
+# under it is not read. Measured on renders of Reproducibility: as it is, and
+# with a note in the margin, for which Quarto adds the two layout classes to
+# `<main>` and to the section that holds the note.
+_LAYOUT_CLASSES = frozenset({"page-columns", "page-full"})
+# Inline tags that show their text struck through, as Pandoc writes `~~text~~`
+# (`<del>`): a claim through one is taken back, not shown.
+_STRUCK_TAGS = frozenset({"del", "s"})
+_PLAIN_ATTRIBUTES = {
+    "main": frozenset({"class", "id", "tabindex"}),
+    "section": frozenset({"class", "id"}),
+    "a": frozenset({"href"}),
+}
+_PLAIN_CLASSES = {
+    "main": _LAYOUT_CLASSES | {"content"},
+    "section": _LAYOUT_CLASSES | {f"level{level}" for level in range(1, 7)},
+}
+# A claim's element, by `Claim.element`: what the messages call it, and the
+# tags from its home section down to the element that holds its text. A list
+# item's text is the item's own, or that of a paragraph Pandoc puts in it when
+# the list is loose.
+_ELEMENT_NAMES = {"p": "paragraphs", "li": "list items"}
+_ELEMENT_PATHS = {"p": (("p",),), "li": (("ul", "li"), ("ul", "li", "p"))}
+# SHA-256 of each `<style>` element a page with claims may hold, its text
+# whitespace-folded: the default styles Pandoc writes into the head of a page
+# with a code block (measured on a clean Quarto 1.11.9 render of a page whose
+# front matter sets no CSS).
+KNOWN_STYLES = frozenset(
+    {"e21e5ab4f1fc2034f1b869570ad463985ed11c031ea298e835d4ad2266440a67"}
+)
+# The site's compiled stylesheets: the directory of each from the site's root,
+# and its name around the hash Quarto gives it, which is of its text and
+# differs from one machine to the next (measured: a macOS and a Linux render
+# of the same sources). A page that sets its own theme links a compiled
+# stylesheet of its own, told from the site's only by that hash (measured with
+# Quarto 1.11.9), so the output must hold one of each
+# (`_compiled_stylesheet_failures`).
+_HASH = r"[0-9a-f]{32}"
+_COMPILED_STYLESHEETS = (
+    ("site_libs/bootstrap", "bootstrap-", ".min.css"),
+    ("site_libs/bootstrap", "bootstrap-dark-", ".min.css"),
+    ("site_libs/quarto-html", "quarto-syntax-highlighting-", ".css"),
+    ("site_libs/quarto-html", "quarto-syntax-highlighting-dark-", ".css"),
+)
+# The stylesheets a page with claims may link, as paths from the site's root
+# or as whole URLs: the ones a clean render of Reproducibility links, each the
+# site's own and none set by the page.
+SITE_STYLESHEETS = tuple(
+    re.compile(pattern)
+    for pattern in (
+        *(
+            rf"{directory}/{re.escape(prefix)}{_HASH}{re.escape(suffix)}"
+            for directory, prefix, suffix in _COMPILED_STYLESHEETS
+        ),
+        r"site_libs/quarto-html/tippy\.css",
+        r"site_libs/bootstrap/bootstrap-icons\.css",
+        r"https://fonts\.googleapis\.com/css2\?family=[^\s\"'<>]+",
+        r"styles\.css",
+        r"replay\.css",
+    )
+)
 
 
 class Fig(NamedTuple):
@@ -142,10 +273,16 @@ EXPECTED_FIGURES: dict[str, tuple[Fig, ...]] = {
         Fig("plot", 400),
         Fig("clip", 450, "demo_2d"),
     ),
-    "story/point-or-blob.html": (Fig("plot", 540), Fig("plot", 420)),
+    "story/point-or-blob.html": (
+        Fig("plot", 540),
+        Fig("plot", 420),
+        Fig("plot", 540),
+        Fig("plot", 420),
+    ),
     "story/two-hidden-masses.html": (
         Fig("clip", 500, "demo_multi_mass"),
         Fig("clip", 550, "demo_multi_mass_2d"),
+        Fig("plot", 500),
         Fig("plot", 420),
     ),
     "story/how-many-masses.html": (
@@ -154,6 +291,7 @@ EXPECTED_FIGURES: dict[str, tuple[Fig, ...]] = {
         Fig("plot", 420),
     ),
     "story/gravitational-echolocation.html": (
+        Fig("plot", 540),
         Fig("plot", 420),
         Fig("clip", 550, "demo_echolocation_3d"),
         Fig("plot", 540),
@@ -163,6 +301,7 @@ EXPECTED_FIGURES: dict[str, tuple[Fig, ...]] = {
 }
 
 # Page -> the alt text of each of its plots, in plot order; clips are skipped.
+# Every page with a plot has an entry (`_alt_coverage_failures`).
 EXPECTED_ALT: dict[str, tuple[str, ...]] = {
     "story/clocks-as-gravimeters.html": (
         "Line chart of tick rate against distance from a point mass, in "
@@ -205,6 +344,43 @@ EXPECTED_ALT: dict[str, tuple[str, ...]] = {
         "axis, every circle is centred on the row, and each passes through both "
         "the true position and a diamond at its mirror image across the row.",
     ),
+    "story/point-or-blob.html": (
+        "A wide panel above three small line charts. The wide panel plots mass density "
+        "along the track: the true profile, the pointwise median profile of a sample "
+        "from the final posterior inside a shaded central band, and squares on the "
+        "axis for the clocks. The three charts below, one each for centre, width and "
+        "amplitude, show the posterior mean after each observation, with a band of one "
+        "standard deviation, and a horizontal line at the true value.",
+        "Line chart of tick rate against clock position. One curve is for a point "
+        "mass, labeled point mass, and two are for Gaussian profiles of equal total "
+        "mass at two widths, each labeled with its width. Each curve dips near the "
+        "mass, and spreading the mass flattens and broadens the dip.",
+        "Two stacked panels sharing a position axis along the track. The top panel "
+        "plots two bell-shaped mass densities, the true profile, labeled truth with "
+        "its width, and a narrower, taller twin, labeled with its own width, above "
+        "squares on the axis for the clocks. The bottom panel shows, at each clock, "
+        "the noise-free tick rate of the truth as a dot and of the twin as a diamond, "
+        "with a vertical bar reaching one observation-noise standard deviation either "
+        "side of the true rate.",
+        "Scatter plot with width sigma across and amplitude A up. Small dots, a sample "
+        "of the final cloud of hypotheses, slope down from left to right: wider "
+        "hypotheses tend to have lower amplitudes. One larger dot marks the true width "
+        "and amplitude.",
+    ),
+    "story/two-hidden-masses.html": (
+        "Scatter plot of the position of mass one across and the position of mass two "
+        "up, both over the prior range, with a legend. Small dots, a sample of the "
+        "final cloud, all lie above a dashed diagonal line of equal positions; dots in "
+        "a second colour, the same sample with its labels swapped, all lie below it. "
+        "Two open rings mark the truth under either labeling, one on each side of the "
+        "line. A diamond on the line marks the average over both labelings.",
+        "Line chart of tick rate against position along the track, with a legend. One "
+        "curve, with circles at the five clocks, is for the two demo masses; the "
+        "other, with squares at the clocks, is for a single mass of their combined "
+        "weight placed between them. The single mass makes one dip where the pair "
+        "makes two, and at the five clocks the circles and squares differ by up to "
+        "about three times the observation noise.",
+    ),
     "story/how-many-masses.html": (
         "Strip chart for the one-mass case. For each candidate count, one, two "
         "and three masses, it shows the estimated posterior probability from "
@@ -218,6 +394,33 @@ EXPECTED_ALT: dict[str, tuple[str, ...]] = {
         "particles, ranked by value within each count, so that runs with equal "
         "values form a strip, with a line at their median. Diamonds are the "
         "four runs at ten times the particles. The true count is two.",
+    ),
+    "story/gravitational-echolocation.html": (
+        "Two stacked scatter plots sharing a logarithmic range axis in head "
+        "circumradii, divided into six bands by vertical lines. The top panel "
+        "plots each case of the population study by its direction error in "
+        "degrees, the bottom panel by its distance error as a fraction of the "
+        "true distance. In each band a larger dot marks the median error and a "
+        "vertical bar spans the middle half of the cases.",
+        "Line chart on a logarithmic vertical axis of the largest absolute "
+        "component, in the chosen orthonormal contrasts, of the noise-free rates "
+        "an exterior mass gives the head, against range in circumradii. The curve, "
+        "labeled differential signal, falls as the range grows. A dashed "
+        "horizontal line, labeled noise of one observation, marks the noise of a "
+        "single observation, and the region below it is shaded.",
+        "Two stacked panels sharing a range axis in circumradii, position error "
+        "above and mass error below, each on a logarithmic scale. Dots are "
+        "individual runs. At each range a circle marks the median error and a "
+        "square the median posterior standard deviation, each series joined by a "
+        "line. A dashed line in each panel marks the pass limit, and counts along "
+        "the top give the runs within both limits.",
+    ),
+    "method/the-particle-filter.html": (
+        "Two stacked panels sharing an axis that numbers the observations. The "
+        "top panel is a line chart of the final effective sample size after each "
+        "observation, with a dot at each, and a dashed horizontal line labeled "
+        "ESS target. The bottom panel draws the number of tempering stages each "
+        "observation took as a step line, on a vertical axis of whole numbers.",
     ),
     "reproduce/reproducibility.html": (
         "Dot plot of success rate across six bands on a logarithmic range axis in "
@@ -275,7 +478,8 @@ _SCALE = re.compile(
 
 # Page 2's sentences (`clocks._worlds_figures`): noise-free rates to six
 # decimals, clock positions as `:g` prints them, separations in noise standard
-# deviations to one decimal, and each world inside or outside a 90% region.
+# deviations to one decimal, and each world inside or outside the region the
+# outer contour encloses, named by its percentage (`region_mass`).
 _RATE = r"\d\.\d{6}"
 _X = r"-?\d+(?:\.\d+)?"
 _SIDE = r"(?:inside|outside)"
@@ -285,11 +489,21 @@ _TWIN = re.compile(
     rf"standard deviations apart; at x = {_X}, {_RATE} and {_RATE}, \d+\.\d "
     r"apart\."
 )
-_SURVIVING = re.compile(
-    rf"With the centre clock alone, the truth is {_SIDE} the 90% region and its "
-    rf"twin is {_SIDE} it\. With the centre and right clocks, they are {_SIDE} "
-    rf"and {_SIDE}; with all three, {_SIDE} and {_SIDE}\."
-)
+
+
+def _surviving_pattern() -> re.Pattern[str]:
+    """Return the pattern of page 2's surviving sentence, its percentage read
+    from ``region_mass()`` now: a test that patches the contour levels calls
+    this again rather than reading the pattern compiled at import."""
+    region = rf"{round(100 * region_mass())}% region"
+    return re.compile(
+        rf"With the centre clock alone, the truth is {_SIDE} the {region} and its "
+        rf"twin is {_SIDE} it\. With the centre and right clocks, they are {_SIDE} "
+        rf"and {_SIDE}; with all three, {_SIDE} and {_SIDE}\."
+    )
+
+
+_SURVIVING = _surviving_pattern()
 
 # Page 3's sentences (`clocks._worlds_figures`): a count of updates out of the
 # run's readings; spreads as whole percents after the first reading and to one
@@ -306,11 +520,150 @@ _SPREAD_1D = re.compile(
     r"readings\."
 )
 
+# Page 5's sentences (`clocks._blob_figures`): gaps in noise standard
+# deviations to two decimals, a clock position as `:g` prints it, the clock
+# and hypothesis counts, and a negative width-amplitude correlation to two
+# decimals that does not round to zero.
+_GAP = r"\d+\.\d{2}"
+_TWIN_GAP = re.compile(
+    r"The largest gap between the two profiles’ noise-free rates at any one "
+    rf"clock is about {_GAP} noise standard deviations, at the clock at x = {_X}; "
+    rf"across all \d+ clocks, their predicted rate vectors are about {_GAP} noise "
+    r"standard deviations apart\."
+)
+_RIDGE = re.compile(
+    r"Across the \d+ hypotheses drawn, width and amplitude have a correlation of "
+    r"-(?:0\.(?!00)\d{2}|1\.00): in this cloud, wider profiles tend to have "
+    r"lower peaks\."
+)
+
+# Page 6's sentence (`clocks._labels_figure`): the label average and the two
+# true positions, each to two decimals.
+_POSITION = r"-?\d+\.\d{2}"
+_LABEL_AVERAGE = re.compile(
+    rf"Averaged over both labelings, the cloud puts each mass at x = {_POSITION}, "
+    rf"on the diagonal, while the true masses sit at x = {_POSITION} and "
+    rf"x = {_POSITION}\."
+)
+
+# Page 8's population mass sentence (`clocks._reach_figure`): the guess and the
+# population's mass bounds to two decimals, the rejected and total counts, and
+# the position tolerance as `:g` prints it, "1 model unit" singular and any
+# other length plural.
+_MASS = r"\d+\.\d{2}"
+_POPULATION_MASS = re.compile(
+    rf"In the population study, a fixed guess of {_MASS}, halfway between the "
+    rf"population’s mass bounds of {_MASS} and {_MASS}, would pass the mass check "
+    r"for every mass between them\. The check rejected \d+ of the \d+ estimates, "
+    r"but every case that placed the mass within (?:1 model unit|(?!1 model)"
+    r"\d+(?:\.\d+)? model units) of its true position also passed on mass, so in "
+    r"this study a case passed exactly "
+    r"when it passed on position\."
+)
+
+# Page 8's population-study sentences (`clocks._reach_figure`): pass counts,
+# the tolerances as `:g` prints them and the spacing in head circumradii to two
+# decimals; each of six bands' median and middle half, angles to one decimal
+# and distances as whole percents; and the verdict's band edges to two decimals.
+_TOLERANCE = r"\d+(?:\.\d+)?"
+_BAND_PASSES = re.compile(
+    r"Nearest band first, \d+(?:, \d+)* and \d+ of the \d+ cases in each band "
+    rf"passed, where passing means a straight-line position error of at most "
+    rf"{_TOLERANCE} in model units \(one clock spacing, about \d+\.\d{{2}} head "
+    rf"circumradii\) and a mass error of at most {_TOLERANCE}\."
+)
+_ANGLES = r"\d+\.\d° \(\d+\.\d–\d+\.\d°\)"
+_DIRECTION = re.compile(
+    r"Median angle between the estimated and true directions, nearest band first, "
+    rf"with the middle half of cases in brackets: {_ANGLES}(?:; {_ANGLES}){{5}}\."
+)
+_SHARES = r"\d+% \(\d+–\d+%\)"
+_DISTANCE = re.compile(
+    r"Median error in the estimated distance, as a share of the true distance, "
+    r"nearest band first, with the middle half of cases in brackets: "
+    rf"{_SHARES}(?:; {_SHARES}){{5}}\."
+)
+_REACH_VERDICT = re.compile(
+    r"In this sample, the farthest band in which most cases passed was "
+    r"\d+\.\d{2} to \d+\.\d{2} head circumradii, where \d+ of \d+ passed, and "
+    r"the largest median direction error in any band was \d+\.\d°\."
+)
+
+# Page 8's range-study sentences (`clocks._echo_study`): a whole-number fold,
+# the farthest range as `:g` prints it and run counts; the mass guess and its
+# error to four decimals, the true mass to three, and the tolerance.
+_LOST = re.compile(
+    r"From the closest range to the farthest, the filter’s median position "
+    r"uncertainty grows about \d+-fold, and at the farthest range, "
+    rf"{_TOLERANCE} circumradii, the truth lay within three posterior standard "
+    r"deviations, coordinate by coordinate and in mass, in \d+ of the \d+ runs\."
+)
+_RANGE_MASS = re.compile(
+    r"In the range study, a fixed guess halfway across the prior’s nominal mass "
+    r"range, \d+\.\d{4}, would sit \d+\.\d{4} from the true mass of \d+\.\d{3}, "
+    rf"inside the mass tolerance of {_TOLERANCE}\."
+)
+
+# Page 8's coda sentences (`clocks._coda`): powers of ten and values to two
+# significant figures in Unicode superscripts, number words, durations in one
+# unit, and orders of magnitude named in words.
+_POWER = r"10⁻?[⁰¹²³⁴-⁹]+"
+_VALUE = rf"\d\.\d × {_POWER}"
+_WORD = r"[a-z]+"
+_DURATION = r"about \d+ (?:seconds|minutes|hours|days|years)"
+_ORDER = (
+    r"more than (?:ten|a hundred|(?:a|ten|a hundred) "
+    r"(?:thousand|million|billion|trillion))"
+)
+_ASSUMPTIONS = re.compile(
+    r"Give the head a \d+ cm clock baseline, and assume that comparing two of her "
+    rf"clocks has a fractional-frequency instability near {_POWER}/√τ and a "
+    rf"systematic floor around {_POWER}\."
+)
+_KILOMETRES = r"\d{1,3}(?:,\d{3})* km"
+_EARTH = re.compile(
+    rf"Earth clears the assumed systematic floor by a factor of about {_WORD}: the "
+    r"fractional frequency difference across her \d+ cm baseline is "
+    rf"{_VALUE}\. Averaging brings it level with her clocks’ statistical noise, a "
+    rf"signal-to-noise ratio of one, in {_DURATION}, the table’s sitting time; a "
+    rf"ratio of {_WORD} takes {_WORD} times longer, {_DURATION}\. The same gravity "
+    rf"predicts a fractional frequency gradient, g/c², of about {_VALUE} per "
+    r"millimeter\."
+)
+_SUN = re.compile(
+    r"Held static at one astronomical unit, the full solar gradient would give a "
+    rf"fractional frequency difference across the baseline of {_VALUE}: "
+    rf"{_DURATION} of averaging would bring it level with the statistical noise "
+    r"alone, but it sits about \d+(?:\.\d)? times beneath the assumed systematic "
+    r"floor\. From a chair on Earth, the tidal differential at its most favorable "
+    rf"alignment is {_VALUE}, {_ORDER} times smaller again and {_ORDER} times "
+    r"beneath the floor\."
+)
+_JUPITER = re.compile(
+    rf"From a chair on Earth, Jupiter’s tidal differential is {_VALUE}, {_ORDER} "
+    rf"times beneath the floor\. Held static {_KILOMETRES} from Jupiter’s center, "
+    r"the head would see a fractional frequency difference across the baseline "
+    rf"of {_VALUE}, about {_WORD} times the floor and about \d+\.\d times what "
+    rf"Earth gives it from a chair, and {_DURATION} of averaging would bring it "
+    r"level with the statistical noise\."
+)
+_HORIZON = re.compile(
+    rf"Setting the static solar gradient against the {_POWER} floor gives the "
+    r"head a detection horizon of about \d+\.\d{2} AU for a Sun-sized mass, and "
+    rf"the Sun sits about {_WORD} times beyond it\. At the horizon, where the "
+    r"leading signal only just reaches the floor, the curvature term that "
+    r"separates mass from distance is weaker by a further factor of range over "
+    rf"baseline, {_ORDER}\. Even at the Sun’s surface, {_KILOMETRES} from its "
+    rf"center, that term is only {_VALUE}, {_ORDER} times beneath the floor\."
+)
+
 # Page -> patterns for its computed sentences, in rendered order.
 EXPECTED_PROSE: dict[str, tuple[re.Pattern[str], ...]] = {
     "story/clocks-as-gravimeters.html": (_SCALE,),
     "story/one-clock-is-not-enough.html": (_TWIN, _SURVIVING),
     "story/the-search.html": (_MOVES, _SPREAD_1D),
+    "story/point-or-blob.html": (_TWIN_GAP, _RIDGE),
+    "story/two-hidden-masses.html": (_LABEL_AVERAGE,),
     "story/how-many-masses.html": (
         _SPREAD,
         _RANKING,
@@ -320,13 +673,106 @@ EXPECTED_PROSE: dict[str, tuple[re.Pattern[str], ...]] = {
         _RANKING,
         _VERDICT,
     ),
+    "story/gravitational-echolocation.html": (
+        _BAND_PASSES,
+        _DIRECTION,
+        _DISTANCE,
+        _LOST,
+        _RANGE_MASS,
+        _POPULATION_MASS,
+        _REACH_VERDICT,
+        _ASSUMPTIONS,
+        _EARTH,
+        _SUN,
+        _JUPITER,
+        _HORIZON,
+    ),
     "reproduce/reproducibility.html": (_BANDS, _OVERALL_RATE),
 }
 
 
+class Claim(NamedTuple):
+    """A phrase one element of a page must hold, where, and how often its
+    home and the page's whole text read it."""
+
+    phrase: str
+    home: str  # the ``id`` of the section whose own elements hold it
+    element: str  # "p", a paragraph of that section, or "li", an item of its list
+    shown: int = 1  # how many times all the page's text reads it
+    inside: int = 1  # how many of those times are in its home
+
+
+# Reproducibility's three passages that Task 11 of the story rewrite pinned,
+# each as the rendered page reads it: a link is its label, a code span its
+# text, and an apostrophe is typographic. Tests tie each to the source passage
+# word for word (tests/test_check_site_claims.py).
+_DEPLOY_ITEM = (
+    "site.yml is triggered by each push to main and re-renders and redeploys "
+    "this site, so every figure and animation is redrawn at deploy time: the "
+    "six animations and the density, range-study, population-study and "
+    "direction-and-distance figures from committed data files; the figures on "
+    "One Clock Is Not Enough and The Search, the ridge figure on Point or Blob? "
+    "and the label-switching figure on Two Hidden Masses from the committed "
+    "replay archives; the figure on Where to Put the Clocks and the "
+    "twin-profile figure on Point or Blob? from a committed replay archive and "
+    "the library; and the rest by running the model again from source."
+)
+_REPLAY_FIGURES = (
+    "The twin-profile figure on Point or Blob? computes noise-free rates by "
+    "quadrature at the demo_density archive’s clocks, for its truth and for a "
+    "twin profile set in the library (TWIN_PROFILE in "
+    "src/clocks/_blob_figures.py); the ridge figure there draws that archive’s "
+    "final cloud. The label-switching figure on Two Hidden Masses draws the "
+    "demo_multi_mass archive’s final cloud and its reflection."
+)
+_POPULATION_DEPARTURES = (
+    "The implementation departs from the August design. One figure and "
+    "computed prose replace the six-row table. The overall estimate omits the "
+    "stratified-bootstrap interval, and the report omits secondary metrics, "
+    "Fisher diagnostics, and further figures. The runner has no checkpoint, "
+    "resume, or figure-rendering subcommand. For each case, the result stores "
+    "the posterior mean, the two errors, and the pass flags alongside the case "
+    "identifiers, band index, range, and mass. The manifest holds the truth "
+    "position and seeds. The files are "
+    "assets/echolocation_population_{manifest,study}.json in place of "
+    "docs/reliability/echolocation_population_v1_{manifest,results}.json. The "
+    "pass rule and both errors follow the preregistration. The position error "
+    "uses floating-point subtraction for the residuals, then a fixed 40-digit "
+    "decimal calculation for the norm before conversion back to float. The "
+    "story’s account of the study is on Gravitational Echolocation, whose "
+    "direction-and-distance figure is drawn from each case’s stored posterior "
+    "mean and the manifest’s true position."
+)
+
+# Page -> the claims it must show (`_claim_failures`). Each passage is one
+# claim, whole, so no clause of it can go. A whole passage cannot catch a
+# second, different sentence on its subject ("The ridge is drawn by hand."),
+# so the word that names each subject is a claim too, with the number of
+# times the rendered page reads it (measured on a clean render). The "Replay
+# data" paragraph names the surviving-worlds figure once. It and the CI list
+# each name the ridge and the label-switching figure once. The list reads
+# "twin" once and the paragraph three times: the twin-profile figure, a twin
+# profile and ``TWIN_PROFILE``.
+EXPECTED_CLAIMS: dict[str, tuple[Claim, ...]] = {
+    "reproduce/reproducibility.html": (
+        Claim(_DEPLOY_ITEM, "ci", "li"),
+        Claim("redrawn at deploy time", "ci", "li"),
+        Claim(_REPLAY_FIGURES, "sec-figures", "p"),
+        Claim("surviving-worlds", "sec-figures", "p"),
+        Claim("twin", "sec-figures", "p", 4, inside=3),
+        Claim("ridge", "sec-figures", "p", 2),
+        Claim("label-switching", "sec-figures", "p", 2),
+        Claim(_POPULATION_DEPARTURES, "sec-population-study", "p"),
+        Claim("the implementation departs", "sec-population-study", "p"),
+        Claim("August design", "sec-population-study", "p"),
+        Claim("direction-and-distance figure", "sec-population-study", "p"),
+    ),
+}
+
 # Dropped text (inline code, hidden elements, scripts) leaves this in the prose
 # stream, so a sentence interrupted by excluded content cannot match across it.
 _PROSE_GAP = "\x00"
+_CLAIM_WORD = re.compile(r"[^\W_]+")
 
 
 class _Open:
@@ -436,8 +882,13 @@ class _FigureParser(HTMLParser):
         self._in_raw_text = 0  # inside a <style> or <script>, whose text is code
         self._in_pre = 0
         self._in_code = 0
+        self._in_paragraph = 0  # inside a <p>
+        # open elements of each of `_NOT_BODY_TAGS`, by tag
+        self._not_body = dict.fromkeys(_NOT_BODY_TAGS, 0)
         self._visible: list[str] = []  # text a reader sees, inline code included
-        self._prose: list[str] = []  # the same, without inline code
+        # The same in body paragraphs only: inside a <p> and outside every
+        # element of `_NOT_BODY_TAGS`, without inline code.
+        self._prose: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag in _RAW_TEXT_TAGS:
@@ -446,6 +897,10 @@ class _FigureParser(HTMLParser):
             self._in_pre += 1
         if tag == "code":
             self._in_code += 1
+        if tag == "p":
+            self._in_paragraph += 1
+        if tag in self._not_body:
+            self._not_body[tag] += 1
         for element in self._tracked():
             if element.tag == tag:
                 element.depth += 1
@@ -488,6 +943,10 @@ class _FigureParser(HTMLParser):
             self._in_pre -= 1
         if tag == "code" and self._in_code:
             self._in_code -= 1
+        if tag == "p" and self._in_paragraph:
+            self._in_paragraph -= 1
+        if self._not_body.get(tag):
+            self._not_body[tag] -= 1
         if tag == "figcaption" and self._caption is not None:
             sink, parts = self._caption
             sink.append(" ".join("".join(parts).split()))
@@ -508,7 +967,8 @@ class _FigureParser(HTMLParser):
             return  # style and script contents are not description text
         if not self._hiders and not self._in_pre:
             self._visible.append(data)
-            self._prose.append(_PROSE_GAP if self._in_code else data)
+            body = self._in_paragraph and not any(self._not_body.values())
+            self._prose.append(data if body and not self._in_code else _PROSE_GAP)
         else:
             self._prose.append(_PROSE_GAP)
         for element in self._text_elements:
@@ -525,7 +985,9 @@ class _FigureParser(HTMLParser):
 
     @property
     def prose_text(self) -> str:
-        """The visible text outside inline ``<code>``, whitespace-normalised."""
+        """The visible text of body paragraphs (inside a ``<p>``, outside every
+        element of ``_NOT_BODY_TAGS``) outside inline ``<code>``,
+        whitespace-normalised; any other text leaves a gap."""
         return " ".join("".join(self._prose).split())
 
     def _tracked(self) -> Iterator[_Open]:
@@ -585,6 +1047,145 @@ def _is_marked_hidden(
     return "display:none" in style or "visibility:hidden" in style
 
 
+class _Element(NamedTuple):
+    """An open element, for the claim check."""
+
+    tag: str
+    attributes: dict[str, str | None]
+    start_tag: str
+
+
+class _Run:
+    """One run of a page's text: what no tag but inline markup interrupts.
+
+    ``path`` is the open elements down to the one whose text this is, the
+    innermost that is not inline markup. ``text`` is all of the run. ``shown``
+    is the same with a gap for the text inside an inline element that is not
+    plain (`_is_plain`), and ``broken_by`` is the start tag of the first such
+    element that held text.
+    """
+
+    def __init__(self, path: tuple[_Element, ...]) -> None:
+        self.path = path
+        self.text: list[str] = []
+        self.shown: list[str] = []
+        self.broken_by: str | None = None
+
+
+class _ClaimParser(HTMLParser):
+    """Collect a page's text in runs (`_Run`), with its ``id``s, the text of
+    its ``<style>`` elements and the stylesheets it links.
+
+    Every element with an end tag is kept on a stack until that end tag, or
+    the end tag of an element around it, so a run knows what it is inside.
+    The contents of ``<script>`` and ``<style>`` are code, in no run, and so
+    is the mark of a footnote reference (a ``<sup>`` inside Pandoc's
+    ``a.footnote-ref``). A ``<br>`` separates words.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.runs: list[_Run] = []
+        self.ids: Counter[str] = Counter()
+        self.styles: list[str] = []
+        self.stylesheets: list[str] = []
+        self._stack: list[_Element] = []
+        self._run: _Run | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attributes = dict(attrs)
+        if "id" in attributes:
+            self.ids[attributes["id"] or ""] += 1
+        if tag not in _PHRASING_TAGS:
+            self._run = None
+        elif tag == "br" and self._run is not None:
+            self._run.text.append(" ")
+            self._run.shown.append(" ")
+        rel = (attributes.get("rel") or "").lower().split()
+        if tag == "link" and "stylesheet" in rel:
+            self.stylesheets.append(attributes.get("href") or "")
+        if tag == "style":
+            self.styles.append("")
+        if tag not in _VOID_TAGS:
+            start_tag = " ".join((self.get_starttag_text() or f"<{tag}>").split())
+            self._stack.append(_Element(tag, attributes, start_tag))
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag not in _PHRASING_TAGS:
+            self._run = None
+        for index in reversed(range(len(self._stack))):
+            if self._stack[index].tag == tag:
+                del self._stack[index:]
+                return
+
+    def handle_data(self, data: str) -> None:
+        inside = self._stack[-1].tag if self._stack else ""
+        if inside == "style":
+            self.styles[-1] += data
+        if inside in _RAW_TEXT_TAGS or self._in_a_footnote_mark():
+            return
+        if self._run is None:
+            self._run = _Run(self._path())
+            self.runs.append(self._run)
+        run = self._run
+        run.text.append(data)
+        broken = next(
+            (e for e in self._stack[len(run.path) :] if not _is_plain(e)), None
+        )
+        run.shown.append(data if broken is None else _PROSE_GAP)
+        if broken is not None and run.broken_by is None and data.strip():
+            run.broken_by = broken.start_tag
+
+    def _path(self) -> tuple[_Element, ...]:
+        """The stack down to its innermost element that is not inline markup."""
+        length = len(self._stack)
+        while length and self._stack[length - 1].tag in _PHRASING_TAGS:
+            length -= 1
+        return tuple(self._stack[:length])
+
+    def _in_a_footnote_mark(self) -> bool:
+        for index, element in enumerate(self._stack):
+            classes = (element.attributes.get("class") or "").split()
+            if element.tag == "a" and "footnote-ref" in classes:
+                return any(inner.tag == "sup" for inner in self._stack[index + 1 :])
+        return False
+
+
+def _is_plain(element: _Element) -> bool:
+    """Whether the element carries nothing but what Quarto writes on it, and
+    does not strike its text through."""
+    attributes = _PLAIN_ATTRIBUTES.get(element.tag, frozenset())
+    classes = _PLAIN_CLASSES.get(element.tag, frozenset())
+    carried = (element.attributes.get("class") or "").split()
+    return (
+        element.tag not in _STRUCK_TAGS
+        and set(element.attributes) <= attributes
+        and set(carried) <= classes
+    )
+
+
+def _is_in_home(run: _Run, claim: Claim) -> bool:
+    """Whether the run is the text of one of the claim's home elements.
+
+    Its path from ``<main>`` must be sections, the last of them the home,
+    then the tags of the claim's element (`_ELEMENT_PATHS`), and every
+    element on it plain: nothing stands between, and nothing on the way is
+    marked in a way that could hide it.
+    """
+    tags = [element.tag for element in run.path]
+    if "main" not in tags:
+        return False
+    path = run.path[tags.index("main") :]
+    sections = list(takewhile(lambda element: element.tag == "section", path[1:]))
+    below = tuple(element.tag for element in path[1 + len(sections) :])
+    return (
+        bool(sections)
+        and sections[-1].attributes.get("id") == claim.home
+        and below in _ELEMENT_PATHS[claim.element]
+        and all(map(_is_plain, path))
+    )
+
+
 def figure_failures(output_dir: Path) -> list[str]:
     """Return one message per violated rule across the manifest and the site."""
     failures = _manifest_failures()
@@ -606,20 +1207,44 @@ def figure_failures(output_dir: Path) -> list[str]:
     failures.extend(_media_set_failures(output_dir))
     if lists_a_clip:
         failures.extend(_stylesheet_failures(output_dir))
+    if any(EXPECTED_CLAIMS.get(page) for page in EXPECTED_FIGURES):
+        failures.extend(_compiled_stylesheet_failures(output_dir))
     return failures
 
 
 def _manifest_failures() -> list[str]:
-    """Every page the alt and prose manifests name must be a listed page."""
+    """Every page the alt, prose and claim manifests name must be a listed page."""
     return [
         f"{page}: in {name} but not in EXPECTED_FIGURES"
         for name, manifest in (
             ("EXPECTED_ALT", EXPECTED_ALT),
             ("EXPECTED_PROSE", EXPECTED_PROSE),
+            ("EXPECTED_CLAIMS", EXPECTED_CLAIMS),
         )
         for page in manifest
         if page not in EXPECTED_FIGURES
     ]
+
+
+def _alt_coverage_failures() -> list[str]:
+    """Every page with a plot needs an ``EXPECTED_ALT`` entry, none of it blank.
+
+    A check of the manifests alone, which ``main`` reports with
+    ``figure_failures``. It is not called inside ``figure_failures``, whose
+    fixture tests build pages without alt text on purpose.
+    """
+    failures: list[str] = []
+    for page, figures in EXPECTED_FIGURES.items():
+        alts = EXPECTED_ALT.get(page)
+        plots = sum(figure.kind == "plot" for figure in figures)
+        if alts is None and plots:
+            failures.append(f"{page}: has {plots} plot(s) but no EXPECTED_ALT entry")
+        failures.extend(
+            f"{page}: alt {number} is blank"
+            for number, alt in enumerate(alts or (), start=1)
+            if not alt.strip()
+        )
+    return failures
 
 
 def _listed_clips() -> set[str]:
@@ -709,6 +1334,7 @@ def _page_failures(
         failures.append(f"{page}: no stylesheet link to replay.css")
     failures.extend(_alt_failures(page, parser, figures))
     failures.extend(_prose_failures(page, parser))
+    failures.extend(_claim_failures(page, path))
     return failures
 
 
@@ -751,6 +1377,130 @@ def _prose_failures(page: str, parser: _FigureParser) -> list[str]:
             return [f"{page}: prose {number}: not found in order"]
         position = match.end()
     return []
+
+
+def _claim_failures(page: str, path: Path) -> list[str]:
+    """Each of the page's claims is read ``inside`` times in its home and
+    ``shown`` times in all the page's text, one run at a time (see the module
+    doc), and the page holds no style or stylesheet but the site's.
+    """
+    claims = EXPECTED_CLAIMS.get(page, ())
+    if not claims:
+        return []
+    parser = _ClaimParser()
+    parser.feed(path.read_text(encoding="utf-8"))
+    parser.close()
+    failures = _style_failures(page, parser)
+    for claim in claims:
+        label = f"{page}: claim {textwrap.shorten(claim.phrase, 60)!r}"
+        with_id = parser.ids[claim.home]
+        problems = [f"{with_id} elements with the id {claim.home!r}"]
+        if with_id == 1:
+            problems = _reading_problems(claim, parser.runs)
+        failures.extend(f"{label}: {problem}" for problem in problems)
+    return failures
+
+
+def _reading_problems(claim: Claim, runs: Sequence[_Run]) -> list[str]:
+    """What is wrong with how often the runs read a claim: in its home,
+    where a failure also names each place outside it whose text has the
+    claim, and in all."""
+    in_home, in_all, elsewhere = 0, 0, []
+    for run in runs:
+        times = _times_read("".join(run.text), claim)
+        shown = _times_read("".join(run.shown), claim) if _is_in_home(run, claim) else 0
+        in_all += times
+        in_home += shown
+        if times and not shown:
+            elsewhere.append(_place(run))
+    problems = []
+    if in_home != claim.inside:
+        where = f"the {_ELEMENT_NAMES[claim.element]} of #{claim.home}"
+        places = "".join(f"; it is in {place}" for place in elsewhere)
+        problems.append(f"read {in_home} times in {where}, not {claim.inside}{places}")
+    if in_all != claim.shown:
+        problems.append(
+            f"read {in_all} times in all the page's text, not {claim.shown}"
+        )
+    return problems
+
+
+def _place(run: _Run) -> str:
+    """The start tags a run is inside, and the inline element that breaks
+    its reading, if one does: from under ``<main>`` when the run is in a
+    plain one, which then goes without saying."""
+    tags = [element.tag for element in run.path]
+    path = run.path[tags.index("main") :] if "main" in tags else run.path
+    if path and path[0].tag == "main" and _is_plain(path[0]):
+        path = path[1:]
+    return " ".join(
+        [element.start_tag for element in path]
+        + ([run.broken_by] if run.broken_by else [])
+    )
+
+
+def _style_failures(page: str, parser: _ClaimParser) -> list[str]:
+    """A page with claims holds no ``<style>`` but the known ones and links
+    no stylesheet but the site's: a rule in another could hide a claim."""
+    failures: list[str] = []
+    for style in parser.styles:
+        digest = hashlib.sha256(" ".join(style.split()).encode()).hexdigest()
+        if digest not in KNOWN_STYLES:
+            failures.append(
+                f"{page}: a <style> element that is not in KNOWN_STYLES "
+                f"(SHA-256 {digest}): {textwrap.shorten(style, 60)!r}"
+            )
+    for href in parser.stylesheets:
+        name = _from_the_site_root(href, page)
+        if not any(pattern.fullmatch(name) for pattern in SITE_STYLESHEETS):
+            failures.append(f"{page}: a stylesheet that is not the site's: {href!r}")
+    return failures
+
+
+def _compiled_stylesheet_failures(output_dir: Path) -> list[str]:
+    """The output holds one of each of the site's compiled stylesheets.
+
+    `SITE_STYLESHEETS` takes any hash in such a name. With one file of each
+    name, the one a page links is the site's, and not a theme of the page's
+    own. An output that was not rendered whole can hold a stale second.
+    """
+    failures: list[str] = []
+    for directory, prefix, suffix in _COMPILED_STYLESHEETS:
+        name = re.compile(f"{re.escape(prefix)}{_HASH}{re.escape(suffix)}")
+        folder = output_dir / directory
+        entries = sorted(folder.iterdir()) if folder.is_dir() else []
+        found = [entry.name for entry in entries if name.fullmatch(entry.name)]
+        if len(found) != 1:
+            failures.append(
+                f"{directory}: {len(found)} files named {prefix}<hash>{suffix}, "
+                f"not the site's one: {found}"
+            )
+    return failures
+
+
+def _from_the_site_root(href: str, page: str) -> str:
+    """A stylesheet's ``href`` as a path from the site's root when it is
+    relative to the page; a whole URL as it stands."""
+    try:
+        url = urlsplit(href)
+    except ValueError:
+        return href
+    if url.scheme or url.netloc:
+        return href
+    return posixpath.normpath(posixpath.join(posixpath.dirname(page), href))
+
+
+def _times_read(text: str, claim: Claim) -> int:
+    """How many times ``text`` reads the claim's phrase: its words,
+    casefolded, whole and in order, with no gap (``_PROSE_GAP``) among them."""
+    wanted = _CLAIM_WORD.findall(claim.phrase.casefold())
+    count = 0
+    for stretch in text.split(_PROSE_GAP):
+        words = _CLAIM_WORD.findall(stretch.casefold())
+        count += sum(
+            words[start : start + len(wanted)] == wanted for start in range(len(words))
+        )
+    return count
 
 
 def _figure_list_failures(
@@ -1172,7 +1922,7 @@ def _read_poster(path: Path) -> tuple[tuple[int, int] | None, str | None]:
 
 
 def main() -> int:
-    failures = figure_failures(OUTPUT)
+    failures = _alt_coverage_failures() + figure_failures(OUTPUT)
     if failures:
         print("Figure contract failures:")
         for failure in failures:

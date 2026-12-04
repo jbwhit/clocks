@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.11.9">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+
+<title>Reproducibility – GPS in Reverse</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: 1.5em;}
+div.column{flex: auto;}
+@media screen {
+div.columns{gap: min(4vw, 1.5em);}
+div.column{overflow-x: auto;}
+}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+<link href="../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-9eb7c5ff91dacd4d06762522877cb2e2.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-c1e846e70897ed58ce45a31d9d26d1ab.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-9eb7c5ff91dacd4d06762522877cb2e2.css" rel="stylesheet" class="quarto-color-scheme-extra" id="quarto-text-highlighting-styles">
+<link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../site_libs/bootstrap/bootstrap-8b2e57488213ae5aed4f787bdc9a59d7.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-a0cc6becab31b0a2b02d45fa9e6cc140.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-8b2e57488213ae5aed4f787bdc9a59d7.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300;0,9..144,600;1,9..144,300&amp;family=Source+Sans+Pro:ital,wght@0,400;0,600;0,700;1,400&amp;family=Source+Code+Pro:wght@400;600&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../styles.css">
+<link rel="stylesheet" href="../replay.css">
+</head>
+
+<body class="nav-sidebar floating quarto-light"><a id="quarto-skip-link" class="visually-hidden-focusable" href="#quarto-document-content">Skip to main content</a>
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article">
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" aria-labelledby="toc-title" class="toc-active">
+    <h2 id="toc-title">On this page</h2>
+   
+  <ul>
+  <li><a href="#seeds-everywhere" id="toc-seeds-everywhere" class="nav-link active" data-scroll-target="#seeds-everywhere">Seeds everywhere</a></li>
+  <li><a href="#tests" id="toc-tests" class="nav-link" data-scroll-target="#tests">Tests</a></li>
+  <li><a href="#ci" id="toc-ci" class="nav-link" data-scroll-target="#ci">CI</a></li>
+  <li><a href="#sec-figures" id="toc-sec-figures" class="nav-link" data-scroll-target="#sec-figures">Where the figures come from</a>
+  <ul class="collapse">
+  <li><a href="#sec-population-study" id="toc-sec-population-study" class="nav-link" data-scroll-target="#sec-population-study">Echolocation population study</a></li>
+  </ul></li>
+  <li><a href="#locked-python-dependencies" id="toc-locked-python-dependencies" class="nav-link" data-scroll-target="#locked-python-dependencies">Locked Python dependencies</a></li>
+  </ul>
+</nav>
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content" tabindex="-1">
+
+
+<header id="title-block-header" class="quarto-title-block default"><nav class="quarto-page-breadcrumbs quarto-title-breadcrumbs d-none d-lg-block" aria-label="Breadcrumbs"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../reproduce/getting-started.html">Part 3 — Reproduce</a></li><li class="breadcrumb-item"><a href="../reproduce/reproducibility.html">Reproducibility</a></li></ol></nav>
+<div class="quarto-title">
+<h1 class="title">Reproducibility</h1>
+</div>
+
+
+
+<div class="quarto-title-meta">
+
+    
+  
+    
+  </div>
+  
+
+
+</header>
+<section id="ci" class="level2">
+<h2 class="anchored" data-anchor-id="ci">CI</h2>
+<p>Four workflows run on GitHub Actions:</p>
+<ul>
+<li><a href="https://github.com/jbwhit/clocks/blob/main/.github/workflows/ci.yml"><code>ci.yml</code></a> runs tests and lint on pushes to <code>main</code> and on non-draft pull requests targeting <code>main</code>, including when a draft is marked ready for review.</li>
+<li><a href="https://github.com/jbwhit/clocks/blob/main/.github/workflows/site.yml"><code>site.yml</code></a> is triggered by each push to <code>main</code> and re-renders and redeploys this site, so every figure and animation is redrawn at deploy time: the six animations and the density, range-study, population-study and direction-and-distance figures from committed data files; the figures on One Clock Is Not Enough and The Search, the ridge figure on Point or Blob? and the label-switching figure on Two Hidden Masses from the committed replay archives; the figure on Where to Put the Clocks and the twin-profile figure on Point or Blob? from a committed replay archive and the library; and the rest by running the model again from source.</li>
+<li><a href="https://github.com/jbwhit/clocks/blob/main/.github/workflows/site-check.yml"><code>site-check.yml</code></a> renders this site and runs the link and figure checks on non-draft pull requests targeting <code>main</code> that touch the site, the library, or the data the site’s figures are drawn from, so a broken page is caught before it merges.</li>
+<li><a href="https://github.com/jbwhit/clocks/blob/main/.github/workflows/replay-report.yml"><code>replay-report.yml</code></a> records each demo again on the runner and reports where the result differs from the committed replay data. It is a diagnostic: every step is allowed to fail without failing the run.</li>
+</ul>
+</section>
+<section id="sec-figures" class="level2">
+<h2 class="anchored" data-anchor-id="sec-figures">Where the figures come from</h2>
+<p>The story pages keep commentary on these figures’ origin to a short caveat. This section summarizes where each came from and what it does and does not establish. The <a href="https://github.com/jbwhit/clocks/blob/main/docs/2026-08-16-development-calibration.md">development calibration report</a> is the record of the August 2026 release: the generating commit and the hashes of the files that release shipped, not of every figure now on this site.</p>
+<p><strong>Replay data.</strong> Each animation, and the density figure on <a href="../story/point-or-blob.html">Point or Blob?</a>, is drawn when the site is built, from <code>assets/replays/&lt;name&gt;.npz</code>, the recorder’s archive of that demo’s packaged run. For the density demo that is 60 observations, 2,000 particles and seed 42. An archive of a filter run holds the configuration, seed and observations, a summary of the cloud before any observation and after each, and a 500-particle sample for display. The model-comparison archive holds no cloud: it records each candidate’s posterior probability, evidence and effective sample size after each observation, and each candidate’s final estimate. Tests run each demo again; they compare its inputs, the computed ones (clock positions, true rates and readings) at <code>rtol=1e-12, atol=1e-12</code> and the rest exactly, and its summaries within stated bounds; they do not require the same random path. The video files are build products: they are not committed, and their bytes are not pinned. Each <code>uv run demo-*</code> command records its configured scenario again and writes its own archive and a PNG drawn from it: the final frame for the six animated demos, the density figure for <code>demo-density</code>. With <code>--video</code>, the six also write the clip, drawn as the site’s are. Each archive is one finite realization: a fixed scenario and seed. None establishes a population recovery rate. The surviving-worlds figure on <a href="../story/one-clock-is-not-enough.html">One Clock Is Not Enough</a> and the search-frames figure on <a href="../story/the-search.html">The Search</a> evaluate the model’s own posterior directly on a grid for the <code>demo_1d</code> archive’s readings, and the search-frames figure also draws that archive’s cloud. The convergence plot on The Search is drawn from the archive’s summaries and true parameter values. The figure on <a href="../story/where-to-put-the-clocks.html">Where to Put the Clocks</a> is computed in closed form. Its left panel uses the <code>demo_2d</code> archive’s clocks and truth. Its right panel uses that truth and a row of clocks set in the library (<code>ROW_X</code> in <code>src/clocks/_circles.py</code>). The pairs of clocks on both panels are library constants. The twin-profile figure on <a href="../story/point-or-blob.html">Point or Blob?</a> computes noise-free rates by quadrature at the <code>demo_density</code> archive’s clocks, for its truth and for a twin profile set in the library (<code>TWIN_PROFILE</code> in <code>src/clocks/_blob_figures.py</code>); the ridge figure there draws that archive’s final cloud. The label-switching figure on <a href="../story/two-hidden-masses.html">Two Hidden Masses</a> draws the <code>demo_multi_mass</code> archive’s final cloud and its reflection.</p>
+<p>Taken together: the protected fixed-seed results establish deterministic regression cases, not a population reliability estimate. SMC evidence is similarly a consistent Monte Carlo estimator with finite-particle sampling error, not a deterministic exact integral.</p>
+<section id="sec-population-study" class="level3">
+<h3 class="anchored" data-anchor-id="sec-population-study">Echolocation population study</h3>
+<p>The study used a 27-clock cubic head and a uniform inference prior over positions in the box <span class="math inline">\([-16, 16]^3\)</span> and masses in <span class="math inline">\([0.005, 0.15]\)</span>, conditioned on weak-field validity. The committed manifest defines 384 cases in six equal-width log-range bands from 2 to 8 head circumradii, with 64 cases per band. Within each band, log-range was uniform, directions were uniform on the sphere, and masses were log-uniform from 0.02 to 0.08.</p>
+<p>The study used the same filter controls and inclusive pass rule as the range study. The filter used 80 observations, noise standard deviation 0.001, 6,000 particles, an ESS target of 0.9, one rejuvenation step, and proposal scale 1.5. A case passed when the position error was at most 1.0 and the mass error was at most 0.04.</p>
+<p>The range study held direction and mass fixed while sweeping range. This study draws from a randomized population to estimate a success rate conditional on the declared head, population, noise, observation count, inference prior, and filter controls.</p>
+<p>The implementation departs from the <a href="https://github.com/jbwhit/clocks/blob/main/docs/plans/2026-08-17-echolocation-population-reliability-design.md">August design</a>. One figure and computed prose replace the six-row table. The overall estimate omits the stratified-bootstrap interval, and the report omits secondary metrics, Fisher diagnostics, and further figures. The runner has no checkpoint, resume, or figure-rendering subcommand. For each case, the result stores the posterior mean, the two errors, and the pass flags alongside the case identifiers, band index, range, and mass. The manifest holds the truth position and seeds. The files are <code>assets/echolocation_population_{manifest,study}.json</code> in place of <code>docs/reliability/echolocation_population_v1_{manifest,results}.json</code>. The pass rule and both errors follow the preregistration. The position error uses floating-point subtraction for the residuals, then a fixed 40-digit decimal calculation for the norm before conversion back to float. The story’s account of the study is on <a href="../story/gravitational-echolocation.html">Gravitational Echolocation</a>, whose direction-and-distance figure is drawn from each case’s stored posterior mean and the manifest’s true position.</p>
+<p>Before the manifest was frozen or reviewed, a timing probe on macOS arm64 ran <code>echolocation-population-v1-release-s00-c000</code> on 2026-11-29 and took 3.5 seconds. Only the elapsed time and result type were printed. The posterior mean, errors, and pass flag were left uninspected.</p>
+<div id="f5f043b9" class="cell" data-execution_count="1">
+<details class="code-fold">
+<summary>Code</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> pathlib <span class="im">import</span> Path</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> clocks._population_study <span class="im">import</span> (</span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>    bands_sentence,</span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>    overall_sentence,</span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>    population_study_figure,</span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>    read_population_study,</span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> clocks._reliability <span class="im">import</span> load_manifest</span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> clocks.viz <span class="im">import</span> THEMES, show, style</span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>manifest <span class="op">=</span> load_manifest(Path(<span class="st">"../../assets/echolocation_population_manifest.json"</span>))</span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>study <span class="op">=</span> read_population_study(Path(<span class="st">"../../assets/echolocation_population_study.json"</span>), manifest)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</details>
+</div>
+<p>By range band, in head circumradii, the runs that passed were 2.00 to 2.52: 64/64 (0.94 to 1.00); 2.52 to 3.17: 58/64 (0.81 to 0.96); 3.17 to 4.00: 33/64 (0.40 to 0.63); 4.00 to 5.04: 17/64 (0.17 to 0.38); 5.04 to 6.35: 2/64 (0.01 to 0.11); 6.35 to 8.00: 0/64 (0.00 to 0.06), each with a nominal 95% pointwise Wilson interval.</p>
+<p>Weighting the six bands equally, the stratified estimate of the success rate over the whole declared population is 0.45; the preregistered stratified-bootstrap interval for it is not computed.</p>
+<p>From a clean checkout with the committed manifest and release, run the command below. Replace <code>&lt;path&gt;</code> with a new output path in an existing directory outside <code>assets/</code>. The four variables are set to 1 for one BLAS/OpenMP thread per worker, as in the release run.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="va">OMP_NUM_THREADS</span><span class="op">=</span>1 <span class="va">OPENBLAS_NUM_THREADS</span><span class="op">=</span>1 <span class="va">MKL_NUM_THREADS</span><span class="op">=</span>1 <span class="va">VECLIB_MAXIMUM_THREADS</span><span class="op">=</span>1 <span class="dt">\</span></span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>  <span class="ex">uv</span> run <span class="at">--locked</span> scripts/run_echolocation_population.py reproduce <span class="at">--output</span> <span class="st">"&lt;path&gt;"</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The full release took about 268 seconds with 5 workers. On the release machine, the six-case reproduction took about six seconds and matched the release bit for bit for the first case in each band.</p>
+<p>The estimate applies to the recorded run. CI checks that the scorer agrees with the stored errors and classifications given the stored means. Inference itself was not rerun on Linux. Small arithmetic differences can change which particles are resampled or accepted, with potentially material effects on the posterior. The size of that effect is unmeasured. A fabricated file with internally consistent records could pass the loader’s checks.</p>
+<p>The study file’s <code>environment</code> field records the Python, NumPy, and SciPy versions, the operating system and its release, and the machine architecture. <a href="https://github.com/jbwhit/clocks/pull/32">Pull request #32</a> records the BLAS backend, review gate, run, and release commit. The <a href="https://github.com/jbwhit/clocks/blob/main/docs/plans/2026-11-29-population-reliability-design.md">November design</a> defines the study as run.</p>
+</section>
+</section>
+<section id="locked-python-dependencies" class="level2">
+<h2 class="anchored" data-anchor-id="locked-python-dependencies">Locked Python dependencies</h2>
+<p><code>uv.lock</code> is committed; CI enforces the Python package resolution with <code>--locked</code> in <code>ci.yml</code> and <code>--frozen</code> in the site build. The lock covers package versions for its supported Python-version markers. It does <strong>not</strong> pin the Python interpreter’s patch release; Quarto is pinned separately, in the site workflows. So the repository does not claim a fully bit-reproducible rendering toolchain.</p>
+
+
+</section>
+
+</main> <!-- /main -->
+</div> <!-- /content -->
+
+</body></html>

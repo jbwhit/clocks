@@ -64,6 +64,25 @@ def test_the_committed_release_loads(tmp_path: Path) -> None:
         read_population_study(changed, manifest)
 
 
+def test_records_carry_the_manifests_truth_position() -> None:
+    assets = ROOT / "assets"
+    manifest = load_manifest(assets / "echolocation_population_manifest.json")
+    release = read_population_study(
+        assets / "echolocation_population_study.json", manifest
+    )
+    assert tuple(case.truth_position for case in release.cases) == tuple(
+        tuple(case["position"]) for case in manifest["cases"]
+    )
+
+    indices = [17, 100, 382]
+    reproduction = load_reproduction(
+        encode(reproduction_document(release_document(), indices)), _MANIFEST
+    )
+    assert tuple(case.truth_position for case in reproduction.cases) == tuple(
+        tuple(_MANIFEST["cases"][i]["position"]) for i in indices
+    )
+
+
 def test_score_classifies_inclusively_at_both_cutoffs():
     m = 0.0
     assert score((1.0, 0, 0, m), ZERO, 0.0, ACCEPTANCE)[2] is True

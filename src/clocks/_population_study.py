@@ -57,6 +57,7 @@ class CaseRecord:
     stratum_index: int
     range_r: float
     mass: float
+    truth_position: tuple[float, float, float]
     mean: tuple[float, float, float, float]
     position_error: float
     mass_error: float
@@ -496,6 +497,7 @@ def _parse_case(
         stratum_index=stratum,
         range_r=fields["range_r"],  # type: ignore[arg-type]
         mass=fields["mass"],  # type: ignore[arg-type]
+        truth_position=tuple(truth["position"]),
         mean=mean,
         position_error=position_error,
         mass_error=mass_error,

@@ -130,10 +130,14 @@ def test_truth_lies_on_every_drawn_left_circle(replay: Replay) -> None:
 
 
 def test_left_circles_cross_again_only_outside_the_box(replay: Replay) -> None:
-    """Only this catches two left circles crossing a second time inside the
-    prior box, which would break page 4's claim that the left three meet
-    nowhere but the truth. Two circles through the truth cross again at its
-    reflection across the line of their centres."""
+    """Catches two left circles crossing a second time inside the prior box,
+    which would break page 4's claim that the left three meet nowhere but the
+    truth. Two circles through the truth cross again at its reflection across
+    the line of their centres. It is not the only guard on the choice of
+    pairs: over every choice of three pairs among the archive's eight clocks,
+    each one that fails here also fails
+    ``test_truth_lies_on_every_drawn_left_circle`` (enumerated on the
+    committed ``demo_2d`` archive when this was written)."""
     truth = replay.arrays["true_params"][:2]
     circles = _loci(
         replay,

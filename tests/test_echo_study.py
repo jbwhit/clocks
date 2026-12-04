@@ -1,7 +1,10 @@
 """Tests for the echolocation study helpers (pure, no inference runs)."""
 
 import math
+from copy import deepcopy
 from pathlib import Path
+from statistics import median
+from typing import Any
 
 import matplotlib
 import matplotlib.image
@@ -31,6 +34,7 @@ from clocks._echo_study import (
 )
 from clocks._scenarios import (
     ECHO_M_TRUE,
+    ECHO_MASS_RANGE,
     ECHO_NOISE_STD,
     EchoRunResult,
     echo_mass_position,
@@ -173,6 +177,122 @@ TOLERANCES = {
     "mass_error_max": 0.04,
     "far_std_factor_min": 20.0,
 }
+
+
+@pytest.fixture
+def committed_study() -> dict[str, Any]:
+    return load_study(ROOT / "assets/echolocation_range_study.json")
+
+
+def test_lost_sentence_on_the_committed_study(committed_study: dict[str, Any]) -> None:
+    results = committed_study["results"]
+    closest_range = min(run["range_r"] for run in results)
+    farthest_range = max(run["range_r"] for run in results)
+    farthest_runs = [run for run in results if run["range_r"] == farthest_range]
+    spread_ratio = median(run["pos_std"] for run in farthest_runs) / median(
+        run["pos_std"] for run in results if run["range_r"] == closest_range
+    )
+    covered = sum(run["covered_3sigma"] for run in farthest_runs)
+
+    sentence = clocks._echo_study.lost_sentence(committed_study)
+
+    assert sentence == (
+        "From the closest range to the farthest, the filter’s median position "
+        f"uncertainty grows about {spread_ratio:.0f}-fold, and at the farthest range, "
+        f"{farthest_range:g} circumradii, the truth lay within three posterior "
+        "standard deviations, coordinate by coordinate and in mass, "
+        f"in {covered} of the {len(farthest_runs)} runs."
+    )
+    assert "67-fold" in sentence
+    assert "8 circumradii" in sentence
+    assert "12 of the 12" in sentence
+
+
+def test_lost_sentence_counts_coverage_at_the_farthest_range(
+    committed_study: dict[str, Any],
+) -> None:
+    study = deepcopy(committed_study)
+    farthest_run = max(study["results"], key=lambda run: run["range_r"])
+    farthest_run["covered_3sigma"] = False
+
+    assert "11 of the 12 runs." in clocks._echo_study.lost_sentence(study)
+
+
+@pytest.mark.parametrize(
+    ("ratio", "fold"),
+    [
+        pytest.param(0.5, None, id="a_fall"),
+        pytest.param(1.0, None, id="no_growth"),
+        pytest.param(1.4, None, id="growth_that_prints_as_one_fold"),
+        pytest.param(1.6, "2", id="growth_that_prints_as_two_fold"),
+        pytest.param(3.0, "3", id="threefold"),
+    ],
+)
+def test_lost_sentence_says_grows_only_of_growth(
+    committed_study: dict[str, Any], ratio: float, fold: str | None
+) -> None:
+    """The farthest range's spreads are set to ``ratio`` times the closest
+    range's median: "grows about N-fold" is printed only when N is at least
+    two, and anything less is refused with the ratio in the message."""
+    study = deepcopy(committed_study)
+    results = study["results"]
+    closest_range = min(run["range_r"] for run in results)
+    farthest_range = max(run["range_r"] for run in results)
+    closest = median(
+        run["pos_std"] for run in results if run["range_r"] == closest_range
+    )
+    for run in results:
+        if run["range_r"] == farthest_range:
+            run["pos_std"] = ratio * closest
+
+    if fold is None:
+        with pytest.raises(ValueError, match=rf"does not grow.*ratio is {ratio!r} "):
+            clocks._echo_study.lost_sentence(study)
+    else:
+        sentence = clocks._echo_study.lost_sentence(study)
+        assert f"uncertainty grows about {fold}-fold, and" in sentence
+
+
+def test_range_mass_sentence_on_the_committed_study(
+    committed_study: dict[str, Any],
+) -> None:
+    lower_mass, upper_mass = ECHO_MASS_RANGE
+    guess = lower_mass + (upper_mass - lower_mass) / 2
+    tolerance = committed_study["tolerances"]["mass_error_max"]
+
+    sentence = clocks._echo_study.range_mass_sentence(committed_study)
+
+    assert sentence == (
+        "In the range study, a fixed guess halfway across the prior’s nominal "
+        f"mass range, {guess:.4f}, would sit {abs(guess - ECHO_M_TRUE):.4f} from the "
+        f"true mass of {ECHO_M_TRUE:.3f}, inside the mass tolerance of {tolerance:g}."
+    )
+    assert "0.0775" in sentence
+    assert "0.0025" in sentence
+
+
+@pytest.mark.parametrize("index", [0, 1, -1], ids=["first", "second", "last"])
+def test_range_mass_sentence_checks_the_truth_against_every_run(
+    committed_study: dict[str, Any], index: int
+) -> None:
+    """An early run is edited as well as the last: a check of the last run
+    alone would pass an edit of the last run."""
+    study = deepcopy(committed_study)
+    study["results"][index]["mean"][3] += 0.01
+    edited = index % len(study["results"])
+
+    with pytest.raises(ValueError, match=rf"result {edited} mass_error.*ECHO_M_TRUE"):
+        clocks._echo_study.range_mass_sentence(study)
+
+
+def test_range_mass_sentence_rejects_a_guess_outside_the_tolerance(
+    committed_study: dict[str, Any],
+) -> None:
+    study = deepcopy(committed_study)
+    study["tolerances"]["mass_error_max"] = 0.001
+
+    with pytest.raises(ValueError, match="midpoint.*tolerance"):
+        clocks._echo_study.range_mass_sentence(study)
 
 
 def _run(range_r, position_error, mass_error, pos_std, mass_std, passed):
@@ -419,9 +539,8 @@ def test_changing_one_run_moves_its_artists() -> None:
         )
 
 
-def test_range_study_on_the_committed_study() -> None:
-    study = load_study(ROOT / "assets/echolocation_range_study.json")
-    fig, _ = _drawn(study, "light")
+def test_range_study_on_the_committed_study(committed_study: dict[str, Any]) -> None:
+    fig, _ = _drawn(committed_study, "light")
     top, bottom = _axes(fig)
     counts = [t for t in top.texts if t.get_gid() == "pass-count"]
     counts.sort(key=lambda t: t.get_position()[0])
@@ -429,7 +548,7 @@ def test_range_study_on_the_committed_study() -> None:
     assert [t.get_position()[0] for t in counts] == [2.0, 2.6, 3.5, 4.6, 6.1, 8.0]
     assert list(one(top, "limit").get_ydata()) == [1.0, 1.0]
     assert list(one(bottom, "limit").get_ydata()) == [0.04, 0.04]
-    summary = summarize(study["results"])
+    summary = summarize(committed_study["results"])
     assert list(one(top, "median-error").get_ydata()) == [
         r["med_position_error"] for r in summary
     ]
@@ -439,9 +558,10 @@ def test_range_study_on_the_committed_study() -> None:
 
 
 @pytest.mark.parametrize("theme", THEMES)
-def test_every_visible_colour_is_in_the_palette(theme: str) -> None:
-    study = load_study(ROOT / "assets/echolocation_range_study.json")
-    fig, colors = _drawn(study, theme)
+def test_every_visible_colour_is_in_the_palette(
+    theme: str, committed_study: dict[str, Any]
+) -> None:
+    fig, colors = _drawn(committed_study, theme)
     assert visible_colours(fig) <= palette_hexes(colors)
 
 

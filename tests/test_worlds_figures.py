@@ -1,3 +1,4 @@
+import importlib.util
 import math
 from pathlib import Path
 
@@ -26,6 +27,12 @@ from clocks._replay import Replay, load_replay
 from clocks._style import THEMES, Palette, palette, style
 from clocks.physics import clock_rates_batch
 from clocks.types import ClockArray
+
+_SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "check_site_figures.py"
+_SPEC = importlib.util.spec_from_file_location("check_site_figures", _SCRIPT)
+assert _SPEC is not None and _SPEC.loader is not None
+check_site_figures = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(check_site_figures)
 
 
 @pytest.fixture(scope="module")
@@ -137,6 +144,35 @@ def test_inside_region_boundary_is_inclusive(replay: Replay) -> None:
     assert worlds.inside_region(
         fixture, (0, 1, 2), (0.0, 0.0055), n_readings=0, shape=(2, 4)
     )
+
+
+def test_region_follows_contour_masses(
+    replay: Replay, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only this catches the region's level, its percentage in the sentence or
+    the checker's pattern written as a literal rather than read from
+    ``CONTOUR_MASSES``: with the real levels every other test sees 90% either
+    way."""
+    unpatched = check_site_figures._surviving_pattern()
+    monkeypatch.setattr(worlds, "CONTOUR_MASSES", (0.5, 0.8))
+    levels: list[float] = []
+
+    def threshold(post: GridPosterior, mass: float) -> float:
+        levels.append(mass)
+        return 0.0
+
+    monkeypatch.setattr(worlds, "credible_threshold", threshold)
+    shape = (7, 9)
+    post = grid_posterior(replay, 1, (1,), shape=shape)
+    corner = (float(post.x[0]), float(post.m[0]))
+    assert worlds.inside_region(replay, (1,), corner, shape=shape)
+    assert levels == [0.8]
+
+    monkeypatch.setattr(worlds, "inside_region", lambda *args: True)
+    sentence = worlds.surviving_sentence(replay)
+    assert "the 80% region" in sentence
+    assert check_site_figures._surviving_pattern().fullmatch(sentence)
+    assert not unpatched.fullmatch(sentence)
 
 
 def test_surviving_sentence_reports_inside_region(
