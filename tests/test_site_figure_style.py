@@ -3544,7 +3544,7 @@ def test_population_passages_are_the_pages_own_text(
 def test_a_repeated_population_passage_is_reported() -> None:
     text = (SITE / POPULATION_PAGE).read_text(encoding="utf-8")
     end = text.index("\n## Locked Python dependencies")
-    text = text[:end] + _in_an_example(POPULATION_TIMING) + "\n" + text[end:]
+    text = text[:end] + "\n" + _in_an_example(POPULATION_TIMING) + "\n" + text[end:]
     assert _population_passage_problems(text) == ["'Before the manifest': 2 copies"]
 
 
@@ -4374,88 +4374,99 @@ def _emptied_cell(cell: re.Match[str]) -> str:
 
 
 _READ_WORD = re.compile(r"[^\W_]+")
-# Text that Markdown shows or not by something one block cannot tell. After a
-# label's ``]``: a destination in parentheses, title and all, and a reference
-# in brackets, which is not shown when a definition or a heading anywhere on
-# the page names it and is printed as written when none does. After ``]``,
-# ``)`` or a backtick: attributes in braces. Anywhere: a footnote mark, an
-# inline note, an HTML comment and an HTML tag, which are printed as written
-# inside code. ``_read_count`` reads each such part both ways.
-_PARENS = r"\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)"  # nested twice at most
-_MAYBE_UNSHOWN = re.compile(
-    rf"(?<=\]){_PARENS}"
-    r"|(?<=\])\[[^\[\]]+\]"
-    r"|(?<=[\])`])\{[^{}]*\}"
-    r"|\[\^[^\[\]\s]+\]|\^\[[^\[\]]*\]"
-    r"|<!--.*?-->|</?[A-Za-z][^<>]*>",
-    re.DOTALL,
+# A URI or e-mail autolink, which Pandoc shows as its own text. Pandoc takes
+# only schemes it knows for one (measured: ``<svg:rect>`` stays a tag), so
+# only the web and mail schemes are read as one here.
+_AUTOLINK = re.compile(
+    r"<(?:https?://|mailto:)[^<>\s]*>|<[\w.+-]+@[\w-]+(?:\.[\w-]+)+>"
 )
+# Where Markdown may stop showing text, and where it may start again. After a
+# label's ``]``: a destination ``(`` or a reference ``[``. After ``]``, ``)``
+# or a backtick: attributes ``{``. Anywhere: an inline note ``^[``, a
+# footnote mark ``[^``, and ``<`` before what may be an HTML tag or comment.
+# Each closes with its own bracket. Group 1 is an autolink, never such a mark.
+_READ_MARK = re.compile(
+    rf"({_AUTOLINK.pattern})"
+    r"|(?<=\])[(\[]|(?<=[\])`])\{|\^\[|\[\^|<(?=[A-Za-z/!?])"
+    r"|[)\]}>]"
+)
+_READ_CLOSER = {"(": ")", "[": "]", "{": "}", "<": ">"}
 
 
-def _read_tokens(text: str) -> list[tuple[str, int | None]]:
-    """The words of ``text`` in order, casefolded, each with the number of
-    the part of ``_MAYBE_UNSHOWN`` it lies in, or None for a word a reader
-    always meets.
+def _read_items(text: str) -> list[tuple[str, str]]:
+    """The block as a reader may meet it: its words in order, casefolded,
+    each as ``("word", word)``, with ``("open", closer)`` where Markdown may
+    stop showing text and ``("close", closer)`` at each bracket that may end
+    such a stretch (``_READ_MARK``).
 
     The destination of a link of ``_LINK``'s form is never shown and goes
-    first. Entities are decoded. Whatever is not a letter or digit only
-    separates words, so a capital, emphasis markers, a code span's backticks,
-    punctuation, and any whitespace or a no-break space, all read the same.
+    first. An autolink is shown, and is words. Entities are decoded. Whatever
+    else is not a letter or digit only separates words, so a capital,
+    emphasis markers, a code span's backticks, punctuation, and any
+    whitespace or a no-break space, all read the same.
     """
     text = _without_destinations(text)
-    tokens: list[tuple[str, int | None]] = []
+    items: list[tuple[str, str]] = []
     at = 0
-    for number, part in enumerate(_MAYBE_UNSHOWN.finditer(text)):
-        tokens += [(word, None) for word in _read_words(text[at : part.start()])]
-        tokens += [(word, number) for word in _read_words(part.group())]
-        at = part.end()
-    return tokens + [(word, None) for word in _read_words(text[at:])]
+    for mark in _READ_MARK.finditer(text):
+        items += [("word", word) for word in _read_words(text[at : mark.start()])]
+        if mark.group(1):
+            items += [("word", word) for word in _read_words(mark.group(1))]
+        elif mark.group() in _READ_CLOSER.values():
+            items.append(("close", mark.group()))
+        else:
+            items.append(("open", _READ_CLOSER[mark.group().strip("^")]))
+        at = mark.end()
+    return items + [("word", word) for word in _read_words(text[at:])]
 
 
 def _read_words(text: str) -> list[str]:
     return _READ_WORD.findall(html.unescape(text).casefold())
 
 
-def _reads_from(
-    tokens: Sequence[tuple[str, int | None]], start: int, words: Sequence[str]
-) -> bool:
-    """Whether some reading of ``tokens`` has ``words``, whole and in order,
-    from the word at ``start``.
+def _read_starts(items: Sequence[tuple[str, str]], words: Sequence[str]) -> set[int]:
+    """The items from which some reading of the block has ``words``, whole
+    and in order.
 
-    A reading shows or leaves out each part of ``_MAYBE_UNSHOWN`` whole. So
-    from the first word of such a part the match may step over the part, or
-    go on through its words; once inside a part it reads on to its end.
+    A reading shows everything, or leaves out any stretches that each run
+    from an ``open`` to a later ``close`` of its bracket: where Pandoc ends a
+    destination, a title, a reference, attributes, a note or a tag depends on
+    quoting and escaping this does not parse, and whether it hides one at all
+    depends on the rest of the page. So every bracket that could end the
+    stretch is tried, and so is showing it.
     """
-
-    def step(at: int, done: int, inside: int | None) -> bool:
-        if done == len(words):
-            return True
-        if at == len(tokens):
-            return False
-        word, part = tokens[at]
-        if part is not None and part != inside:
-            after = at
-            while after < len(tokens) and tokens[after][1] == part:
-                after += 1
-            if step(after, done, None):
-                return True
-        return word == words[done] and step(at + 1, done + 1, part)
-
-    return step(start, 0, tokens[start][1])
+    # ``rest[d]``: words[d:] can be read from the item after the current one.
+    rest = [False] * len(words) + [True]
+    # ``past[closer][d]``: the same, from after some later ``close`` of it.
+    past = {closer: [False] * (len(words) + 1) for closer in _READ_CLOSER.values()}
+    starts: set[int] = set()
+    for index in reversed(range(len(items))):
+        kind, value = items[index]
+        if kind == "word":
+            rest = [value == word and rest[done + 1] for done, word in enumerate(words)]
+            rest.append(True)
+            if rest[0]:
+                starts.add(index)
+        elif kind == "close":
+            past[value] = [a or b for a, b in zip(past[value], rest, strict=True)]
+        else:
+            rest = [a or b for a, b in zip(rest, past[value], strict=True)]
+    return starts
 
 
 def _read_count(blocks: Sequence[str], *phrases: str) -> int:
     """How many times any of ``phrases`` is read in ``blocks``: as whole
-    words, in order, within one block (``_read_tokens``). So "nearly
+    words, in order, within one block (``_read_items``). So "nearly
     threefold" is no reading of "nearly three", and a plural is another
     phrase.
 
     A phrase is counted at every word from which some reading of the block
-    has it (``_reads_from``): with a link's reference, a titled destination,
-    attributes, a note or an HTML tag left out, as Markdown may leave it out,
-    or shown. Which it is depends on the rest of the page, so the count is
-    at least that of the page as rendered and can be higher: a second claim
-    does not pass because one of its words is a link.
+    has it (``_read_starts``): with a link's destination and title, a
+    reference, attributes, a note or an HTML tag left out, as Markdown may
+    leave it out, or shown. Which it is depends on quoting this does not
+    parse and on the rest of the page, so the count is at least that of the
+    page as rendered and can be higher: a second claim does not pass because
+    one of its words is a link.
 
     A paraphrase is not counted, and neither is a word broken by a character
     no reader sees (emphasis inside a word, a soft hyphen): the first is the
@@ -4464,11 +4475,11 @@ def _read_count(blocks: Sequence[str], *phrases: str) -> int:
     wanted = [_read_words(_without_destinations(phrase)) for phrase in phrases]
     assert all(wanted), phrases
     count = 0
-    for tokens in map(_read_tokens, blocks):
-        count += sum(
-            any(_reads_from(tokens, start, words) for words in wanted)
-            for start in range(len(tokens))
-        )
+    for items in map(_read_items, blocks):
+        starts: set[int] = set()
+        for words in wanted:
+            starts |= _read_starts(items, words)
+        count += len(starts)
     return count
 
 
@@ -4510,6 +4521,69 @@ def _read_count(blocks: Sequence[str], *phrases: str) -> int:
             id="parentheses_in_a_link",
         ),
         pytest.param(
+            'They differ by [nearly](gap.html "Step 1) The gap") three.',
+            1,
+            id="a_bracket_in_a_quoted_title",
+        ),
+        pytest.param(
+            "They differ by [nearly](gap.html 'Step 1) The gap') three.",
+            1,
+            id="a_bracket_in_a_single_quoted_title",
+        ),
+        pytest.param(
+            "They differ by [nearly](gap.html (Step 1\\) The gap)) three.",
+            1,
+            id="a_bracket_in_a_bracketed_title",
+        ),
+        pytest.param(
+            'They differ by [nearly](<gap)s.html> "The gap") three.',
+            1,
+            id="a_bracket_in_an_angled_link",
+        ),
+        pytest.param(
+            'They differ by [nearly](gap.html "a "gap" b) c") three.',
+            1,
+            id="quotes_in_a_title",
+        ),
+        pytest.param(
+            'They differ by [nearly](gap.html\n"Step 1) The gap") three.',
+            1,
+            id="a_title_on_the_next_line",
+        ),
+        pytest.param(
+            "They differ by [nearly][the\\]gap] three.",
+            1,
+            id="a_bracket_in_a_reference",
+        ),
+        pytest.param(
+            'They differ by [nearly]{.gap key="a}b"} three.',
+            1,
+            id="a_bracket_in_attributes",
+        ),
+        pytest.param(
+            "They differ by nearly^[See [the gap](gap.html) there.] three.",
+            1,
+            id="a_link_in_an_inline_note",
+        ),
+        pytest.param(
+            'They differ by <span title="a > b">nearly</span> three.',
+            1,
+            id="a_bracket_in_a_tag",
+        ),
+        pytest.param(
+            "They differ by nearly three, see <https://example.org/nearly/three>.",
+            2,
+            id="an_autolink",
+        ),
+        pytest.param(
+            "Write to <nearly@three.example.org> today.", 1, id="an_email_autolink"
+        ),
+        pytest.param(
+            "They differ by nearly <https://example.org/gap> three.",
+            0,
+            id="an_autolink_between",
+        ),
+        pytest.param(
             "They differ by [nearly](gap.html){.gap} three.", 1, id="link_attributes"
         ),
         pytest.param("They differ by [nearly]{.gap} three.", 1, id="a_span"),
@@ -4545,6 +4619,10 @@ def test_read_count_reads_a_maybe_unshown_part_whole() -> None:
     assert _read_count([block], "by nearly the") == 1
     # Shown, the note makes a second reading that the first must not use up.
     assert _read_count(["They are nearly^[three nearly] three."], "nearly three") == 2
+    # A stretch ends at a bracket of its own kind, never in the middle of one.
+    block = "They differ by [nearly](gap.html a three) of them."
+    assert _read_count([block], "nearly three") == 0
+    assert _read_count([block], "nearly of them") == 1
 
 
 def test_read_count_reads_each_block_alone_and_any_of_its_phrases() -> None:
@@ -4588,17 +4666,43 @@ def test_body_paragraphs_need_the_guards_subset(tmp_path: Path) -> None:
 
 # --- body prose of a page outside the guard's Markdown subset ----------------
 
-_PLAIN_HEADING = re.compile(r"#{1,6} \S")
+# An ATX heading's line, as CommonMark writes it: up to three spaces, one to
+# six hashes, then nothing more, or spaces or tabs and the rest (the title,
+# closing hashes, attributes). Group 1 is the hashes.
+_ATX_HEADING = re.compile(r" {0,3}(#{1,6})(?:[ \t].*)?")
 _HTML_TAG = re.compile(r"</?[A-Za-z][^<>]*>")
+# The fences a plain page may hold: at column 0, three or more backticks or
+# tildes, then nothing, one bare word or one brace group.
+_PLAIN_FENCE = re.compile(r"(`{3,}|~{3,})(?:[\w-]+|\{[^{}`]*\})?")
+
+
+def _heading_levels(lines: Sequence[str]) -> dict[int, int]:
+    """Line number -> level, for each line that is a heading: an ATX line
+    (``_ATX_HEADING``) at the start, under a blank line or under another
+    heading.
+
+    Pandoc, which renders the site, reads the same line under a line of text
+    as more of that text, and reads a second heading straight under a first
+    (both measured with Quarto's Pandoc). Unlike CommonMark it reads no
+    indented line as a heading; ``_plain_blocks`` refuses every indented
+    line, so that difference never decides a section.
+    """
+    levels: dict[int, int] = {}
+    for index, line in enumerate(lines):
+        found = _ATX_HEADING.fullmatch(line)
+        above = lines[index - 1].strip() if index else ""
+        if found and (not above or index - 1 in levels):
+            levels[index] = len(found.group(1))
+    return levels
 
 
 def _section(text: str, heading: str) -> str:
     """The part of ``text`` under its one heading line ``heading``: from the
     line after it to the next heading of its level or above, or to the end.
 
-    Headings are read with every fenced block blanked (``_masked_fences``), so
-    a heading shown inside an example is none, and only after a blank line, as
-    Pandoc reads them. The text returned keeps its fences.
+    Headings are those of ``_heading_levels``, read with every fenced block
+    blanked (``_masked_fences``), so a heading shown inside an example is
+    none. The text returned keeps its fences.
 
     A slice can cut in half what hides text: a comment that opens above the
     heading leaves only its end in the section. So whoever reads a section
@@ -4608,16 +4712,10 @@ def _section(text: str, heading: str) -> str:
     starts = [0]
     for line in lines:
         starts.append(starts[-1] + len(line) + 1)
-    headings = [
-        index
-        for index, line in enumerate(lines)
-        if _PLAIN_HEADING.match(line) and (index == 0 or not lines[index - 1].strip())
-    ]
-    at = [index for index in headings if lines[index] == heading]
+    levels = _heading_levels(lines)
+    at = [index for index in levels if lines[index] == heading]
     assert len(at) == 1, f"{len(at)} heading lines {heading!r}"
-    level = len(heading) - len(heading.lstrip("#"))
-    closes = re.compile(rf"#{{1,{level}}} ")
-    after = [i for i in headings if i > at[0] and closes.match(lines[i])]
+    after = [i for i, level in levels.items() if i > at[0] and level <= levels[at[0]]]
     return text[starts[at[0] + 1] : starts[after[0]] if after else len(text)]
 
 
@@ -4630,6 +4728,36 @@ def _plain_section_blocks(page: str, heading: str) -> list[str]:
     return _plain_blocks(_section(page, heading))
 
 
+def _fence_problems(text: str) -> list[str]:
+    """Report each fenced block of ``text`` that Pandoc may not read as
+    ``_fences`` does, which follows CommonMark.
+
+    Pandoc reads no fence that is never closed, none of tildes straight
+    under a line of text, and none whose opening line holds two words (all
+    measured): each such block is shown as text, where ``_fences`` would
+    leave it out. So a plain page's fences are of one form: outside block
+    quotes, at column 0, opened under a blank line by ``_PLAIN_FENCE`` and
+    closed. Raw output (``{=``) could open an element that hides what
+    follows it.
+    """
+    problems = []
+    for depth, block in _fences(text):
+        lines = text[block.start : block.end].split("\n")
+        opener = _PLAIN_FENCE.fullmatch(lines[0])
+        above = text[: block.start].split("\n")[-2:-1]
+        closed = (
+            opener is not None
+            and len(lines) > 1
+            and lines[-1].rstrip().startswith(opener.group(1))
+            and not lines[-1].strip(opener.group(1)[0] + " \t")
+        )
+        if depth or opener is None or "".join(above).strip() or not closed:
+            problems.append(f"a fence Pandoc may read otherwise: {lines[0]!r}")
+        elif block.info.startswith("{="):
+            problems.append(f"a raw block {block.info}")
+    return problems
+
+
 def _plain_blocks(text: str) -> list[str]:
     """The body prose of ``text`` as a reader meets it, in whitespace-folded
     blocks: each paragraph, heading and list item, with front matter and
@@ -4637,55 +4765,62 @@ def _plain_blocks(text: str) -> list[str]:
 
     This reads a page outside the guard's Markdown subset, which
     ``_body_paragraphs`` refuses: Reproducibility has a code span inside a
-    link, heading attributes and a shell example. Fenced blocks are found by
-    ``_fences``, so one of backticks or tildes, indented up to three spaces,
-    inside a block quote or never closed is left out whole, whatever its info
-    string: a cell with its caption and alt options, or an example. A binder
-    that needs the reader to see a paragraph as the page's own claim looks
-    for it here.
+    link, heading attributes and a shell example. A fenced block (``_fences``)
+    is left out whole, whatever its info string: a cell with its caption and
+    alt options, or an example. A binder that needs the reader to see a
+    paragraph as the page's own claim looks for it here.
 
-    What is left must be plain: it fails on an HTML comment, on a line that
-    is indented (but for a list item's two-space continuation), opens or
-    closes a div (``:::``), starts with ``<`` or underlines a heading, and on
-    an HTML tag, raw HTML (a ``{=`` fence or code span) or a shortcode, each
-    of which can hide text, bring in text from elsewhere, or show it as an
-    example or under another heading. A heading is one only after a blank
-    line, as Pandoc reads it; elsewhere its line is running text.
+    Pandoc renders the page, and its Markdown is not CommonMark. So what this
+    reads is what the two agree on, and it fails on the rest: a fence of
+    another form (``_fence_problems``); an HTML comment; a line that is
+    indented (but for a list item's two-space continuation), opens or closes
+    a div (``:::``) or starts with ``<``; a heading line or a list item
+    straight under a line of text, or an underline that makes a heading of
+    the line above; and an HTML tag, raw HTML or a shortcode inside a block.
+    Each can hide text, bring in text from elsewhere, or show it as an
+    example or under another heading. An autolink is text and is accepted.
 
     A part of a page read alone can miss a refusal: see ``_section``. And
     this reads the source: it does not read a span's attributes, a cell's
     output, the front matter or a stylesheet, any of which can hide text on
-    the rendered page. Only the rendered-site check sees that.
+    the rendered page. The rendered-site check reads that
+    (``EXPECTED_CLAIMS`` in ``scripts/check_site_figures.py``).
     """
     assert "<!--" not in text, "an HTML comment hides text from the reader"
-    raw = [block.info for _, block in _fences(text) if block.info.startswith("{=")]
-    assert not raw, f"a raw block {raw[0]}"
+    problems = _fence_problems(text)
+    assert not problems, problems[0]
+    lines = _FRONT_MATTER.sub("", _masked_fences(text)).split("\n")
+    levels = _heading_levels(lines)
     blocks: list[list[str]] = [[]]
     in_item = False
-    after_blank = True
-    for line in _FRONT_MATTER.sub("", _masked_fences(text)).split("\n"):
+    for index, line in enumerate(lines):
+        under_line = bool(index and lines[index - 1].strip())
+        under_text = under_line and index - 1 not in levels
         if not line.strip():
             blocks.append([])
             in_item = False
-        elif after_blank and _PLAIN_HEADING.match(line):
+            continue
+        continues = in_item and re.match(r"  \S", line) is not None
+        refused = line.startswith((" ", "\t", ":::", "<"))
+        assert continues or not refused, f"not plain body prose: {line!r}"
+        if index in levels:
             blocks += [[line], []]
             in_item = False
         elif line.startswith("- "):
+            assert in_item or not under_text, f"a list item under text: {line!r}"
             blocks.append([line])
             in_item = True
         else:
-            continues = in_item and re.match(r"  \S", line) is not None
-            refused = line.startswith((" ", "\t", ":::", "<"))
-            assert continues or not refused, f"not plain body prose: {line!r}"
-            underlines = not after_blank and re.fullmatch(r"=+|-+", line.strip())
+            heading = not continues and _ATX_HEADING.fullmatch(line)
+            assert not heading, f"a heading line under text: {line!r}"
+            underlines = under_line and re.fullmatch(r"=+|-+", line.strip())
             assert not underlines, f"a heading underlined with {line!r}"
             blocks[-1].append(line)
-        after_blank = not line.strip()
     folded = [" ".join(" ".join(lines).split()) for lines in blocks if lines]
     for block in folded:
         assert "`{=" not in block, f"raw HTML in {block!r}"
         assert "{{<" not in block, f"a shortcode in {block!r}"
-        tag = _HTML_TAG.search(_without_code(block))
+        tag = _HTML_TAG.search(_AUTOLINK.sub(" ", _without_code(block)))
         assert tag is None, f"an HTML tag in {block!r}"
     return folded
 
@@ -4724,18 +4859,56 @@ def test_section_needs_its_heading_exactly_once(heading: str) -> None:
         _section(_SECTIONS + "\n## Two\n\nFifth.\n", heading)
 
 
-def test_a_heading_needs_a_blank_line_before_it() -> None:
+# Lines that are headings of level two or above, each as Pandoc reads it
+# (measured), and lines that are none or lie deeper.
+ATX_HEADINGS = {
+    "one_space": "## Local runs",
+    "two_spaces": "##  Local runs",
+    "a_tab": "##\tLocal runs",
+    "closing_hashes": "## Local runs ##",
+    "attributes": "## Local runs {#sec-local}",
+    "no_title": "##",
+    "no_title_and_a_space": "## ",
+    "a_higher_level": "# Local runs",
+}
+NOT_CLOSING = {
+    "no_space": "##Local runs",
+    "seven_hashes": "####### Local runs",
+    "a_deeper_level": "### Local runs",
+    "escaped": "\\## Local runs",
+}
+
+
+@pytest.mark.parametrize("line", list(ATX_HEADINGS.values()), ids=list(ATX_HEADINGS))
+def test_an_atx_heading_closes_the_section_above_it(line: str) -> None:
+    """Only this catches a heading the section reader does not know for one:
+    Pandoc starts a new section at it, so an item under it has left the
+    section above, and the reader must not go on past it."""
+    page = f"## One\n\nFirst.\n\n{line}\n\n- An item.\n\n## Two\n\nSecond.\n"
+    assert _section(page, "## One") == "\nFirst.\n\n"
+    assert _plain_section_blocks(page, "## One") == ["First."]
+    assert _plain_blocks(page)[2] == " ".join(line.split())
+
+
+@pytest.mark.parametrize("line", list(NOT_CLOSING.values()), ids=list(NOT_CLOSING))
+def test_a_line_that_is_no_peer_heading_closes_nothing(line: str) -> None:
+    page = f"## One\n\nFirst.\n\n{line}\n\n- An item.\n\n## Two\n\nSecond.\n"
+    assert _section(page, "## One") == f"\nFirst.\n\n{line}\n\n- An item.\n\n"
+
+
+def test_a_heading_is_read_under_a_blank_line_or_another_heading() -> None:
     """Pandoc reads ``## One`` under a line of text as more of that text, so
-    it neither opens nor closes a section, and is no block of its own."""
+    it neither opens nor closes a section; the plain reader refuses the page
+    rather than guess. A heading straight under a heading is one."""
     page = "First.\n## One\nstill first.\n\n## One\n\nSecond.\n## Two\n\n## Two\n"
     assert _section(page, "## One") == "\nSecond.\n## Two\n\n"
     assert _section("## One\n\nFirst.\n", "## One") == "\nFirst.\n"
-    assert _plain_blocks(page) == [
-        "First. ## One still first.",
-        "## One",
-        "Second. ## Two",
-        "## Two",
-    ]
+    with pytest.raises(AssertionError, match="a heading line under text"):
+        _plain_blocks(page)
+    stacked = "## One\n## Two\n- An item.\n\n## Three\n"
+    assert _section(stacked, "## One") == ""
+    assert _section(stacked, "## Two") == "- An item.\n\n"
+    assert _plain_blocks(stacked) == ["## One", "## Two", "- An item.", "## Three"]
 
 
 _COMMENTED = "Above.\n\n<!--\n\n## One\n\nHidden.\n\n-->\n\n## Two\n\nShown.\n"
@@ -4758,9 +4931,8 @@ PLAIN_FENCES = {
     "tildes": ("~~~markdown", "~~~"),
     "no_info_string": ("~~~", "~~~"),
     "a_python_cell": ("```{python}", "```"),
-    "indented": ("   ~~~markdown", "   ~~~"),
     "longer": ("`````", "`````"),
-    "never_closed": ("~~~markdown", ""),
+    "a_longer_closer": ("~~~", "~~~~~  "),
 }
 
 
@@ -4780,9 +4952,24 @@ def test_plain_blocks_leave_out_every_fenced_block(fence: tuple[str, str]) -> No
     ]
 
 
-def test_plain_blocks_leave_out_a_quoted_fence() -> None:
-    page = "Shown.\n\n> ~~~markdown\n> The example says this.\n> ~~~\n"
-    assert _plain_blocks(page) == ["Shown."]
+# Fences that Pandoc reads otherwise than ``_fences`` does, or may: the first
+# three it shows as text (measured), where ``_fences`` would leave them out.
+ODD_FENCES = {
+    "never_closed": "Shown.\n\n~~~markdown\nThe example says this.\n",
+    "tildes_under_text": "Shown.\n~~~\nThe example says this.\n~~~\n",
+    "two_words": "Shown.\n\n~~~ markdown extra\nThe example says this.\n~~~\n",
+    "backticks_under_text": "Shown.\n```\nThe example says this.\n```\n",
+    "indented": "Shown.\n\n   ~~~\nThe example says this.\n   ~~~\n",
+    "an_indented_closer": "Shown.\n\n~~~\nThe example says this.\n  ~~~\n",
+    "quoted": "Shown.\n\n> ~~~\n> The example says this.\n> ~~~\n",
+    "a_spaced_word": "Shown.\n\n~~~ markdown\nThe example says this.\n~~~\n",
+}
+
+
+@pytest.mark.parametrize("page", list(ODD_FENCES.values()), ids=list(ODD_FENCES))
+def test_plain_blocks_refuse_a_fence_pandoc_may_read_otherwise(page: str) -> None:
+    with pytest.raises(AssertionError, match="a fence Pandoc may read otherwise"):
+        _plain_blocks(page)
 
 
 @pytest.mark.parametrize(
@@ -4792,14 +4979,19 @@ def test_plain_blocks_leave_out_a_quoted_fence() -> None:
         "It says <!-- this --> much.",
         "    The body says this.",
         "\tThe body says this.",
+        " ## The body says this",
         ":::{.content-hidden}\nThe body says this.\n:::",
         "<div hidden>The body says this.</div>",
         "The body <span hidden>says this.",
         "The body says</span> this.",
+        "The body <svg:rect> says this.",
         "The body `<span hidden>`{=html} says this.",
         "```{=html}\n<div hidden>\n```\n\nThe body says this.",
         "The body says this\n------------------",
         "The body says this\n=",
+        "## The body says this\n---",
+        "The body says\n## this",
+        "The body says\n- this.",
         "{{< include _other.md >}}",
     ],
     ids=[
@@ -4807,14 +4999,19 @@ def test_plain_blocks_leave_out_a_quoted_fence() -> None:
         "inline_comment",
         "indented",
         "tabbed",
+        "an_indented_heading",
         "div",
         "html_block",
         "an_opening_tag",
         "a_closing_tag",
+        "a_tag_like_an_autolink",
         "raw_html",
         "a_raw_block",
         "a_setext_heading",
         "a_short_underline",
+        "an_underlined_heading",
+        "a_heading_under_text",
+        "an_item_under_text",
         "a_shortcode",
     ],
 )
@@ -4828,9 +5025,21 @@ def test_plain_blocks_read_a_tag_in_code_as_text() -> None:
     assert _plain_blocks(page) == [page.strip()]
 
 
+def test_plain_blocks_read_an_autolink_as_text() -> None:
+    page = (
+        "See <https://example.org/a?b=c>, <http://example.org> or <a.b@example.org>.\n"
+    )
+    assert _plain_blocks(page) == [page.strip()]
+
+
 def test_plain_blocks_keep_a_rule_and_a_list_under_a_blank_line() -> None:
-    page = "Shown.\n\n---\n\n- An item.\n"
-    assert _plain_blocks(page) == ["Shown.", "---", "- An item."]
+    page = "Shown.\n\n---\n\n- An item.\n- Another\n  goes on.\nAnd on.\n"
+    assert _plain_blocks(page) == [
+        "Shown.",
+        "---",
+        "- An item.",
+        "- Another goes on. And on.",
+    ]
 
 
 def test_raw_blocks_keep_what_no_reader_sees() -> None:

@@ -146,6 +146,7 @@ def one_expected_page(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     monkeypatch.setattr(check_site_figures, "EXPECTED_ALT", {})
     monkeypatch.setattr(check_site_figures, "EXPECTED_PROSE", {})
+    monkeypatch.setattr(check_site_figures, "EXPECTED_CLAIMS", {})
 
 
 def _pair(n: int, height: int) -> tuple[str, str]:
@@ -1764,7 +1765,9 @@ def test_excluded_text_inside_a_sentence_breaks_it(
     ]
 
 
-@pytest.mark.parametrize("manifest", ["EXPECTED_ALT", "EXPECTED_PROSE"])
+@pytest.mark.parametrize(
+    "manifest", ["EXPECTED_ALT", "EXPECTED_PROSE", "EXPECTED_CLAIMS"]
+)
 def test_a_page_missing_from_the_figure_manifest(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, manifest: str
 ) -> None:
@@ -1968,3 +1971,140 @@ def test_main_passes_a_covered_site(
     assert (
         capsys.readouterr().out == "Figure contract OK: 1 pages, 1 figures checked.\n"
     )
+
+
+# --- claims: read once where each belongs, on the rendered page --------------
+
+Claim = check_site_figures.Claim
+DEPLOY = Claim("redrawn at deploy time", "ci", 1)
+RIDGE = Claim("ridge figure", "", 2)
+CLAIMS = (DEPLOY, RIDGE)
+ITEM = "<li>The site, <a href='x'>redrawn</a> at deploy time: the ridge figure.</li>"
+BODY = "<p>The ridge figure there draws that archive&rsquo;s final cloud.</p>"
+CI = f'<section id="ci"><h2>CI</h2><p>Four workflows.</p><ul>{ITEM}</ul></section>'
+
+
+def _claims_page(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, body: str, claims: object = CLAIMS
+) -> list[str]:
+    """The failures of a passing plot page with ``body`` after its plot."""
+    monkeypatch.setattr(check_site_figures, "EXPECTED_CLAIMS", {PAGE: claims})
+    return check_site_figures.figure_failures(_build(tmp_path, extra=body))
+
+
+def _claim(claim: object, problem: str) -> str:
+    return f"{PAGE}: claim {getattr(claim, 'phrase')!r}: {problem}"
+
+
+def test_claims_read_once_where_they_belong_pass(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert _claims_page(tmp_path, monkeypatch, CI + BODY) == []
+
+
+CLAIM_DEFECTS = {
+    "a_second_copy_in_a_paragraph": (
+        CI + BODY + "<p><strong>Redrawn</strong> at deploy time, by hand.</p>",
+        [_claim(DEPLOY, "read 2 times in all the visible text, not 1")],
+    ),
+    "a_second_copy_in_a_caption": (
+        CI + BODY + "<figure><figcaption>The Ridge Figure again.</figcaption></figure>",
+        [_claim(RIDGE, "read 3 times in all the visible text, not 2")],
+    ),
+    "a_second_copy_in_the_list": (
+        CI.replace("</ul>", "<li>Redrawn at deploy time, twice.</li></ul>") + BODY,
+        [
+            _claim(DEPLOY, "read 2 times in the list items of #ci, not 1"),
+            _claim(DEPLOY, "read 2 times in all the visible text, not 1"),
+        ],
+    ),
+    "the_item_claim_missing": (
+        CI.replace("at deploy time", "by hand") + BODY,
+        [
+            _claim(DEPLOY, "read 0 times in the list items of #ci, not 1"),
+            _claim(DEPLOY, "read 0 times in all the visible text, not 1"),
+        ],
+    ),
+    "the_body_claim_missing": (
+        CI,
+        [
+            _claim(RIDGE, "read 0 times in the body paragraphs, not 1"),
+            _claim(RIDGE, "read 1 times in all the visible text, not 2"),
+        ],
+    ),
+    "the_body_claim_only_in_a_caption": (
+        CI
+        + BODY.replace("<p>", "<figure><figcaption>").replace(
+            "</p>", "</figcaption></figure>"
+        ),
+        [_claim(RIDGE, "read 0 times in the body paragraphs, not 1")],
+    ),
+    "the_body_claim_only_in_a_table": (
+        CI + f"<table><tr><td>{BODY}</td></tr></table>",
+        [_claim(RIDGE, "read 0 times in the body paragraphs, not 1")],
+    ),
+    "the_item_claim_only_in_the_sections_paragraph": (
+        CI.replace("<li>", "</ul><p>").replace("</li></ul>", "</p>") + BODY,
+        [
+            _claim(DEPLOY, "read 0 times in the list items of #ci, not 1"),
+            _claim(RIDGE, "read 2 times in the body paragraphs, not 1"),
+        ],
+    ),
+    "the_item_claim_in_another_list": (
+        CI.replace('id="ci"', 'id="tests"') + '<section id="ci"></section>' + BODY,
+        [_claim(DEPLOY, "read 0 times in the list items of #ci, not 1")],
+    ),
+    "no_element_with_the_id": (
+        CI.replace('id="ci"', 'id="tests"') + BODY,
+        [_claim(DEPLOY, "0 elements with that id")],
+    ),
+    "two_elements_with_the_id": (
+        CI + '<div id="ci"></div>' + BODY,
+        [_claim(DEPLOY, "2 elements with that id")],
+    ),
+    "the_home_hidden": (
+        f'<div class="d-none">{CI}</div>' + BODY + "<p>Redrawn at deploy time.</p>",
+        [
+            _claim(DEPLOY, "the list items of #ci are hidden"),
+            _claim(RIDGE, "read 1 times in all the visible text, not 2"),
+        ],
+    ),
+    "the_item_hidden": (
+        CI.replace("<li>", "<li hidden>") + BODY + "<p>The ridge figure, once.</p>",
+        [
+            _claim(DEPLOY, "read 0 times in the list items of #ci, not 1"),
+            _claim(DEPLOY, "read 0 times in all the visible text, not 1"),
+            _claim(RIDGE, "read 2 times in the body paragraphs, not 1"),
+        ],
+    ),
+    "the_body_claim_broken_by_code": (
+        CI + "<p>The ridge <code>demo</code> figure.</p>",
+        [
+            _claim(RIDGE, "read 0 times in the body paragraphs, not 1"),
+            _claim(RIDGE, "read 1 times in all the visible text, not 2"),
+        ],
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("body", "failures"), list(CLAIM_DEFECTS.values()), ids=list(CLAIM_DEFECTS)
+)
+def test_claim_defects(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, body: str, failures: list[str]
+) -> None:
+    assert _claims_page(tmp_path, monkeypatch, body) == failures
+
+
+def test_a_claim_is_read_through_tags_capitals_and_line_breaks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    item = "<li>RE<b>DRAWN</b>\nat <em>deploy</em>&nbsp;time: the ridge-figure.</li>"
+    body = CI.replace(ITEM, item) + BODY
+    assert _claims_page(tmp_path, monkeypatch, body) == []
+
+
+def test_the_real_claims_are_of_a_listed_page() -> None:
+    assert set(check_site_figures.EXPECTED_CLAIMS) <= set(REAL_FIGURES)
+    for claims in check_site_figures.EXPECTED_CLAIMS.values():
+        assert all(claim.phrase.strip() and claim.shown >= 1 for claim in claims)

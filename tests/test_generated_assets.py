@@ -9,7 +9,12 @@ from pathlib import Path
 from statistics import median
 
 import pytest
-from test_site_figure_style import _plain_section_blocks, _raw_blocks, _read_count
+from test_site_figure_style import (
+    _ATX_HEADING,
+    _plain_section_blocks,
+    _raw_blocks,
+    _read_count,
+)
 
 from clocks import _blob_figures
 from clocks._demos import demo_model_comparison
@@ -523,6 +528,86 @@ def test_the_deploy_item_must_be_the_pages_own_text(edit: str) -> None:
 
     with pytest.raises(AssertionError, match=re.escape(message)):
         _check_deploy_item(edited)
+
+
+# A second claim whose "deploy" is a link with a title or destination that
+# holds a closing bracket. Pandoc shows only "deploy" for each (measured).
+LINKS_WITH_A_BRACKET = {
+    "a_quoted_title": '[deploy](https://example.org "Step 1) Build")',
+    "a_single_quoted_title": "[deploy](https://example.org 'Step 1) Build')",
+    "a_bracketed_title": "[deploy](https://example.org (Step 1\\) Build))",
+    "an_angled_destination": '[deploy](<https://example.org/a)b> "Build")',
+    "a_title_on_the_next_line": '[deploy](https://example.org\n"Step 1) Build")',
+    "quotes_in_a_title": '[deploy](https://example.org "a "b" c) d")',
+}
+
+
+@pytest.mark.parametrize(
+    "deploy", list(LINKS_WITH_A_BRACKET.values()), ids=list(LINKS_WITH_A_BRACKET)
+)
+def test_a_second_deploy_claim_is_read_through_a_links_title(deploy: str) -> None:
+    """Only this catches a second claim passing because the link among its
+    words has a closing bracket inside its title or destination, where a
+    reader that stops at the first bracket leaves the rest of the title
+    between the words."""
+    page = _reproducibility_page()
+    figures = f"\n{FIGURES_HEADING}\n"
+    claim = f"**Redrawn at {deploy} time**, every figure is copied."
+    edited = _edited(page, (figures, f"\n{claim}\n{figures}"))
+
+    message = "'redrawn at deploy time' is read 2 times, not 1"
+    with pytest.raises(AssertionError, match=re.escape(message)):
+        _check_deploy_item(edited)
+
+
+# A heading put above the pinned item, in each way Pandoc reads one (measured):
+# the item then belongs to that heading's section and has left CI.
+HEADINGS_ABOVE_THE_ITEM = {
+    "one_space": "## Local runs",
+    "two_spaces": "##  Local runs",
+    "a_tab": "##\tLocal runs",
+    "closing_hashes": "## Local runs ##",
+    "no_title": "##",
+    "a_higher_level": "# Local runs",
+}
+
+
+@pytest.mark.parametrize(
+    "heading",
+    list(HEADINGS_ABOVE_THE_ITEM.values()),
+    ids=list(HEADINGS_ABOVE_THE_ITEM),
+)
+def test_the_deploy_item_under_another_heading_has_left_ci(heading: str) -> None:
+    """Only this catches the deploy binder reading the pinned item as CI's
+    when a heading above it, however its hashes are spaced, has started
+    another section."""
+    assert _ATX_HEADING.fullmatch(heading)
+    page = _reproducibility_page()
+    item = _raw_site_yml_item(page)
+    edited = _edited(page, (item, f"\n{heading}\n\n{item}"))
+
+    message = f"0 blocks under {CI_HEADING!r} start {SITE_YML_ITEM!r}"
+    with pytest.raises(AssertionError, match=re.escape(message)):
+        _check_deploy_item(edited)
+
+
+def test_the_rendered_claims_are_the_source_pages() -> None:
+    """Only this catches a phrase of the rendered-site check
+    (``EXPECTED_CLAIMS``) that the page's source does not hold where the
+    check will look: it would fail no test here, only the site check after
+    the next render. Each phrase is read in the source as often as the
+    rendered page must show it, and once in its home."""
+    page = _reproducibility_page()
+    claims = check_site_figures.EXPECTED_CLAIMS["reproduce/reproducibility.html"]
+    assert {claim.home for claim in claims} == {"", "ci"}
+    ci = _plain_section_blocks(page, CI_HEADING)
+    homes = {
+        "ci": [block for block in ci if block.startswith("- ")],
+        "": [_own_block(page, FIGURES_HEADING, REPLAY_DATA)],
+    }
+    for claim in claims:
+        _check_read(page, claim.phrase, claim.shown)
+        assert _read_count(homes[claim.home], claim.phrase) == 1, claim.phrase
 
 
 # How many of each page's plots the deploy bullet files under each source, in

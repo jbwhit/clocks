@@ -56,8 +56,18 @@ closed `<details>`, Quarto's code fold, among them), inline `<code>` included:
   as Pandoc's loose-list `<li><p>`), a table cell, a definition list or a
   quotation.
 
-A key of either that `EXPECTED_FIGURES` does not list is a failure, and so is an
-`EXPECTED_ALT` entry with one string too few or too many for the page's plots.
+- `EXPECTED_CLAIMS` gives, for a listed page, phrases it must show once
+  where each belongs and a set number of times in all: once in its body
+  paragraphs (as `EXPECTED_PROSE` reads them), or once in the list items of
+  the one element with a given `id`, and so many times in the page's whole
+  visible text. Words are read casefolded and whole, whatever the tags between
+  them. The page's source is pinned by tests; this is what establishes that
+  the rendered page shows each claim, and shows no second copy, where a reader
+  sees it.
+
+A key of any of the three that `EXPECTED_FIGURES` does not list is a failure,
+and so is an `EXPECTED_ALT` entry with one string too few or too many for the
+page's plots.
 
 Alt coverage is a check of the manifests alone, which `main` reports beside
 the site's failures (`_alt_coverage_failures`; `figure_failures` does not make
@@ -575,9 +585,41 @@ EXPECTED_PROSE: dict[str, tuple[re.Pattern[str], ...]] = {
 }
 
 
+class Claim(NamedTuple):
+    """A phrase a page must show once where it belongs, and how often in all."""
+
+    phrase: str
+    # Where it belongs: "" for the body paragraphs, else the ``id`` of the
+    # one element whose list items hold it.
+    home: str
+    shown: int  # how many times the page's whole visible text reads it
+
+
+# Page -> the claims it must show (`_claim_failures`). Reproducibility says in
+# its CI list how each figure is redrawn at deploy time, and in its "Replay
+# data" paragraph what three story-page figures read. The list names each of
+# those figures once as well, so each name is read twice on the page.
+EXPECTED_CLAIMS: dict[str, tuple[Claim, ...]] = {
+    "reproduce/reproducibility.html": (
+        Claim("redrawn at deploy time", "ci", 1),
+        Claim(
+            "twin-profile figure on Point or Blob? computes noise-free rates by "
+            "quadrature",
+            "",
+            1,
+        ),
+        Claim("the ridge figure there draws that archive’s final cloud", "", 1),
+        Claim("label-switching figure on Two Hidden Masses draws the", "", 1),
+        Claim("twin-profile figure", "", 2),
+        Claim("ridge figure", "", 2),
+        Claim("label-switching figure", "", 2),
+    ),
+}
+
 # Dropped text (inline code, hidden elements, scripts) leaves this in the prose
 # stream, so a sentence interrupted by excluded content cannot match across it.
 _PROSE_GAP = "\x00"
+_CLAIM_WORD = re.compile(r"[^\W_]+")
 
 
 class _Open:
@@ -638,17 +680,25 @@ class _Text:
     ``parts`` holds only the text outside every hiding element that opened
     inside this one, and outside ``<style>`` and ``<script>``;
     ``hidden_text_by`` is the start tag of the first such hiding element that
-    held text, or ``None``.
+    held text, or ``None``. ``item_parts`` holds the same text where it lies
+    inside an ``<li>``, and a gap elsewhere.
     """
 
     def __init__(self, hidden_by: str | None) -> None:
         self.parts: list[str] = []
+        self.item_parts: list[str] = []
         self.hidden_by = hidden_by
         self.hidden_text_by: str | None = None
 
     @property
     def text(self) -> str:
         return " ".join("".join(self.parts).split())
+
+    @property
+    def item_text(self) -> str:
+        """The visible text of the element's list items; any other text of
+        the element leaves a gap."""
+        return " ".join("".join(self.item_parts).split())
 
 
 class _TextElement(_Open):
@@ -780,6 +830,8 @@ class _FigureParser(HTMLParser):
             inner = next((h for h in self._hiders if h.serial > element.serial), None)
             if inner is None:
                 element.entry.parts.append(data)
+                in_item = self._not_body["li"] and not self._in_pre
+                element.entry.item_parts.append(data if in_item else _PROSE_GAP)
             elif data.strip() and element.entry.hidden_text_by is None:
                 element.entry.hidden_text_by = inner.start_tag
 
@@ -877,12 +929,13 @@ def figure_failures(output_dir: Path) -> list[str]:
 
 
 def _manifest_failures() -> list[str]:
-    """Every page the alt and prose manifests name must be a listed page."""
+    """Every page the alt, prose and claim manifests name must be a listed page."""
     return [
         f"{page}: in {name} but not in EXPECTED_FIGURES"
         for name, manifest in (
             ("EXPECTED_ALT", EXPECTED_ALT),
             ("EXPECTED_PROSE", EXPECTED_PROSE),
+            ("EXPECTED_CLAIMS", EXPECTED_CLAIMS),
         )
         for page in manifest
         if page not in EXPECTED_FIGURES
@@ -997,6 +1050,7 @@ def _page_failures(
         failures.append(f"{page}: no stylesheet link to replay.css")
     failures.extend(_alt_failures(page, parser, figures))
     failures.extend(_prose_failures(page, parser))
+    failures.extend(_claim_failures(page, parser))
     return failures
 
 
@@ -1039,6 +1093,52 @@ def _prose_failures(page: str, parser: _FigureParser) -> list[str]:
             return [f"{page}: prose {number}: not found in order"]
         position = match.end()
     return []
+
+
+def _claim_failures(page: str, parser: _FigureParser) -> list[str]:
+    """Each of the page's claims is read once in its home and ``shown`` times
+    in the page's whole visible text.
+
+    The home is the body paragraphs, or the list items of the one element
+    with the claim's ``id``, which must not be inside a hidden element. A
+    claim only in a caption, a table or a hidden element is in no home, and
+    a second copy anywhere a reader sees it is one too many in all.
+    """
+    failures: list[str] = []
+    for claim in EXPECTED_CLAIMS.get(page, ()):
+        label = f"{page}: claim {claim.phrase!r}"
+        home, where = parser.prose_text, "the body paragraphs"
+        if claim.home:
+            elements = parser.texts.get(claim.home, [])
+            where = f"the list items of #{claim.home}"
+            if len(elements) != 1:
+                failures.append(f"{label}: {len(elements)} elements with that id")
+                continue
+            if elements[0].hidden_by:
+                failures.append(f"{label}: {where} are hidden")
+                continue
+            home = elements[0].item_text
+        for text, place, times in (
+            (home, where, 1),
+            (parser.visible_text, "all the visible text", claim.shown),
+        ):
+            count = _times_read(text, claim.phrase)
+            if count != times:
+                failures.append(f"{label}: read {count} times in {place}, not {times}")
+    return failures
+
+
+def _times_read(text: str, phrase: str) -> int:
+    """How many times ``text`` reads ``phrase``: its words, casefolded, whole
+    and in order, with no gap (``_PROSE_GAP``) among them."""
+    wanted = _CLAIM_WORD.findall(phrase.casefold())
+    count = 0
+    for stretch in text.split(_PROSE_GAP):
+        words = _CLAIM_WORD.findall(stretch.casefold())
+        count += sum(
+            words[start : start + len(wanted)] == wanted for start in range(len(words))
+        )
+    return count
 
 
 def _figure_list_failures(
