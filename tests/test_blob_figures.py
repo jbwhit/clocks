@@ -10,6 +10,7 @@ from matplotlib.colors import to_rgba
 from matplotlib.lines import Line2D
 from numpy.typing import NDArray
 
+from clocks import _blob_figures
 from clocks._blob_figures import (
     RIDGE_SIZE,
     TWIN_PROFILE,
@@ -89,6 +90,35 @@ def test_twin_gap_sentence(replay: Replay) -> None:
         f"clock at x = {clock_positions[i, 0]:g}; across all "
         f"{clock_positions.shape[0]} clocks, their predicted rate vectors are about "
         f"{math.sqrt(sum(gaps**2)):.2f} noise standard deviations apart."
+    )
+
+
+def test_twin_gap_sentence_names_the_largest_gap_whatever_its_sign(
+    replay: Replay, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The archive's largest gap is positive, so it cannot tell a sentence that
+    takes the size of each gap from one that takes the gap as signed. Here
+    the largest gap is negative, at the second clock, and the distance across
+    all clocks is the one ``joint_gap`` returns for the same gaps."""
+    gaps = np.array([0.1, -0.7, 0.2, 0.3, 0.05])
+    monkeypatch.setattr(_blob_figures, "twin_gaps", lambda _: gaps)
+    assert joint_gap(replay) == pytest.approx(math.sqrt(0.6325), rel=1e-12, abs=0)
+    assert twin_gap_sentence(replay) == (
+        "The largest gap between the two profiles’ noise-free rates at any one "
+        "clock is about 0.70 noise standard deviations, at the clock at x = -3; "
+        "across all 5 clocks, their predicted rate vectors are about 0.80 noise "
+        "standard deviations apart."
+    )
+
+
+def test_twin_gap_sentence_states_the_joint_gap(
+    replay: Replay, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The sentence's distance across all clocks is ``joint_gap``'s, not a
+    second calculation of its own."""
+    monkeypatch.setattr(_blob_figures, "joint_gap", lambda _: 0.25)
+    assert twin_gap_sentence(replay).endswith(
+        "their predicted rate vectors are about 0.25 noise standard deviations apart."
     )
 
 

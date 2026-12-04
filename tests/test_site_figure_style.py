@@ -1750,13 +1750,49 @@ def _against_true_values(replay: Replay) -> str:
     return f", against true values of {_listing(values)}."
 
 
+def _assert_reaches_both_ends(values: np.ndarray, lo: float, hi: float) -> None:
+    """Every value lies in ``[lo, hi]``, and the values come within 5% of the
+    span of each end.
+
+    Containment is part of "reaching near an end": the distance to an end is
+    signed, so without it a value far outside the box would pass.
+    """
+    low, high = float(values.min()), float(values.max())
+    assert lo <= low and high <= hi, (low, high, lo, hi)
+    assert low - lo < 0.05 * (hi - lo), (low, lo, hi)
+    assert hi - high < 0.05 * (hi - lo), (high, lo, hi)
+
+
+@pytest.mark.parametrize(
+    ("values", "reaches"),
+    [
+        pytest.param([-7.9, 0.0, 7.9], True, id="near_both_ends"),
+        pytest.param([-8.0, 8.0], True, id="on_both_ends"),
+        pytest.param([-7.9, 0.0, 5.0], False, id="short_of_the_upper_end"),
+        pytest.param([-5.0, 0.0, 7.9], False, id="short_of_the_lower_end"),
+        pytest.param([-20.0, 0.0, 7.9], False, id="below_the_box"),
+        pytest.param([-7.9, 0.0, 20.0], False, id="above_the_box"),
+    ],
+)
+def test_reaching_both_ends_needs_every_value_inside(
+    values: list[float], reaches: bool
+) -> None:
+    """A point outside the box is no dot "reaching near" its side, though its
+    signed distance to that side is below any margin."""
+    if reaches:
+        _assert_reaches_both_ends(np.array(values), -8.0, 8.0)
+    else:
+        with pytest.raises(AssertionError):
+            _assert_reaches_both_ends(np.array(values), -8.0, 8.0)
+
+
 def _sentences_1d(replay: Replay) -> list[str]:
     """Every sentence of the 1D description, in order (a whole description)."""
     cloud = replay.arrays["cloud"][0]
     for j, (lo, hi) in enumerate(replay.meta["prior_ranges"]):
-        # "reaching near both ends": the dots reach within 5% of each end
-        assert cloud[:, j].min() - lo < 0.05 * (hi - lo)
-        assert hi - cloud[:, j].max() < 0.05 * (hi - lo)
+        # "reaching near both ends": the dots lie in the prior range and
+        # reach within 5% of each end
+        _assert_reaches_both_ends(cloud[:, j], lo, hi)
     assert replay.meta["param_names"] == ["x", "M"]  # "positions" and "masses"
     return [
         # checked: the prior-range assertions above ("near both ends")
@@ -1785,9 +1821,9 @@ def _sentences_2d(replay: Replay) -> list[str]:
     ranges = replay.meta["prior_ranges"]
     assert ranges[0] == ranges[1]  # the box is a "square"
     for j, (lo, hi) in enumerate(ranges[:2]):
-        # "cover the whole square": the dots reach within 5% of each end
-        assert cloud[:, j].min() - lo < 0.05 * (hi - lo)
-        assert hi - cloud[:, j].max() < 0.05 * (hi - lo)
+        # "cover the whole square": the dots lie in the square and reach
+        # within 5% of each end
+        _assert_reaches_both_ends(cloud[:, j], lo, hi)
     sd = standard_deviations(replay)
     mean, truth = replay.arrays["mean"][-1], replay.arrays["true_params"]
     assert replay.meta["param_names"][1] == "y"
@@ -1824,9 +1860,9 @@ def _sentences_multi_mass(replay: Replay) -> list[str]:
     lo, hi = ranges[0]
     together = replay.arrays["cloud"][0][:, :2]
     # "taken together, spread along the whole track": the two position
-    # columns, as one set, reach within 5% of each end (x₁ alone does not)
-    assert together.min() - lo < 0.05 * (hi - lo)
-    assert hi - together.max() < 0.05 * (hi - lo)
+    # columns, as one set, lie on the track and reach within 5% of each end
+    # (x₁ alone does not)
+    _assert_reaches_both_ends(together, lo, hi)
     # "narrowed at once": after one reading x₁'s spread is below a fifth of
     # its start; "takes longer": x₂'s first falls below a fifth of its start
     # only some readings later, and after one reading it is still more than
@@ -1879,11 +1915,11 @@ def _sentences_multi_mass_2d(replay: Replay) -> list[str]:
     cloud = replay.arrays["cloud"][0]
     for j, (lo, hi) in enumerate(ranges[:4]):
         # "each cloud reaches near both ends of each axis of the square": each
-        # position column, one per axis per cloud, reaches within 5% of each
-        # end. This is a check on each axis alone, not on joint coverage: in
-        # this archive mass one has no dot in either right-hand corner.
-        assert cloud[:, j].min() - lo < 0.05 * (hi - lo)
-        assert hi - cloud[:, j].max() < 0.05 * (hi - lo)
+        # position column, one per axis per cloud, lies in the square and
+        # reaches within 5% of each end. This is a check on each axis alone,
+        # not on joint coverage: in this archive mass one has no dot in either
+        # right-hand corner.
+        _assert_reaches_both_ends(cloud[:, j], lo, hi)
     # "After three readings the clouds have narrowed only partly": every
     # position's spread is below its start, yet above 40% of it.
     assert (sd[3, :4] < sd[0, :4]).all()
@@ -1969,10 +2005,7 @@ def _sentences_echolocation(replay: Replay) -> list[str]:
         # "spread over the search box, reaching near every side of it": in each
         # of x, y and z every dot is inside the box, and the dots come within
         # 5% of both ends (the overview draws x and z; y is checked too)
-        low, high = float(cloud[:, j].min()), float(cloud[:, j].max())
-        assert lo <= low and high <= hi
-        assert abs(low - lo) < 0.05 * (hi - lo)
-        assert abs(hi - high) < 0.05 * (hi - lo)
+        _assert_reaches_both_ends(cloud[:, j], lo, hi)
     weight = replay.arrays["weight_in_view"]
     shown = f"{100 * weight[1:].min():.1f}"
     # "After every reading the clip shows N%": the clip prints each row's share
@@ -4042,7 +4075,9 @@ def test_spreading_caption_is_the_cells_curves(monkeypatch: pytest.MonkeyPatch) 
     assert len(recorded) == len(sigmas)
     total = point.masses[0]
     for mu, sigma, amplitude in recorded:
-        assert amplitude * sigma * np.sqrt(2 * np.pi) == pytest.approx(total, rel=1e-12)
+        assert amplitude * sigma * np.sqrt(2 * np.pi) == pytest.approx(
+            total, rel=1e-12, abs=0
+        )
         assert mu == point.positions[0, 0]
     widths = [sigma for _, sigma, _ in recorded]
     assert widths == sorted(widths)
@@ -4258,7 +4293,7 @@ def test_superposition_text_is_the_cells_numbers() -> None:
     np.testing.assert_allclose(pair.positions[:, 0], truth[:2], rtol=1e-12, atol=0)
     np.testing.assert_allclose(pair.masses, truth[2:], rtol=1e-12, atol=0)
     assert single.masses.shape == (1,)
-    assert single.masses[0] == pytest.approx(pair.masses.sum(), rel=1e-12)
+    assert single.masses[0] == pytest.approx(pair.masses.sum(), rel=1e-12, abs=0)
     assert pair.positions.min() < single.positions[0, 0] < pair.positions.max()
     np.testing.assert_array_equal(clock_positions, replay.arrays["clock_positions"])
     # "set back to track_offset=2.0 so the combined mass stays inside the

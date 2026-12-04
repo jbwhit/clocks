@@ -1,4 +1,5 @@
 import math
+import re
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
@@ -12,6 +13,7 @@ from matplotlib.collections import LineCollection, PathCollection
 from matplotlib.colors import to_rgba
 from matplotlib.lines import Line2D
 
+from clocks import _reach_figure
 from clocks._population_study import (
     PopulationStudy,
     load_population_study,
@@ -32,8 +34,9 @@ from clocks._reach_figure import (
     reach_verdict_sentence,
 )
 from clocks._reliability import RELIABILITY_RANGE_STRATUM_EDGES, load_manifest
-from clocks._scenarios import ECHO_R_HEAD
+from clocks._scenarios import ECHO_R_HEAD, build_head_lattice
 from clocks._style import THEMES, style
+from clocks.types import ClockArray
 
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
 
@@ -268,7 +271,13 @@ def test_verdict_needs_a_strict_majority() -> None:
         f"was {first.lower:.2f} to {first.upper:.2f} head circumradii, "
         "where 64 of 64 passed,"
     ) in reach_verdict_sentence(study)
-    with pytest.raises(ValueError, match="majority"):
+    with pytest.raises(
+        ValueError,
+        match=(
+            "no range band has a majority of cases passing: 32 of 64, 32 of 64, "
+            "0 of 64, 0 of 64, 0 of 64, 0 of 64 passed"
+        ),
+    ):
         reach_verdict_sentence(study_with_counts((32, 32, 0, 0, 0, 0)))
 
 
@@ -283,27 +292,82 @@ def test_population_mass_sentence_raises_when_false(
             "mass": {**population["mass"], "bounds": (0.02, 0.12)},
         },
     }
-    with pytest.raises(ValueError, match="midpoint"):
+    guess = (0.02 + 0.12) / 2
+    with pytest.raises(
+        ValueError,
+        match=re.escape(
+            f"the midpoint mass guess {guess!r} fails at a population bound: it is "
+            "more than the mass tolerance 0.04 from one of 0.02 and 0.12"
+        ),
+    ):
         population_mass_sentence(release, wide)
 
+
+def test_population_mass_sentence_counts_the_position_threshold_as_passing() -> None:
+    """A case exactly on the position threshold passes on position, as the
+    scorer's inclusive rule has it; failing on mass, it is the counterexample
+    the sentence refuses, and the message gives both errors and tolerances."""
     truth = MANIFEST["cases"][7]
     x, y, z = truth["position"]
-    study = _study_with_mean(7, [x + 0.25, y, z, truth["mass"] + 0.05])
-    with pytest.raises(ValueError, match=truth["case_id"]):
+    study = _study_with_mean(7, [x + 1.0, y, z, truth["mass"] + 0.05])
+    case = study.cases[7]
+    assert case.position_error == 1.0  # exactly the tolerance
+    assert study.header["acceptance"]["position_error_max"] == 1.0
+    assert case.mass_error > study.header["acceptance"]["mass_error_max"] == 0.04
+    with pytest.raises(
+        ValueError,
+        match=(
+            rf"case {re.escape(truth['case_id'])} passed on position \(error 1\.0, "
+            rf"tolerance 1\.0\) but failed on mass \(error {case.mass_error!r}, "
+            r"tolerance 0\.04\)"
+        ),
+    ):
         population_mass_sentence(study, MANIFEST)
 
 
 def test_band_passes_needs_equal_bands(release: PopulationStudy) -> None:
     unequal = replace(release, cases=release.cases[1:])
-    with pytest.raises(ValueError, match="same size"):
+    sizes = [band.n for band in stratum_summary(unequal)]
+    assert len(set(sizes)) == 2
+    with pytest.raises(
+        ValueError,
+        match=re.escape(f"the range bands must all have the same size, not {sizes}"),
+    ):
         band_passes_sentence(unequal)
 
 
 def test_band_passes_needs_one_clock_spacing(release: PopulationStudy) -> None:
     acceptance = {**release.header["acceptance"], "position_error_max": 2.0}
     other = replace(release, header={**release.header, "acceptance": acceptance})
-    with pytest.raises(ValueError, match="one clock spacing"):
+    with pytest.raises(
+        ValueError,
+        match=r"tolerance, 2\.0, must be one clock spacing, 1\.0$",
+    ):
         band_passes_sentence(other)
+
+
+def test_one_clock_spacing_is_the_head_lattices(
+    release: PopulationStudy, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ "One clock spacing" is measured on the head lattice, not assumed to be
+    1: with a lattice twice as wide, the release's tolerance of 1 is no longer
+    one spacing, and a tolerance of 2 is."""
+    assert _reach_figure.clock_spacing() == 1.0
+    assert release.header["acceptance"]["position_error_max"] == 1.0
+
+    def wide_lattice() -> ClockArray:
+        lattice = build_head_lattice()
+        return ClockArray(positions=2.0 * lattice.positions, track_offset=0.0)
+
+    monkeypatch.setattr(_reach_figure, "build_head_lattice", wide_lattice)
+    assert _reach_figure.clock_spacing() == 2.0
+    with pytest.raises(
+        ValueError, match=r"tolerance, 1\.0, must be one clock spacing, 2\.0$"
+    ):
+        band_passes_sentence(release)
+    acceptance = {**release.header["acceptance"], "position_error_max": 2.0}
+    other = replace(release, header={**release.header, "acceptance": acceptance})
+    assert "at most 2 in model units (one clock spacing," in band_passes_sentence(other)
 
 
 @pytest.mark.parametrize("theme", THEMES)

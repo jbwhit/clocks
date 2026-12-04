@@ -125,11 +125,23 @@ def summarize(results: list[dict]) -> list[dict]:
 
 
 def lost_sentence(study: Mapping[str, Any]) -> str:
-    """Report the rise in position uncertainty and farthest-range coverage."""
+    """Report the rise in position uncertainty and farthest-range coverage.
+
+    The sentence says the uncertainty "grows about N-fold", so a ratio that
+    prints as less than 2-fold is refused: no growth, a fall, or a rise that
+    would read "about 1-fold".
+    """
     results = study["results"]
     summary = summarize(results)
     closest, farthest = summary[0], summary[-1]
     spread_ratio = farthest["med_pos_std"] / closest["med_pos_std"]
+    if float(f"{spread_ratio:.0f}") < 2:
+        raise ValueError(
+            "the median position uncertainty does not grow at least about 2-fold "
+            f"from the closest range to the farthest: its ratio is {spread_ratio!r} "
+            f"({closest['med_pos_std']!r} at {closest['range_r']:g} circumradii, "
+            f"{farthest['med_pos_std']!r} at {farthest['range_r']:g})"
+        )
     farthest_range = farthest["range_r"]
     covered = sum(
         run["covered_3sigma"] for run in results if run["range_r"] == farthest_range

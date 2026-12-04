@@ -198,7 +198,9 @@ def test_horizon_sentence() -> None:
     # 1.2e11; the exterior bound is the Sun's surface, where the term is
     # 4.39e-26, 2.3e7 times beneath the floor
     assert math.floor(math.log10(horizon / BASELINE)) == 11
-    assert _coda.solar_surface_curvature() == pytest.approx(surface, rel=1e-12)
+    # abs=0: the default absolute tolerance, 1e-12, would accept any value
+    # near 4e-26, zero included
+    assert _coda.solar_surface_curvature() == pytest.approx(surface, rel=1e-12, abs=0)
     assert math.floor(math.log10(FLOOR / surface)) == 7
     assert horizon_sentence() == (
         "Setting the static solar gradient against the "

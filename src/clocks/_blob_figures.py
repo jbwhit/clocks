@@ -45,7 +45,7 @@ def twin_gap_sentence(replay: Replay) -> str:
     d = abs(gaps[i])
     x = clock_positions[i, 0]
     n = clock_positions.shape[0]
-    j = np.linalg.norm(gaps)
+    j = joint_gap(replay)
     return (
         "The largest gap between the two profiles’ noise-free rates at any one "
         f"clock is about {d:.2f} noise standard deviations, at the clock at "

@@ -218,6 +218,41 @@ def test_lost_sentence_counts_coverage_at_the_farthest_range(
     assert "11 of the 12 runs." in clocks._echo_study.lost_sentence(study)
 
 
+@pytest.mark.parametrize(
+    ("ratio", "fold"),
+    [
+        pytest.param(0.5, None, id="a_fall"),
+        pytest.param(1.0, None, id="no_growth"),
+        pytest.param(1.4, None, id="growth_that_prints_as_one_fold"),
+        pytest.param(1.6, "2", id="growth_that_prints_as_two_fold"),
+        pytest.param(3.0, "3", id="threefold"),
+    ],
+)
+def test_lost_sentence_says_grows_only_of_growth(
+    committed_study: dict[str, Any], ratio: float, fold: str | None
+) -> None:
+    """The farthest range's spreads are set to ``ratio`` times the closest
+    range's median: "grows about N-fold" is printed only when N is at least
+    two, and anything less is refused with the ratio in the message."""
+    study = deepcopy(committed_study)
+    results = study["results"]
+    closest_range = min(run["range_r"] for run in results)
+    farthest_range = max(run["range_r"] for run in results)
+    closest = median(
+        run["pos_std"] for run in results if run["range_r"] == closest_range
+    )
+    for run in results:
+        if run["range_r"] == farthest_range:
+            run["pos_std"] = ratio * closest
+
+    if fold is None:
+        with pytest.raises(ValueError, match=rf"does not grow.*ratio is {ratio!r} "):
+            clocks._echo_study.lost_sentence(study)
+    else:
+        sentence = clocks._echo_study.lost_sentence(study)
+        assert f"uncertainty grows about {fold}-fold, and" in sentence
+
+
 def test_range_mass_sentence_on_the_committed_study(
     committed_study: dict[str, Any],
 ) -> None:
@@ -236,13 +271,17 @@ def test_range_mass_sentence_on_the_committed_study(
     assert "0.0025" in sentence
 
 
+@pytest.mark.parametrize("index", [0, 1, -1], ids=["first", "second", "last"])
 def test_range_mass_sentence_checks_the_truth_against_every_run(
-    committed_study: dict[str, Any],
+    committed_study: dict[str, Any], index: int
 ) -> None:
+    """An early run is edited as well as the last: a check of the last run
+    alone would pass an edit of the last run."""
     study = deepcopy(committed_study)
-    study["results"][-1]["mean"][3] += 0.01
+    study["results"][index]["mean"][3] += 0.01
+    edited = index % len(study["results"])
 
-    with pytest.raises(ValueError, match="mass_error.*ECHO_M_TRUE"):
+    with pytest.raises(ValueError, match=rf"result {edited} mass_error.*ECHO_M_TRUE"):
         clocks._echo_study.range_mass_sentence(study)
 
 

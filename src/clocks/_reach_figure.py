@@ -11,7 +11,7 @@ from numpy.typing import NDArray
 
 from clocks._population_study import PopulationStudy, stratum_summary
 from clocks._reliability import RELIABILITY_RANGE_STRATUM_EDGES
-from clocks._scenarios import ECHO_R_HEAD
+from clocks._scenarios import ECHO_R_HEAD, build_head_lattice
 
 if TYPE_CHECKING:
     from matplotlib.figure import Figure
@@ -180,15 +180,32 @@ def _acceptance_limits(study: PopulationStudy) -> tuple[float, float]:
     )
 
 
+def clock_spacing() -> float:
+    """The distance between neighbouring clocks of the head lattice."""
+    positions = build_head_lattice().positions
+    apart = np.linalg.norm(positions[:, None, :] - positions[None, :, :], axis=2)
+    return float(apart[apart > 0].min())
+
+
 def band_passes_sentence(study: PopulationStudy) -> str:
-    """State the pass counts and the scorer's two thresholds."""
+    """State the pass counts and the scorer's two thresholds.
+
+    The sentence calls the position tolerance "one clock spacing", so a
+    tolerance other than the head lattice's spacing is refused.
+    """
     p, m = _acceptance_limits(study)
-    if p != 1.0:
-        raise ValueError("the position error tolerance must be one clock spacing")
+    spacing = clock_spacing()
+    if p != spacing:
+        raise ValueError(
+            f"the position error tolerance, {p!r}, must be one clock spacing, "
+            f"{spacing!r}"
+        )
     bands = stratum_summary(study)
     n = bands[0].n
     if any(b.n != n for b in bands):
-        raise ValueError("the range bands must all have the same size")
+        raise ValueError(
+            f"the range bands must all have the same size, not {[b.n for b in bands]}"
+        )
     *first, last = (str(b.successes) for b in bands)
     counts = ", ".join(first) + f" and {last}"
     q = p / ECHO_R_HEAD
@@ -229,7 +246,10 @@ def reach_verdict_sentence(study: PopulationStudy) -> str:
     bands = band_errors(study)
     farthest = next((b for b in reversed(bands) if 2 * b.successes > b.n), None)
     if farthest is None:
-        raise ValueError("no range band has a majority of cases passing")
+        counts = ", ".join(f"{b.successes} of {b.n}" for b in bands)
+        raise ValueError(
+            f"no range band has a majority of cases passing: {counts} passed"
+        )
     largest = max(b.direction[1] for b in bands)
     return (
         "In this sample, the farthest band in which most cases passed was "
@@ -249,12 +269,17 @@ def population_mass_sentence(
     guess = (lo + hi) / 2
     p, m = _acceptance_limits(study)
     if max(guess - lo, hi - guess) > m:
-        raise ValueError("the midpoint mass guess fails at a population bound")
+        raise ValueError(
+            f"the midpoint mass guess {guess!r} fails at a population bound: it "
+            f"is more than the mass tolerance {m!r} from one of {lo!r} and {hi!r}"
+        )
     rejected = [case for case in study.cases if case.mass_error > m]
     for case in rejected:
         if case.position_error <= p:
             raise ValueError(
-                f"case {case.case_id} passed on position but failed on mass"
+                f"case {case.case_id} passed on position (error "
+                f"{case.position_error!r}, tolerance {p!r}) but failed on mass "
+                f"(error {case.mass_error!r}, tolerance {m!r})"
             )
     return (
         f"In the population study, a fixed guess of {guess:.2f}, halfway between "
