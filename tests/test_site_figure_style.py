@@ -2027,7 +2027,10 @@ def _sentences_echolocation(replay: Replay) -> list[str]:
     # near 1e-2)
     contrasts = contrast_matrix(displayed.shape[1])
     np.testing.assert_allclose(
-        replay.arrays["filter_observations"], displayed @ contrasts.T, atol=1e-12
+        replay.arrays["filter_observations"],
+        displayed @ contrasts.T,
+        rtol=0,
+        atol=1e-12,
     )
     traces = COUNT[len(replay.meta["param_names"])]
     return [
