@@ -9,12 +9,6 @@ from pathlib import Path
 from statistics import median
 
 import pytest
-from test_site_figure_style import (
-    _ATX_HEADING,
-    _plain_section_blocks,
-    _raw_blocks,
-    _read_count,
-)
 
 from clocks import _blob_figures
 from clocks._demos import demo_model_comparison
@@ -327,33 +321,28 @@ def test_range_study_provenance_names_its_source() -> None:
     assert "range-study PNG" not in page
 
 
-# The readers of tests/test_site_figure_style.py, imported so that both files
-# read the page one way. ``_plain_section_blocks`` is the body prose under one
-# heading, outside every fenced block, of a page that is plain throughout, and
-# ``_read_count`` counts a phrase as it is read, whatever its capitals,
-# emphasis, entities or links.
-CI_HEADING = "## CI"
-FIGURES_HEADING = "## Where the figures come from {#sec-figures}"
+# The tests below pin the wording of two passages of the page's source, and
+# its front matter. Where the rendered page shows each passage, and that it
+# shows it once, is the rendered-site check's to establish (``EXPECTED_CLAIMS``
+# in scripts/check_site_figures.py, tested in tests/test_check_site_claims.py):
+# nothing here decides what a reader is shown.
 SITE_YML_ITEM = "- [`site.yml`]"
 REPLAY_DATA = "**Replay data.**"
 
 
-def _own_block(page: str, heading: str, start: str) -> str:
-    """The one block of the page's body prose under ``heading`` that starts
-    with ``start``: a copy in another section, in a fenced example or in a
-    cell's options is none, and neither is one on a page that hides text."""
-    blocks = _plain_section_blocks(page, heading)
-    found = [block for block in blocks if block.startswith(start)]
-    assert len(found) == 1, f"{len(found)} blocks under {heading!r} start {start!r}"
+def _source_block(page: str, start: str) -> str:
+    """The one block of the page's source that starts with ``start``, its
+    white space folded. A block is what blank lines, or the start of a list
+    item, set apart, wherever it stands: so a second block with that start,
+    in an example or anywhere else, fails here rather than being told apart."""
+    blocks = re.split(r"\n[ \t]*\n|\n(?=- )", page)
+    found = [
+        folded
+        for folded in (" ".join(block.split()) for block in blocks)
+        if folded.startswith(start)
+    ]
+    assert len(found) == 1, f"{len(found)} blocks start {start!r}"
     return found[0]
-
-
-def _check_read(page: str, phrase: str, times: int) -> None:
-    """``phrase`` must be read ``times`` times on the whole page, in or out
-    of a fence (``_raw_blocks``), in any capitals or emphasis, with a word of
-    it a link or not."""
-    count = _read_count(_raw_blocks(page), phrase)
-    assert count == times, f"{phrase!r} is read {count} times, not {times}"
 
 
 def _edited(page: str, *swaps: tuple[str, str]) -> str:
@@ -362,10 +351,6 @@ def _edited(page: str, *swaps: tuple[str, str]) -> str:
         assert page.count(old) == 1, old
         page = page.replace(old, new)
     return page
-
-
-def _in_an_example(passage: str) -> str:
-    return f"~~~markdown\n\n{passage.strip()}\n\n~~~\n"
 
 
 def _listed_plots() -> dict[str, int]:
@@ -404,11 +389,9 @@ def _deploy_item() -> str:
 
 
 def _check_deploy_item(page: str) -> None:
-    """The CI section's one ``site.yml`` item is the pinned text, whole, and
-    no other text on the page says what is redrawn at deploy time."""
-    item = _own_block(page, CI_HEADING, SITE_YML_ITEM)
+    """The page's one ``site.yml`` item is the pinned text, whole."""
+    item = _source_block(page, SITE_YML_ITEM)
     assert item == _deploy_item(), f"the site.yml item is {item!r}"
-    _check_read(page, "redrawn at deploy time", 1)
 
 
 def test_deploy_sentence_says_how_each_figure_is_redrawn() -> None:
@@ -425,189 +408,24 @@ def test_deploy_sentence_says_how_each_figure_is_redrawn() -> None:
     assert "range-study PNG" not in page
 
 
-def _raw_site_yml_item(page: str) -> str:
-    """The ``site.yml`` item as the page writes it, lines and all."""
-    found = re.search(r"^- \[`site\.yml`\].*?\n(?=- \[`site-check)", page, re.M | re.S)
-    assert found is not None
-    return found.group(0)
-
-
-DEPLOY_EDITS = (
-    "shown_only_in_an_example",
-    "wrong_beside_a_right_example",
-    "moved_out_of_its_section",
-    "a_second_item",
-    "a_second_claim_in_bold",
-    "a_second_claim_in_a_reference_link",
-    "a_second_claim_in_a_collapsed_link",
-    "a_second_claim_in_a_shortcut_link",
-    "a_second_claim_in_a_titled_link",
-    "its_section_in_a_comment",
-    "its_section_in_an_example",
-)
-
-
-@pytest.mark.parametrize("edit", DEPLOY_EDITS)
-def test_the_deploy_item_must_be_the_pages_own_text(edit: str) -> None:
-    """Only this catches the deploy binder accepting the pinned item from an
-    example fence or from another section while the CI list says something
-    else, or missing a second item or a second claim that differs in capitals
-    and emphasis or has a link among its words, or reading the item from a
-    section that a comment or an example opened above its heading hides."""
-    page = _reproducibility_page()
-    item = _raw_site_yml_item(page)
-    figures = f"\n{FIGURES_HEADING}\n"
-    with_example = (figures, f"\n{_in_an_example(item)}{figures}")
-    copied = "- The `site.yml` workflow copies every figure from a committed image.\n"
-    second_item = f"{SITE_YML_ITEM}(site.yml) copies every figure from an image.\n"
-    ci = f"\n{CI_HEADING}\n"
-    twice = "'redrawn at deploy time' is read 2 times, not 1"
-
-    def second(deploy: str, label: str) -> tuple[str, str]:
-        """A second claim under the CI list, its "deploy" written ``deploy``,
-        with a definition for ``label`` under it."""
-        claim = f"**Redrawn at {deploy} time**, every figure is copied."
-        definition = f"{label}: https://github.com/jbwhit/clocks/actions"
-        return figures, f"\n{claim}\n\n{definition}\n{figures}"
-
-    no_item = f"0 blocks under {CI_HEADING!r} start {SITE_YML_ITEM!r}"
-    edited, message = {
-        "shown_only_in_an_example": (
-            _edited(page, (item, copied), with_example),
-            no_item,
-        ),
-        "wrong_beside_a_right_example": (
-            _edited(page, ("the six animations", "the seven animations"), with_example),
-            "the site.yml item is ",
-        ),
-        "moved_out_of_its_section": (
-            _edited(
-                page, (item, copied), (f"\n{CI_HEADING}\n", f"\n{item}\n{CI_HEADING}\n")
-            ),
-            no_item,
-        ),
-        "a_second_item": (
-            _edited(page, (item, f"{item}{second_item}")),
-            f"2 blocks under {CI_HEADING!r} start {SITE_YML_ITEM!r}",
-        ),
-        "a_second_claim_in_bold": (
-            _edited(
-                page,
-                (
-                    figures,
-                    f"\n**Redrawn at deploy time**, every figure is copied.\n{figures}",
-                ),
-            ),
-            twice,
-        ),
-        "a_second_claim_in_a_reference_link": (
-            _edited(page, second("[deploy][workflow]", "[workflow]")),
-            twice,
-        ),
-        "a_second_claim_in_a_collapsed_link": (
-            _edited(page, second("[deploy][]", "[deploy]")),
-            twice,
-        ),
-        "a_second_claim_in_a_shortcut_link": (
-            _edited(page, second("[deploy]", "[deploy]")),
-            twice,
-        ),
-        "a_second_claim_in_a_titled_link": (
-            _edited(page, second('[deploy](https://example.org "Actions")', "[x]")),
-            twice,
-        ),
-        "its_section_in_a_comment": (
-            _edited(page, (ci, f"\n<!--\n{ci}"), (figures, f"\n-->\n{figures}")),
-            "an HTML comment hides text from the reader",
-        ),
-        "its_section_in_an_example": (
-            _edited(page, (ci, f"\n~~~markdown\n{ci}"), (figures, f"\n~~~\n{figures}")),
-            f"0 heading lines {CI_HEADING!r}",
-        ),
-    }[edit]
-
-    with pytest.raises(AssertionError, match=re.escape(message)):
-        _check_deploy_item(edited)
-
-
-# A second claim whose "deploy" is a link with a title or destination that
-# holds a closing bracket. Pandoc shows only "deploy" for each (measured).
-LINKS_WITH_A_BRACKET = {
-    "a_quoted_title": '[deploy](https://example.org "Step 1) Build")',
-    "a_single_quoted_title": "[deploy](https://example.org 'Step 1) Build')",
-    "a_bracketed_title": "[deploy](https://example.org (Step 1\\) Build))",
-    "an_angled_destination": '[deploy](<https://example.org/a)b> "Build")',
-    "a_title_on_the_next_line": '[deploy](https://example.org\n"Step 1) Build")',
-    "quotes_in_a_title": '[deploy](https://example.org "a "b" c) d")',
-}
-
-
 @pytest.mark.parametrize(
-    "deploy", list(LINKS_WITH_A_BRACKET.values()), ids=list(LINKS_WITH_A_BRACKET)
+    ("old", "new", "message"),
+    [
+        ("the six animations", "the seven animations", "the site.yml item is "),
+        ("Search, the ridge figure on", "Search, the figure on", "item is "),
+        (
+            "- [`site-check.yml`]",
+            "- [`site.yml`](site.yml) copies every figure.\n- [`site-check.yml`]",
+            f"2 blocks start {SITE_YML_ITEM!r}",
+        ),
+        ("- [`site.yml`]", "- [The deploy workflow]", "0 blocks start "),
+    ],
+    ids=["a_wrong_count", "a_figure_unnamed", "a_second_item", "no_item"],
 )
-def test_a_second_deploy_claim_is_read_through_a_links_title(deploy: str) -> None:
-    """Only this catches a second claim passing because the link among its
-    words has a closing bracket inside its title or destination, where a
-    reader that stops at the first bracket leaves the rest of the title
-    between the words."""
-    page = _reproducibility_page()
-    figures = f"\n{FIGURES_HEADING}\n"
-    claim = f"**Redrawn at {deploy} time**, every figure is copied."
-    edited = _edited(page, (figures, f"\n{claim}\n{figures}"))
-
-    message = "'redrawn at deploy time' is read 2 times, not 1"
+def test_the_deploy_item_is_pinned_whole(old: str, new: str, message: str) -> None:
+    edited = _edited(_reproducibility_page(), (old, new))
     with pytest.raises(AssertionError, match=re.escape(message)):
         _check_deploy_item(edited)
-
-
-# A heading put above the pinned item, in each way Pandoc reads one (measured):
-# the item then belongs to that heading's section and has left CI.
-HEADINGS_ABOVE_THE_ITEM = {
-    "one_space": "## Local runs",
-    "two_spaces": "##  Local runs",
-    "a_tab": "##\tLocal runs",
-    "closing_hashes": "## Local runs ##",
-    "no_title": "##",
-    "a_higher_level": "# Local runs",
-}
-
-
-@pytest.mark.parametrize(
-    "heading",
-    list(HEADINGS_ABOVE_THE_ITEM.values()),
-    ids=list(HEADINGS_ABOVE_THE_ITEM),
-)
-def test_the_deploy_item_under_another_heading_has_left_ci(heading: str) -> None:
-    """Only this catches the deploy binder reading the pinned item as CI's
-    when a heading above it, however its hashes are spaced, has started
-    another section."""
-    assert _ATX_HEADING.fullmatch(heading)
-    page = _reproducibility_page()
-    item = _raw_site_yml_item(page)
-    edited = _edited(page, (item, f"\n{heading}\n\n{item}"))
-
-    message = f"0 blocks under {CI_HEADING!r} start {SITE_YML_ITEM!r}"
-    with pytest.raises(AssertionError, match=re.escape(message)):
-        _check_deploy_item(edited)
-
-
-def test_the_rendered_claims_are_the_source_pages() -> None:
-    """Only this catches a phrase of the rendered-site check
-    (``EXPECTED_CLAIMS``) that the page's source does not hold where the
-    check will look: it would fail no test here, only the site check after
-    the next render. Each phrase is read in the source as often as the
-    rendered page must show it, and once in its home."""
-    page = _reproducibility_page()
-    claims = check_site_figures.EXPECTED_CLAIMS["reproduce/reproducibility.html"]
-    assert {claim.home for claim in claims} == {"", "ci"}
-    ci = _plain_section_blocks(page, CI_HEADING)
-    homes = {
-        "ci": [block for block in ci if block.startswith("- ")],
-        "": [_own_block(page, FIGURES_HEADING, REPLAY_DATA)],
-    }
-    for claim in claims:
-        _check_read(page, claim.phrase, claim.shown)
-        assert _read_count(homes[claim.home], claim.phrase) == 1, claim.phrase
 
 
 # How many of each page's plots the deploy bullet files under each source, in
@@ -669,29 +487,14 @@ REPLAY_DATA_ENDING = (
     "[Two Hidden Masses](../story/two-hidden-masses.qmd) draws the "
     "`demo_multi_mass` archive's final cloud and its reflection."
 )
-# How often the page reads each figure's name. The pinned ending names the
-# surviving-worlds, ridge and label-switching figures once each and reads
-# "twin" three times ("twin-profile", "a twin profile", ``TWIN_PROFILE``); the
-# deploy item, pinned whole by its own test, names the last three once more.
-# A sentence about one of them anywhere else on the page, the start of the
-# Replay data paragraph included, makes its count one too many.
-REPLAY_DATA_READINGS = (
-    ("surviving-worlds", 1),
-    ("twin", 4),
-    ("ridge", 2),
-    ("label-switching", 2),
-)
 
 
 def _check_replay_data(page: str) -> None:
-    """The figure-provenance section's one paragraph that starts "**Replay
-    data.**" ends with the pinned passage, so nothing after it can take it
-    back, and no other text on the page speaks of the figures it adds."""
-    paragraph = _own_block(page, FIGURES_HEADING, REPLAY_DATA)
+    """The page's one paragraph that starts "**Replay data.**" ends with the
+    pinned passage, so nothing after it in the paragraph can take it back."""
+    paragraph = _source_block(page, REPLAY_DATA)
     ending = paragraph[-len(REPLAY_DATA_ENDING) :]
     assert ending == REPLAY_DATA_ENDING, f"the Replay data paragraph ends {ending!r}"
-    for phrase, times in REPLAY_DATA_READINGS:
-        _check_read(page, phrase, times)
 
 
 def test_replay_data_paragraph_names_the_story_page_figures() -> None:
@@ -708,108 +511,114 @@ def test_replay_data_paragraph_names_the_story_page_figures() -> None:
     assert "exact posterior" not in page
 
 
-def _raw_replay_data_paragraph(page: str) -> str:
-    """The Replay data paragraph as the page writes it, lines and all."""
-    found = re.search(r"^\*\*Replay data\.\*\*.*?\n(?=\n)", page, re.M | re.S)
-    assert found is not None
-    return found.group(0)
-
-
-REPLAY_DATA_EDITS = (
-    "shown_only_in_an_example",
-    "wrong_beside_a_right_example",
-    "a_second_twin_profile_claim",
-    "a_ridge_sentence_before_the_ending",
-    "a_second_label_switching_claim",
-    "a_ridge_claim_in_a_caption",
-    "a_label_switching_claim_in_a_reference_link",
-    "its_section_in_a_comment",
-)
-
-
-@pytest.mark.parametrize("edit", REPLAY_DATA_EDITS)
-def test_the_replay_data_passage_must_be_the_pages_own_text(edit: str) -> None:
-    """Only this catches the Replay data binder accepting the pinned passage
-    from an example fence while the paragraph says something else, or missing
-    a second, conflicting sentence about one of the three figures it adds, in
-    the body or in a caption, or with a link among its words, or reading the
-    paragraph from a section that a comment opened above its heading hides."""
-    page = _reproducibility_page()
-    paragraph = _raw_replay_data_paragraph(page)
-    after = "\nThe density demo samples a uniform box"
-    figures = f"\n{FIGURES_HEADING}\n"
-    population = "\n### Echolocation population study {#sec-population-study}\n"
-    with_example = (after, f"\n{_in_an_example(paragraph)}{after}")
-    wrong_archive = (
-        "`demo_multi_mass` archive's final cloud and its reflection.",
-        "`demo_multi_mass_2d` archive's final cloud.",
-    )
-    edited, message = {
-        "shown_only_in_an_example": (
-            _edited(
-                page, (REPLAY_DATA, "**Replay files.**"), wrong_archive, with_example
-            ),
-            f"0 blocks under {FIGURES_HEADING!r} start {REPLAY_DATA!r}",
-        ),
-        "wrong_beside_a_right_example": (
-            _edited(page, wrong_archive, with_example),
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        (
+            "`demo_multi_mass` archive's final cloud and its reflection.",
+            "`demo_multi_mass_2d` archive's final cloud.",
             "the Replay data paragraph ends ",
         ),
-        "a_second_twin_profile_claim": (
-            _edited(
-                page,
-                (after, f"\nThe **Twin-profile figure** reads no archive.\n{after}"),
-            ),
-            "'twin' is read 5 times, not 4",
+        (
+            "final cloud and its reflection.\n",
+            "final cloud and its reflection. It is drawn by hand.\n",
+            "the Replay data paragraph ends ",
         ),
-        "a_ridge_sentence_before_the_ending": (
-            _edited(
-                page,
-                (
-                    "rate. The surviving-worlds figure on\n",
-                    "rate. The ridge's first cloud is drawn before any observation.\n"
-                    "The surviving-worlds figure on\n",
-                ),
-            ),
-            "'ridge' is read 3 times, not 2",
-        ),
-        "a_second_label_switching_claim": (
-            _edited(page, (after, f"\n*Label switching* is drawn by hand.\n{after}")),
-            "'label-switching' is read 3 times, not 2",
-        ),
-        "a_ridge_claim_in_a_caption": (
-            _edited(
-                page,
-                (
-                    "#| fig-cap:\n",
-                    '#| fig-cap:\n#|   - "The ridge is drawn by hand."\n',
-                ),
-            ),
-            "'ridge' is read 3 times, not 2",
-        ),
-        "a_label_switching_claim_in_a_reference_link": (
-            _edited(
-                page,
-                (
-                    after,
-                    "\n[Label][plots] switching is drawn by hand.\n\n"
-                    f"[plots]: https://example.org\n{after}",
-                ),
-            ),
-            "'label-switching' is read 3 times, not 2",
-        ),
-        "its_section_in_a_comment": (
-            _edited(
-                page,
-                (figures, f"\n<!--\n{figures}"),
-                (population, f"\n-->\n{population}"),
-            ),
-            "an HTML comment hides text from the reader",
-        ),
-    }[edit]
-
+        (REPLAY_DATA, "**Replay files.**", "0 blocks start "),
+    ],
+    ids=["a_wrong_archive", "a_sentence_after_it", "no_paragraph"],
+)
+def test_the_replay_data_passage_is_pinned_whole(
+    old: str, new: str, message: str
+) -> None:
+    edited = _edited(_reproducibility_page(), (old, new))
     with pytest.raises(AssertionError, match=re.escape(message)):
         _check_replay_data(edited)
+
+
+# The keys Reproducibility's front matter may set. Any other can change what
+# the page shows without a word of its body changing: ``css``, ``theme``,
+# ``header-includes`` and ``include-in-header`` bring in style rules,
+# ``format`` holds any of them, and so on. The rendered-site check refuses a
+# style or stylesheet the site does not have; this fails first, in the suite.
+FRONT_MATTER_KEYS = {"title"}
+
+
+def _front_matter_keys(page: str) -> list[str]:
+    """The keys of the page's front matter: the lines from its first, which
+    is ``---``, to the next ``---`` or ``...``.
+
+    A blank line or a ``#`` comment sets nothing. Every other line must be a
+    key at column 0 with its value on the same line, so nothing nested or
+    continued is read past: each such line fails.
+    """
+    lines = page.split("\n")
+    assert lines[0] == "---", "the page does not open with front matter"
+    ends = [n for n, line in enumerate(lines[1:], 1) if line in ("---", "...")]
+    assert ends, "the front matter is not closed"
+    keys = []
+    for line in lines[1 : ends[0]]:
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        found = re.fullmatch(r"([A-Za-z_][\w-]*):(?: .*)?", line)
+        assert found is not None, f"front matter line {line!r} is not `key: value`"
+        keys.append(found.group(1))
+    return keys
+
+
+def test_reproducibility_front_matter_sets_only_allowed_keys() -> None:
+    keys = _front_matter_keys(_reproducibility_page())
+    assert keys and set(keys) <= FRONT_MATTER_KEYS, keys
+
+
+def test_front_matter_keys_tolerate_a_comment_and_a_blank_line() -> None:
+    page = '---\n# The name.\ntitle: "Reproducibility"  # as listed\n\n  # more\n---\n'
+    assert _front_matter_keys(page) == ["title"]
+
+
+def test_front_matter_keys_are_of_the_leading_block_only() -> None:
+    """The limit: Pandoc also reads a metadata block further down the page,
+    and this does not. What such a block brings into the page's head, the
+    rendered-site check refuses."""
+    page = "---\ntitle: x\n...\n\n## CI\n\n---\ncss: hide.css\n---\n"
+    assert _front_matter_keys(page) == ["title"]
+
+
+@pytest.mark.parametrize(
+    ("front_matter", "found"),
+    [
+        ('title: "Reproducibility"\ncss: hide.css\n', ["title", "css"]),
+        ("header-includes: <style>#ci{display:none}</style>\n", ["header-includes"]),
+        ("title: x\ninclude-in-header:\n", ["title", "include-in-header"]),
+        ("title: x\ntheme: [cosmo, hide.scss]\n", ["title", "theme"]),
+    ],
+    ids=["css", "header_includes", "include_in_header", "theme"],
+)
+def test_front_matter_keys_name_every_key_set(
+    front_matter: str, found: list[str]
+) -> None:
+    keys = _front_matter_keys(f"---\n{front_matter}---\n\n## CI\n")
+    assert keys == found
+    assert not set(keys) <= FRONT_MATTER_KEYS
+
+
+@pytest.mark.parametrize(
+    ("page", "message"),
+    [
+        ("## CI\n\n---\ntitle: x\n---\n", "does not open with front matter"),
+        ("---\ntitle: x\n\n## CI\n", "is not closed"),
+        ("---\ntitle: x\nformat:\n  html:\n    css: y\n---\n", "'  html:'"),
+        ("---\ntitle: x\n  - y\n---\n", "'  - y'"),
+        ('---\n"css": y\n---\n', "'\"css\": y'"),
+        ("---\n{css: y}\n---\n", "'{css: y}'"),
+    ],
+    ids=["not_first", "unclosed", "nested", "a_list", "a_quoted_key", "a_flow_map"],
+)
+def test_front_matter_that_is_not_plain_keys_is_refused(
+    page: str, message: str
+) -> None:
+    with pytest.raises(AssertionError, match=re.escape(message)):
+        _front_matter_keys(page)
 
 
 def test_provenance_section_describes_figures_drawn_at_build_time() -> None:

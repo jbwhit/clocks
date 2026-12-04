@@ -3390,23 +3390,23 @@ POPULATION_DEPARTS = "The implementation departs"
 
 
 def _population_passage_problems(page: str) -> list[str]:
-    """Report each pinned passage that is not the page's own text, once.
-
-    The whole page is read as plain first, and the subsection is the text
-    under its heading (``_section``), so nothing that opens above the
-    subsection, a comment or an example, can hide it or cut it in half.
+    """Report each pinned passage that is not the subsection's own text, once.
 
     ``_population_prose_digits`` takes a passage out wherever it stands, so
     alone it lets one sit in a fenced example while the body says something
     else that holds no digit. Here each passage must be found exactly once,
     outside every fenced block: a passage may hold a whole fence (the
     reproduction command), never lie inside one. And the departures passage
-    must be, whole, the one body paragraph that starts "The implementation
-    departs" (``_plain_blocks``), so a claim added to that paragraph is
-    reported though it holds no digit.
+    must be, whole, the one paragraph outside the fences that starts "The
+    implementation departs", so a claim added to that paragraph is reported
+    though it holds no digit.
+
+    This pins the source's wording and no more. That the rendered page shows
+    the departures paragraph, whole, once and in this subsection, is the
+    rendered-site check's to establish (``EXPECTED_CLAIMS`` in
+    ``scripts/check_site_figures.py``).
     """
-    _plain_blocks(page)
-    subsection = _section(page, POPULATION_HEADING)
+    subsection = _population_subsection(page)
     text = _masked_cells(subsection)
     fences = [block for _, block in _fences(subsection)]
     problems = []
@@ -3424,10 +3424,11 @@ def _population_passage_problems(page: str) -> list[str]:
             for fence in fences
         ):
             problems.append(f"{name!r}: inside a fenced block")
+    paragraphs = re.split(r"\n[ \t]*\n", _masked_fences(subsection))
     departures = [
-        block
-        for block in _plain_blocks(subsection)
-        if block.startswith(POPULATION_DEPARTS)
+        folded
+        for folded in (" ".join(paragraph.split()) for paragraph in paragraphs)
+        if folded.startswith(POPULATION_DEPARTS)
     ]
     if departures != [" ".join(POPULATION_DEPARTURES.split())]:
         problems.append(f"the departures paragraph is {departures!r}")
@@ -3450,7 +3451,6 @@ def test_population_fixed_prose_keeps_numbers_in_the_pinned_passages() -> None:
     subsection = _population_subsection(text)
     assert _population_prose_digits(subsection) == []
     assert _population_passage_problems(text) == []
-    assert _section(text, POPULATION_HEADING).strip() == subsection.strip()
     assert "head circumradii" in subsection
     assert "head radii" not in subsection.casefold()
     assert "It does not estimate population reliability" in text
@@ -3546,33 +3546,6 @@ def test_a_repeated_population_passage_is_reported() -> None:
     end = text.index("\n## Locked Python dependencies")
     text = text[:end] + "\n" + _in_an_example(POPULATION_TIMING) + "\n" + text[end:]
     assert _population_passage_problems(text) == ["'Before the manifest': 2 copies"]
-
-
-POPULATION_WRAPPERS = {
-    # The comment opens above the subsection, under its lead-in paragraph.
-    "a_comment": ("\nTaken together: ", "\n<!--\n\nTaken together: ", "-->\n"),
-    "an_example": ("\nTaken together: ", "\n~~~markdown\n\nTaken together: ", "~~~\n"),
-}
-
-
-@pytest.mark.parametrize(
-    ("old", "new", "close"),
-    list(POPULATION_WRAPPERS.values()),
-    ids=list(POPULATION_WRAPPERS),
-)
-def test_a_hidden_population_subsection_is_refused(
-    old: str, new: str, close: str
-) -> None:
-    """Only this catches the subsection wrapped, from above its heading, in
-    something that hides it: the digit guard and the inherited slice
-    (``_population_subsection``) pass each of these."""
-    text = (SITE / POPULATION_PAGE).read_text(encoding="utf-8")
-    assert text.count(old) == 1
-    end = text.index("\n## Locked Python dependencies")
-    text = (text[:end] + "\n" + close + text[end:]).replace(old, new)
-    assert _population_prose_digits(_population_subsection(text)) == []
-    with pytest.raises(AssertionError):
-        _population_passage_problems(text)
 
 
 @pytest.fixture(
@@ -4662,394 +4635,6 @@ def test_body_paragraphs_need_the_guards_subset(tmp_path: Path) -> None:
     page.write_text("Shown.\n\n<!-- The body says this. -->\n", encoding="utf-8")
     with pytest.raises(AssertionError):
         _body_paragraphs(page)
-
-
-# --- body prose of a page outside the guard's Markdown subset ----------------
-
-# An ATX heading's line, as CommonMark writes it: up to three spaces, one to
-# six hashes, then nothing more, or spaces or tabs and the rest (the title,
-# closing hashes, attributes). Group 1 is the hashes.
-_ATX_HEADING = re.compile(r" {0,3}(#{1,6})(?:[ \t].*)?")
-_HTML_TAG = re.compile(r"</?[A-Za-z][^<>]*>")
-# The fences a plain page may hold: at column 0, three or more backticks or
-# tildes, then nothing, one bare word or one brace group.
-_PLAIN_FENCE = re.compile(r"(`{3,}|~{3,})(?:[\w-]+|\{[^{}`]*\})?")
-
-
-def _heading_levels(lines: Sequence[str]) -> dict[int, int]:
-    """Line number -> level, for each line that is a heading: an ATX line
-    (``_ATX_HEADING``) at the start, under a blank line or under another
-    heading.
-
-    Pandoc, which renders the site, reads the same line under a line of text
-    as more of that text, and reads a second heading straight under a first
-    (both measured with Quarto's Pandoc). Unlike CommonMark it reads no
-    indented line as a heading; ``_plain_blocks`` refuses every indented
-    line, so that difference never decides a section.
-    """
-    levels: dict[int, int] = {}
-    for index, line in enumerate(lines):
-        found = _ATX_HEADING.fullmatch(line)
-        above = lines[index - 1].strip() if index else ""
-        if found and (not above or index - 1 in levels):
-            levels[index] = len(found.group(1))
-    return levels
-
-
-def _section(text: str, heading: str) -> str:
-    """The part of ``text`` under its one heading line ``heading``: from the
-    line after it to the next heading of its level or above, or to the end.
-
-    Headings are those of ``_heading_levels``, read with every fenced block
-    blanked (``_masked_fences``), so a heading shown inside an example is
-    none. The text returned keeps its fences.
-
-    A slice can cut in half what hides text: a comment that opens above the
-    heading leaves only its end in the section. So whoever reads a section
-    reads the whole page first (``_plain_section_blocks``).
-    """
-    lines = _masked_fences(text).split("\n")
-    starts = [0]
-    for line in lines:
-        starts.append(starts[-1] + len(line) + 1)
-    levels = _heading_levels(lines)
-    at = [index for index in levels if lines[index] == heading]
-    assert len(at) == 1, f"{len(at)} heading lines {heading!r}"
-    after = [i for i, level in levels.items() if i > at[0] and level <= levels[at[0]]]
-    return text[starts[at[0] + 1] : starts[after[0]] if after else len(text)]
-
-
-def _plain_section_blocks(page: str, heading: str) -> list[str]:
-    """The body prose under one heading of ``page`` (``_plain_blocks`` of its
-    ``_section``), once the whole page has been read as plain: no section is
-    read from a page that holds, anywhere, something the plain reader
-    refuses."""
-    _plain_blocks(page)
-    return _plain_blocks(_section(page, heading))
-
-
-def _fence_problems(text: str) -> list[str]:
-    """Report each fenced block of ``text`` that Pandoc may not read as
-    ``_fences`` does, which follows CommonMark.
-
-    Pandoc reads no fence that is never closed, none of tildes straight
-    under a line of text, and none whose opening line holds two words (all
-    measured): each such block is shown as text, where ``_fences`` would
-    leave it out. So a plain page's fences are of one form: outside block
-    quotes, at column 0, opened under a blank line by ``_PLAIN_FENCE`` and
-    closed. Raw output (``{=``) could open an element that hides what
-    follows it.
-    """
-    problems = []
-    for depth, block in _fences(text):
-        lines = text[block.start : block.end].split("\n")
-        opener = _PLAIN_FENCE.fullmatch(lines[0])
-        above = text[: block.start].split("\n")[-2:-1]
-        closed = (
-            opener is not None
-            and len(lines) > 1
-            and lines[-1].rstrip().startswith(opener.group(1))
-            and not lines[-1].strip(opener.group(1)[0] + " \t")
-        )
-        if depth or opener is None or "".join(above).strip() or not closed:
-            problems.append(f"a fence Pandoc may read otherwise: {lines[0]!r}")
-        elif block.info.startswith("{="):
-            problems.append(f"a raw block {block.info}")
-    return problems
-
-
-def _plain_blocks(text: str) -> list[str]:
-    """The body prose of ``text`` as a reader meets it, in whitespace-folded
-    blocks: each paragraph, heading and list item, with front matter and
-    every fenced block left out.
-
-    This reads a page outside the guard's Markdown subset, which
-    ``_body_paragraphs`` refuses: Reproducibility has a code span inside a
-    link, heading attributes and a shell example. A fenced block (``_fences``)
-    is left out whole, whatever its info string: a cell with its caption and
-    alt options, or an example. A binder that needs the reader to see a
-    paragraph as the page's own claim looks for it here.
-
-    Pandoc renders the page, and its Markdown is not CommonMark. So what this
-    reads is what the two agree on, and it fails on the rest: a fence of
-    another form (``_fence_problems``); an HTML comment; a line that is
-    indented (but for a list item's two-space continuation), opens or closes
-    a div (``:::``) or starts with ``<``; a heading line or a list item
-    straight under a line of text, or an underline that makes a heading of
-    the line above; and an HTML tag, raw HTML or a shortcode inside a block.
-    Each can hide text, bring in text from elsewhere, or show it as an
-    example or under another heading. An autolink is text and is accepted.
-
-    A part of a page read alone can miss a refusal: see ``_section``. And
-    this reads the source: it does not read a span's attributes, a cell's
-    output, the front matter or a stylesheet, any of which can hide text on
-    the rendered page. The rendered-site check reads that
-    (``EXPECTED_CLAIMS`` in ``scripts/check_site_figures.py``).
-    """
-    assert "<!--" not in text, "an HTML comment hides text from the reader"
-    problems = _fence_problems(text)
-    assert not problems, problems[0]
-    lines = _FRONT_MATTER.sub("", _masked_fences(text)).split("\n")
-    levels = _heading_levels(lines)
-    blocks: list[list[str]] = [[]]
-    in_item = False
-    for index, line in enumerate(lines):
-        under_line = bool(index and lines[index - 1].strip())
-        under_text = under_line and index - 1 not in levels
-        if not line.strip():
-            blocks.append([])
-            in_item = False
-            continue
-        continues = in_item and re.match(r"  \S", line) is not None
-        refused = line.startswith((" ", "\t", ":::", "<"))
-        assert continues or not refused, f"not plain body prose: {line!r}"
-        if index in levels:
-            blocks += [[line], []]
-            in_item = False
-        elif line.startswith("- "):
-            assert in_item or not under_text, f"a list item under text: {line!r}"
-            blocks.append([line])
-            in_item = True
-        else:
-            heading = not continues and _ATX_HEADING.fullmatch(line)
-            assert not heading, f"a heading line under text: {line!r}"
-            underlines = under_line and re.fullmatch(r"=+|-+", line.strip())
-            assert not underlines, f"a heading underlined with {line!r}"
-            blocks[-1].append(line)
-    folded = [" ".join(" ".join(lines).split()) for lines in blocks if lines]
-    for block in folded:
-        assert "`{=" not in block, f"raw HTML in {block!r}"
-        assert "{{<" not in block, f"a shortcode in {block!r}"
-        tag = _HTML_TAG.search(_AUTOLINK.sub(" ", _without_code(block)))
-        assert tag is None, f"an HTML tag in {block!r}"
-    return folded
-
-
-def _raw_blocks(text: str) -> list[str]:
-    """Everything in ``text``, read by a reader or not, split at blank lines:
-    fenced examples, cells with their options and comments among it.
-
-    A count of how often a phrase is read (``_read_count``) takes these, so a
-    second copy counts wherever it sits; reading too much can only fail a
-    count, never pass one.
-    """
-    return [block for block in re.split(r"\n[ \t]*\n", text) if block.strip()]
-
-
-_SECTIONS = (
-    "Before.\n\n## One\n\nFirst.\n\n### Inside {#sec-inside}\n\nSecond.\n\n"
-    "~~~markdown\n## Two\n\nAn example.\n~~~\n\nThird.\n\n## Two\n\nFourth.\n"
-)
-
-
-def test_section_is_the_text_under_its_heading() -> None:
-    example = "~~~markdown\n## Two\n\nAn example.\n~~~\n\n"
-    inside = f"\nSecond.\n\n{example}Third.\n\n"
-    assert _section(_SECTIONS, "### Inside {#sec-inside}") == inside
-    assert _section(_SECTIONS, "## One") == (
-        f"\nFirst.\n\n### Inside {{#sec-inside}}\n{inside}"
-    )
-    # The heading in the example neither opens the section nor counts twice.
-    assert _section(_SECTIONS, "## Two") == "\nFourth.\n"
-
-
-@pytest.mark.parametrize("heading", ["## Three", "## Two"], ids=["none", "two"])
-def test_section_needs_its_heading_exactly_once(heading: str) -> None:
-    with pytest.raises(AssertionError, match="heading lines"):
-        _section(_SECTIONS + "\n## Two\n\nFifth.\n", heading)
-
-
-# Lines that are headings of level two or above, each as Pandoc reads it
-# (measured), and lines that are none or lie deeper.
-ATX_HEADINGS = {
-    "one_space": "## Local runs",
-    "two_spaces": "##  Local runs",
-    "a_tab": "##\tLocal runs",
-    "closing_hashes": "## Local runs ##",
-    "attributes": "## Local runs {#sec-local}",
-    "no_title": "##",
-    "no_title_and_a_space": "## ",
-    "a_higher_level": "# Local runs",
-}
-NOT_CLOSING = {
-    "no_space": "##Local runs",
-    "seven_hashes": "####### Local runs",
-    "a_deeper_level": "### Local runs",
-    "escaped": "\\## Local runs",
-}
-
-
-@pytest.mark.parametrize("line", list(ATX_HEADINGS.values()), ids=list(ATX_HEADINGS))
-def test_an_atx_heading_closes_the_section_above_it(line: str) -> None:
-    """Only this catches a heading the section reader does not know for one:
-    Pandoc starts a new section at it, so an item under it has left the
-    section above, and the reader must not go on past it."""
-    page = f"## One\n\nFirst.\n\n{line}\n\n- An item.\n\n## Two\n\nSecond.\n"
-    assert _section(page, "## One") == "\nFirst.\n\n"
-    assert _plain_section_blocks(page, "## One") == ["First."]
-    assert _plain_blocks(page)[2] == " ".join(line.split())
-
-
-@pytest.mark.parametrize("line", list(NOT_CLOSING.values()), ids=list(NOT_CLOSING))
-def test_a_line_that_is_no_peer_heading_closes_nothing(line: str) -> None:
-    page = f"## One\n\nFirst.\n\n{line}\n\n- An item.\n\n## Two\n\nSecond.\n"
-    assert _section(page, "## One") == f"\nFirst.\n\n{line}\n\n- An item.\n\n"
-
-
-def test_a_heading_is_read_under_a_blank_line_or_another_heading() -> None:
-    """Pandoc reads ``## One`` under a line of text as more of that text, so
-    it neither opens nor closes a section; the plain reader refuses the page
-    rather than guess. A heading straight under a heading is one."""
-    page = "First.\n## One\nstill first.\n\n## One\n\nSecond.\n## Two\n\n## Two\n"
-    assert _section(page, "## One") == "\nSecond.\n## Two\n\n"
-    assert _section("## One\n\nFirst.\n", "## One") == "\nFirst.\n"
-    with pytest.raises(AssertionError, match="a heading line under text"):
-        _plain_blocks(page)
-    stacked = "## One\n## Two\n- An item.\n\n## Three\n"
-    assert _section(stacked, "## One") == ""
-    assert _section(stacked, "## Two") == "- An item.\n\n"
-    assert _plain_blocks(stacked) == ["## One", "## Two", "- An item.", "## Three"]
-
-
-_COMMENTED = "Above.\n\n<!--\n\n## One\n\nHidden.\n\n-->\n\n## Two\n\nShown.\n"
-
-
-def test_a_section_is_read_only_from_a_plain_page() -> None:
-    """Only this catches a section read without its page: the comment opens
-    above the heading, so the section's own text holds no opening mark and
-    reads as plain, while the page shows none of it."""
-    assert _plain_blocks(_section(_COMMENTED, "## One")) == ["Hidden.", "-->"]
-    with pytest.raises(AssertionError, match="an HTML comment"):
-        _plain_section_blocks(_COMMENTED, "## One")
-    with pytest.raises(AssertionError, match="an HTML comment"):
-        _plain_section_blocks(_COMMENTED, "## Two")
-    assert _plain_section_blocks(_SECTIONS, "## Two") == ["Fourth."]
-
-
-PLAIN_FENCES = {
-    "backticks": ("```markdown", "```"),
-    "tildes": ("~~~markdown", "~~~"),
-    "no_info_string": ("~~~", "~~~"),
-    "a_python_cell": ("```{python}", "```"),
-    "longer": ("`````", "`````"),
-    "a_longer_closer": ("~~~", "~~~~~  "),
-}
-
-
-@pytest.mark.parametrize("fence", list(PLAIN_FENCES.values()), ids=list(PLAIN_FENCES))
-def test_plain_blocks_leave_out_every_fenced_block(fence: tuple[str, str]) -> None:
-    opener, closer = fence
-    hidden = f"{opener}\n\nThe example says this.\n\n- So does its item.\n\n{closer}\n"
-    page = (
-        '---\ntitle: "A page"\n---\n\n## A heading {#sec-a}\nThe body says\nthis.\n\n'
-        "- An item\n  goes on.\n- Another.\n\n" + hidden
-    )
-    assert _plain_blocks(page) == [
-        "## A heading {#sec-a}",
-        "The body says this.",
-        "- An item goes on.",
-        "- Another.",
-    ]
-
-
-# Fences that Pandoc reads otherwise than ``_fences`` does, or may: the first
-# three it shows as text (measured), where ``_fences`` would leave them out.
-ODD_FENCES = {
-    "never_closed": "Shown.\n\n~~~markdown\nThe example says this.\n",
-    "tildes_under_text": "Shown.\n~~~\nThe example says this.\n~~~\n",
-    "two_words": "Shown.\n\n~~~ markdown extra\nThe example says this.\n~~~\n",
-    "backticks_under_text": "Shown.\n```\nThe example says this.\n```\n",
-    "indented": "Shown.\n\n   ~~~\nThe example says this.\n   ~~~\n",
-    "an_indented_closer": "Shown.\n\n~~~\nThe example says this.\n  ~~~\n",
-    "quoted": "Shown.\n\n> ~~~\n> The example says this.\n> ~~~\n",
-    "a_spaced_word": "Shown.\n\n~~~ markdown\nThe example says this.\n~~~\n",
-}
-
-
-@pytest.mark.parametrize("page", list(ODD_FENCES.values()), ids=list(ODD_FENCES))
-def test_plain_blocks_refuse_a_fence_pandoc_may_read_otherwise(page: str) -> None:
-    with pytest.raises(AssertionError, match="a fence Pandoc may read otherwise"):
-        _plain_blocks(page)
-
-
-@pytest.mark.parametrize(
-    "block",
-    [
-        "<!-- The body says this. -->",
-        "It says <!-- this --> much.",
-        "    The body says this.",
-        "\tThe body says this.",
-        " ## The body says this",
-        ":::{.content-hidden}\nThe body says this.\n:::",
-        "<div hidden>The body says this.</div>",
-        "The body <span hidden>says this.",
-        "The body says</span> this.",
-        "The body <svg:rect> says this.",
-        "The body `<span hidden>`{=html} says this.",
-        "```{=html}\n<div hidden>\n```\n\nThe body says this.",
-        "The body says this\n------------------",
-        "The body says this\n=",
-        "## The body says this\n---",
-        "The body says\n## this",
-        "The body says\n- this.",
-        "{{< include _other.md >}}",
-    ],
-    ids=[
-        "comment",
-        "inline_comment",
-        "indented",
-        "tabbed",
-        "an_indented_heading",
-        "div",
-        "html_block",
-        "an_opening_tag",
-        "a_closing_tag",
-        "a_tag_like_an_autolink",
-        "raw_html",
-        "a_raw_block",
-        "a_setext_heading",
-        "a_short_underline",
-        "an_underlined_heading",
-        "a_heading_under_text",
-        "an_item_under_text",
-        "a_shortcode",
-    ],
-)
-def test_plain_blocks_refuse_what_they_do_not_read(block: str) -> None:
-    with pytest.raises(AssertionError):
-        _plain_blocks(f"Shown.\n\n{block}\n")
-
-
-def test_plain_blocks_read_a_tag_in_code_as_text() -> None:
-    page = "It reads `assets/<name>.npz` and `<path>`, with x < y and y > z.\n"
-    assert _plain_blocks(page) == [page.strip()]
-
-
-def test_plain_blocks_read_an_autolink_as_text() -> None:
-    page = (
-        "See <https://example.org/a?b=c>, <http://example.org> or <a.b@example.org>.\n"
-    )
-    assert _plain_blocks(page) == [page.strip()]
-
-
-def test_plain_blocks_keep_a_rule_and_a_list_under_a_blank_line() -> None:
-    page = "Shown.\n\n---\n\n- An item.\n- Another\n  goes on.\nAnd on.\n"
-    assert _plain_blocks(page) == [
-        "Shown.",
-        "---",
-        "- An item.",
-        "- Another goes on. And on.",
-    ]
-
-
-def test_raw_blocks_keep_what_no_reader_sees() -> None:
-    page = "Shown.\n\n~~~markdown\nAn example.\n \nIts end.\n~~~\n\n<!-- Hidden. -->\n"
-    assert _raw_blocks(page) == [
-        "Shown.",
-        "~~~markdown\nAn example.",
-        "Its end.\n~~~",
-        "<!-- Hidden. -->\n",
-    ]
 
 
 def test_page_6_names_what_its_label_figure_draws() -> None:

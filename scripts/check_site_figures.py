@@ -56,18 +56,37 @@ closed `<details>`, Quarto's code fold, among them), inline `<code>` included:
   as Pandoc's loose-list `<li><p>`), a table cell, a definition list or a
   quotation.
 
-- `EXPECTED_CLAIMS` gives, for a listed page, phrases it must show once
-  where each belongs and a set number of times in all: once in its body
-  paragraphs (as `EXPECTED_PROSE` reads them), or once in the list items of
-  the one element with a given `id`, and so many times in the page's whole
-  visible text. Words are read casefolded and whole, whatever the tags between
-  them. The page's source is pinned by tests; this is what establishes that
-  the rendered page shows each claim, and shows no second copy, where a reader
-  sees it.
+A fourth check reads a page's text one run at a time, a run being the text
+that no tag but inline markup interrupts: the words of one paragraph, list
+item, heading or table cell. `EXPECTED_CLAIMS` gives, for a listed page,
+phrases that one run must hold, whole: no claim is put together from two
+elements. Words are read casefolded, whatever the inline tags between them,
+and the mark of a footnote reference is no word. Each claim is read:
 
-A key of any of the three that `EXPECTED_FIGURES` does not list is a failure,
-and so is an `EXPECTED_ALT` entry with one string too few or too many for the
-page's plots.
+- once in its home, the paragraphs or the list items of the one `<section>`
+  with a given `id`: a `<p>` that is the section's own child, or an `<li>` of
+  a `<ul>` that is. The check does not ask what hides an element. It reads a
+  home only on a path it knows a reader is shown: from `<main>` down through
+  sections to that element, every element carrying nothing but what Quarto
+  writes there (`_PLAIN_ATTRIBUTES`, `_PLAIN_CLASSES`), and inside the element
+  only through inline tags with no attribute (a link's `href` aside). So a
+  claim under a `hidden` or `aria-hidden` attribute, an inline style, a class
+  such as `d-none`, a `<div>`, a closed `<details>` or a heading that opened
+  another section is read nowhere, and fails;
+- and a set number of times in all the page's runs, hidden or not, code
+  blocks and captions included: a second copy fails wherever it is.
+
+Such a page may hold no `<style>` element but Pandoc's default styles
+(`KNOWN_STYLES`) and link no stylesheet but the site's (`SITE_STYLESHEETS`),
+since a rule in either can hide what the path shows; and the output must hold
+one of each of the site's compiled stylesheets, so that the one the page links
+is not a theme of its own. The page's source is pinned by tests for its
+wording only; this check is what establishes where the rendered page shows
+each claim, and that it shows it once.
+
+A key of any of the manifests that `EXPECTED_FIGURES` does not list is a
+failure, and so is an `EXPECTED_ALT` entry with one string too few or too many
+for the page's plots.
 
 Alt coverage is a check of the manifests alone, which `main` reports beside
 the site's failures (`_alt_coverage_failures`; `figure_failures` does not make
@@ -93,6 +112,9 @@ stylesheet is parsed (decision D45). It establishes that a clip has the frame
 count of its archive's schedule, not that its frames show that archive; the
 full render, which redraws every clip from `assets/replays/` and fails the
 build when it cannot, ties the published files to their inputs (decision D27).
+The claim check has the same limit one step further out: it refuses a style or
+stylesheet the site does not have, and reads no rule of the ones it has, so a
+rule of the site's own stylesheets, or a script, can still hide a claim.
 
 Run from the repo root, after rendering the site:
 
@@ -102,11 +124,16 @@ Run from the repo root, after rendering the site:
 
 from __future__ import annotations
 
+import hashlib
+import posixpath
 import re
 import sys
+import textwrap
 import zlib
+from collections import Counter
 from collections.abc import Iterator, Sequence
 from html.parser import HTMLParser
+from itertools import takewhile
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import unquote, urlsplit
@@ -144,6 +171,74 @@ _VOID_TAGS = frozenset(
 _NOT_BODY_TAGS = frozenset({"figcaption", "li", "td", "th", "dd", "dt", "blockquote"})
 # Elements whose contents are code, never counted as a description's text.
 _RAW_TEXT_TAGS = frozenset({"style", "script"})
+# Elements that only mark up the words of a sentence: HTML's phrasing content,
+# as far as Pandoc writes it. A run of text (`_Run`) ends at any other tag.
+_PHRASING_TAGS = frozenset(
+    {"a", "abbr", "b", "bdi", "bdo", "br", "cite", "code", "data", "del", "dfn"}
+    | {"em", "i", "img", "ins", "kbd", "mark", "q", "s", "samp", "small", "span"}
+    | {"strong", "sub", "sup", "time", "u", "var", "wbr"}
+)
+# What an element may carry on the path where a claim is read (`_is_plain`):
+# the attributes Quarto 1.11.9 writes on `<main>`, on a section and on a link,
+# and for `class` its values. Any other element may carry nothing. An attribute
+# or class outside these is not known to leave the element shown, so the claim
+# under it is not read. Measured on renders of Reproducibility: as it is, and
+# with a note in the margin, for which Quarto adds the two layout classes to
+# `<main>` and to the section that holds the note.
+_LAYOUT_CLASSES = frozenset({"page-columns", "page-full"})
+_PLAIN_ATTRIBUTES = {
+    "main": frozenset({"class", "id", "tabindex"}),
+    "section": frozenset({"class", "id"}),
+    "a": frozenset({"href"}),
+}
+_PLAIN_CLASSES = {
+    "main": _LAYOUT_CLASSES | {"content"},
+    "section": _LAYOUT_CLASSES | {f"level{level}" for level in range(1, 7)},
+}
+# A claim's element, by `Claim.element`: what the messages call it, and the
+# tags from its home section down to the element that holds its text. A list
+# item's text is the item's own, or that of a paragraph Pandoc puts in it when
+# the list is loose.
+_ELEMENT_NAMES = {"p": "paragraphs", "li": "list items"}
+_ELEMENT_PATHS = {"p": (("p",),), "li": (("ul", "li"), ("ul", "li", "p"))}
+# SHA-256 of each `<style>` element a page with claims may hold, its text
+# whitespace-folded: the default styles Pandoc writes into the head of a page
+# with a code block (measured on a clean Quarto 1.11.9 render of a page whose
+# front matter sets no CSS).
+KNOWN_STYLES = frozenset(
+    {"e21e5ab4f1fc2034f1b869570ad463985ed11c031ea298e835d4ad2266440a67"}
+)
+# The site's compiled stylesheets: the directory of each from the site's root,
+# and its name around the hash Quarto gives it, which is of its text and
+# differs from one machine to the next (measured: a macOS and a Linux render
+# of the same sources). A page that sets its own theme links a compiled
+# stylesheet of its own, told from the site's only by that hash (measured with
+# Quarto 1.11.9), so the output must hold one of each
+# (`_compiled_stylesheet_failures`).
+_HASH = r"[0-9a-f]{32}"
+_COMPILED_STYLESHEETS = (
+    ("site_libs/bootstrap", "bootstrap-", ".min.css"),
+    ("site_libs/bootstrap", "bootstrap-dark-", ".min.css"),
+    ("site_libs/quarto-html", "quarto-syntax-highlighting-", ".css"),
+    ("site_libs/quarto-html", "quarto-syntax-highlighting-dark-", ".css"),
+)
+# The stylesheets a page with claims may link, as paths from the site's root
+# or as whole URLs: the ones a clean render of Reproducibility links, each the
+# site's own and none set by the page.
+SITE_STYLESHEETS = tuple(
+    re.compile(pattern)
+    for pattern in (
+        *(
+            rf"{directory}/{re.escape(prefix)}{_HASH}{re.escape(suffix)}"
+            for directory, prefix, suffix in _COMPILED_STYLESHEETS
+        ),
+        r"site_libs/quarto-html/tippy\.css",
+        r"site_libs/bootstrap/bootstrap-icons\.css",
+        r"https://fonts\.googleapis\.com/css2\?family=[^\s\"'<>]+",
+        r"styles\.css",
+        r"replay\.css",
+    )
+)
 
 
 class Fig(NamedTuple):
@@ -586,33 +681,75 @@ EXPECTED_PROSE: dict[str, tuple[re.Pattern[str], ...]] = {
 
 
 class Claim(NamedTuple):
-    """A phrase a page must show once where it belongs, and how often in all."""
+    """A phrase one element of a page must hold, where, and how often the
+    page's whole text reads it."""
 
     phrase: str
-    # Where it belongs: "" for the body paragraphs, else the ``id`` of the
-    # one element whose list items hold it.
-    home: str
-    shown: int  # how many times the page's whole visible text reads it
+    home: str  # the ``id`` of the section whose own elements hold it
+    element: str  # "p", a paragraph of that section, or "li", an item of its list
+    shown: int = 1  # how many times all the page's text reads it
 
 
-# Page -> the claims it must show (`_claim_failures`). Reproducibility says in
-# its CI list how each figure is redrawn at deploy time, and in its "Replay
-# data" paragraph what three story-page figures read. The list names each of
-# those figures once as well, so each name is read twice on the page.
+# Reproducibility's three passages that Task 11 of the story rewrite pinned,
+# each as the rendered page reads it: a link is its label, a code span its
+# text, and an apostrophe is typographic. Tests tie each to the source passage
+# word for word (tests/test_check_site_claims.py).
+_DEPLOY_ITEM = (
+    "site.yml is triggered by each push to main and re-renders and redeploys "
+    "this site, so every figure and animation is redrawn at deploy time: the "
+    "six animations and the density, range-study, population-study and "
+    "direction-and-distance figures from committed data files; the figures on "
+    "One Clock Is Not Enough and The Search, the ridge figure on Point or Blob? "
+    "and the label-switching figure on Two Hidden Masses from the committed "
+    "replay archives; the figure on Where to Put the Clocks and the "
+    "twin-profile figure on Point or Blob? from a committed replay archive and "
+    "the library; and the rest by running the model again from source."
+)
+_REPLAY_FIGURES = (
+    "The twin-profile figure on Point or Blob? computes noise-free rates by "
+    "quadrature at the demo_density archive’s clocks, for its truth and for a "
+    "twin profile set in the library (TWIN_PROFILE in "
+    "src/clocks/_blob_figures.py); the ridge figure there draws that archive’s "
+    "final cloud. The label-switching figure on Two Hidden Masses draws the "
+    "demo_multi_mass archive’s final cloud and its reflection."
+)
+_POPULATION_DEPARTURES = (
+    "The implementation departs from the August design. One figure and "
+    "computed prose replace the six-row table. The overall estimate omits the "
+    "stratified-bootstrap interval, and the report omits secondary metrics, "
+    "Fisher diagnostics, and further figures. The runner has no checkpoint, "
+    "resume, or figure-rendering subcommand. For each case, the result stores "
+    "the posterior mean, the two errors, and the pass flags alongside the case "
+    "identifiers, band index, range, and mass. The manifest holds the truth "
+    "position and seeds. The files are "
+    "assets/echolocation_population_{manifest,study}.json in place of "
+    "docs/reliability/echolocation_population_v1_{manifest,results}.json. The "
+    "pass rule and both errors follow the preregistration. The position error "
+    "uses floating-point subtraction for the residuals, then a fixed 40-digit "
+    "decimal calculation for the norm before conversion back to float. The "
+    "story’s account of the study is on Gravitational Echolocation, whose "
+    "direction-and-distance figure is drawn from each case’s stored posterior "
+    "mean and the manifest’s true position."
+)
+
+# Page -> the claims it must show (`_claim_failures`). Each passage is one
+# claim, whole, so no clause of it can go. A whole passage cannot catch a
+# second, different sentence on its subject, so the words that name each
+# subject are claims too, with the number of times the page reads them: the
+# CI list and the "Replay data" paragraph each name the three story-page
+# figures once.
 EXPECTED_CLAIMS: dict[str, tuple[Claim, ...]] = {
     "reproduce/reproducibility.html": (
-        Claim("redrawn at deploy time", "ci", 1),
-        Claim(
-            "twin-profile figure on Point or Blob? computes noise-free rates by "
-            "quadrature",
-            "",
-            1,
-        ),
-        Claim("the ridge figure there draws that archive’s final cloud", "", 1),
-        Claim("label-switching figure on Two Hidden Masses draws the", "", 1),
-        Claim("twin-profile figure", "", 2),
-        Claim("ridge figure", "", 2),
-        Claim("label-switching figure", "", 2),
+        Claim(_DEPLOY_ITEM, "ci", "li"),
+        Claim("redrawn at deploy time", "ci", "li"),
+        Claim(_REPLAY_FIGURES, "sec-figures", "p"),
+        Claim("twin-profile figure", "sec-figures", "p", 2),
+        Claim("ridge figure", "sec-figures", "p", 2),
+        Claim("label-switching figure", "sec-figures", "p", 2),
+        Claim(_POPULATION_DEPARTURES, "sec-population-study", "p"),
+        Claim("the implementation departs", "sec-population-study", "p"),
+        Claim("August design", "sec-population-study", "p"),
+        Claim("direction-and-distance figure", "sec-population-study", "p"),
     ),
 }
 
@@ -680,25 +817,17 @@ class _Text:
     ``parts`` holds only the text outside every hiding element that opened
     inside this one, and outside ``<style>`` and ``<script>``;
     ``hidden_text_by`` is the start tag of the first such hiding element that
-    held text, or ``None``. ``item_parts`` holds the same text where it lies
-    inside an ``<li>``, and a gap elsewhere.
+    held text, or ``None``.
     """
 
     def __init__(self, hidden_by: str | None) -> None:
         self.parts: list[str] = []
-        self.item_parts: list[str] = []
         self.hidden_by = hidden_by
         self.hidden_text_by: str | None = None
 
     @property
     def text(self) -> str:
         return " ".join("".join(self.parts).split())
-
-    @property
-    def item_text(self) -> str:
-        """The visible text of the element's list items; any other text of
-        the element leaves a gap."""
-        return " ".join("".join(self.item_parts).split())
 
 
 class _TextElement(_Open):
@@ -830,8 +959,6 @@ class _FigureParser(HTMLParser):
             inner = next((h for h in self._hiders if h.serial > element.serial), None)
             if inner is None:
                 element.entry.parts.append(data)
-                in_item = self._not_body["li"] and not self._in_pre
-                element.entry.item_parts.append(data if in_item else _PROSE_GAP)
             elif data.strip() and element.entry.hidden_text_by is None:
                 element.entry.hidden_text_by = inner.start_tag
 
@@ -904,6 +1031,140 @@ def _is_marked_hidden(
     return "display:none" in style or "visibility:hidden" in style
 
 
+class _Element(NamedTuple):
+    """An open element, for the claim check."""
+
+    tag: str
+    attributes: dict[str, str | None]
+    start_tag: str
+
+
+class _Run:
+    """One run of a page's text: what no tag but inline markup interrupts.
+
+    ``path`` is the open elements down to the one whose text this is, the
+    innermost that is not inline markup. ``text`` is all of the run. ``shown``
+    is the same with a gap for the text inside an inline element that is not
+    plain (`_is_plain`), and ``broken_by`` is the start tag of the first such
+    element that held text.
+    """
+
+    def __init__(self, path: tuple[_Element, ...]) -> None:
+        self.path = path
+        self.text: list[str] = []
+        self.shown: list[str] = []
+        self.broken_by: str | None = None
+
+
+class _ClaimParser(HTMLParser):
+    """Collect a page's text in runs (`_Run`), with its ``id``s, the text of
+    its ``<style>`` elements and the stylesheets it links.
+
+    Every element with an end tag is kept on a stack until that end tag, or
+    the end tag of an element around it, so a run knows what it is inside.
+    The contents of ``<script>`` and ``<style>`` are code, in no run, and so
+    is the mark of a footnote reference (a ``<sup>`` inside Pandoc's
+    ``a.footnote-ref``). A ``<br>`` separates words.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.runs: list[_Run] = []
+        self.ids: Counter[str] = Counter()
+        self.styles: list[str] = []
+        self.stylesheets: list[str] = []
+        self._stack: list[_Element] = []
+        self._run: _Run | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attributes = dict(attrs)
+        if "id" in attributes:
+            self.ids[attributes["id"] or ""] += 1
+        if tag not in _PHRASING_TAGS:
+            self._run = None
+        elif tag == "br" and self._run is not None:
+            self._run.text.append(" ")
+            self._run.shown.append(" ")
+        rel = (attributes.get("rel") or "").lower().split()
+        if tag == "link" and "stylesheet" in rel:
+            self.stylesheets.append(attributes.get("href") or "")
+        if tag == "style":
+            self.styles.append("")
+        if tag not in _VOID_TAGS:
+            start_tag = " ".join((self.get_starttag_text() or f"<{tag}>").split())
+            self._stack.append(_Element(tag, attributes, start_tag))
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag not in _PHRASING_TAGS:
+            self._run = None
+        for index in reversed(range(len(self._stack))):
+            if self._stack[index].tag == tag:
+                del self._stack[index:]
+                return
+
+    def handle_data(self, data: str) -> None:
+        inside = self._stack[-1].tag if self._stack else ""
+        if inside == "style":
+            self.styles[-1] += data
+        if inside in _RAW_TEXT_TAGS or self._in_a_footnote_mark():
+            return
+        if self._run is None:
+            self._run = _Run(self._path())
+            self.runs.append(self._run)
+        run = self._run
+        run.text.append(data)
+        broken = next(
+            (e for e in self._stack[len(run.path) :] if not _is_plain(e)), None
+        )
+        run.shown.append(data if broken is None else _PROSE_GAP)
+        if broken is not None and run.broken_by is None and data.strip():
+            run.broken_by = broken.start_tag
+
+    def _path(self) -> tuple[_Element, ...]:
+        """The stack down to its innermost element that is not inline markup."""
+        length = len(self._stack)
+        while length and self._stack[length - 1].tag in _PHRASING_TAGS:
+            length -= 1
+        return tuple(self._stack[:length])
+
+    def _in_a_footnote_mark(self) -> bool:
+        for index, element in enumerate(self._stack):
+            classes = (element.attributes.get("class") or "").split()
+            if element.tag == "a" and "footnote-ref" in classes:
+                return any(inner.tag == "sup" for inner in self._stack[index + 1 :])
+        return False
+
+
+def _is_plain(element: _Element) -> bool:
+    """Whether the element carries nothing but what Quarto writes on it."""
+    attributes = _PLAIN_ATTRIBUTES.get(element.tag, frozenset())
+    classes = _PLAIN_CLASSES.get(element.tag, frozenset())
+    carried = (element.attributes.get("class") or "").split()
+    return set(element.attributes) <= attributes and set(carried) <= classes
+
+
+def _is_in_home(run: _Run, claim: Claim) -> bool:
+    """Whether the run is the text of one of the claim's home elements.
+
+    Its path from ``<main>`` must be sections, the last of them the home,
+    then the tags of the claim's element (`_ELEMENT_PATHS`), and every
+    element on it plain: nothing stands between, and nothing on the way is
+    marked in a way that could hide it.
+    """
+    tags = [element.tag for element in run.path]
+    if "main" not in tags:
+        return False
+    path = run.path[tags.index("main") :]
+    sections = list(takewhile(lambda element: element.tag == "section", path[1:]))
+    below = tuple(element.tag for element in path[1 + len(sections) :])
+    return (
+        bool(sections)
+        and sections[-1].attributes.get("id") == claim.home
+        and below in _ELEMENT_PATHS[claim.element]
+        and all(map(_is_plain, path))
+    )
+
+
 def figure_failures(output_dir: Path) -> list[str]:
     """Return one message per violated rule across the manifest and the site."""
     failures = _manifest_failures()
@@ -925,6 +1186,8 @@ def figure_failures(output_dir: Path) -> list[str]:
     failures.extend(_media_set_failures(output_dir))
     if lists_a_clip:
         failures.extend(_stylesheet_failures(output_dir))
+    if any(EXPECTED_CLAIMS.get(page) for page in EXPECTED_FIGURES):
+        failures.extend(_compiled_stylesheet_failures(output_dir))
     return failures
 
 
@@ -1050,7 +1313,7 @@ def _page_failures(
         failures.append(f"{page}: no stylesheet link to replay.css")
     failures.extend(_alt_failures(page, parser, figures))
     failures.extend(_prose_failures(page, parser))
-    failures.extend(_claim_failures(page, parser))
+    failures.extend(_claim_failures(page, path))
     return failures
 
 
@@ -1095,43 +1358,121 @@ def _prose_failures(page: str, parser: _FigureParser) -> list[str]:
     return []
 
 
-def _claim_failures(page: str, parser: _FigureParser) -> list[str]:
+def _claim_failures(page: str, path: Path) -> list[str]:
     """Each of the page's claims is read once in its home and ``shown`` times
-    in the page's whole visible text.
-
-    The home is the body paragraphs, or the list items of the one element
-    with the claim's ``id``, which must not be inside a hidden element. A
-    claim only in a caption, a table or a hidden element is in no home, and
-    a second copy anywhere a reader sees it is one too many in all.
+    in all the page's text, one run at a time (see the module doc), and the
+    page holds no style or stylesheet but the site's.
     """
-    failures: list[str] = []
-    for claim in EXPECTED_CLAIMS.get(page, ()):
-        label = f"{page}: claim {claim.phrase!r}"
-        home, where = parser.prose_text, "the body paragraphs"
-        if claim.home:
-            elements = parser.texts.get(claim.home, [])
-            where = f"the list items of #{claim.home}"
-            if len(elements) != 1:
-                failures.append(f"{label}: {len(elements)} elements with that id")
-                continue
-            if elements[0].hidden_by:
-                failures.append(f"{label}: {where} are hidden")
-                continue
-            home = elements[0].item_text
-        for text, place, times in (
-            (home, where, 1),
-            (parser.visible_text, "all the visible text", claim.shown),
-        ):
-            count = _times_read(text, claim.phrase)
-            if count != times:
-                failures.append(f"{label}: read {count} times in {place}, not {times}")
+    claims = EXPECTED_CLAIMS.get(page, ())
+    if not claims:
+        return []
+    parser = _ClaimParser()
+    parser.feed(path.read_text(encoding="utf-8"))
+    parser.close()
+    failures = _style_failures(page, parser)
+    for claim in claims:
+        label = f"{page}: claim {textwrap.shorten(claim.phrase, 60)!r}"
+        with_id = parser.ids[claim.home]
+        problems = [f"{with_id} elements with the id {claim.home!r}"]
+        if with_id == 1:
+            problems = _reading_problems(claim, parser.runs)
+        failures.extend(f"{label}: {problem}" for problem in problems)
     return failures
 
 
-def _times_read(text: str, phrase: str) -> int:
-    """How many times ``text`` reads ``phrase``: its words, casefolded, whole
-    and in order, with no gap (``_PROSE_GAP``) among them."""
-    wanted = _CLAIM_WORD.findall(phrase.casefold())
+def _reading_problems(claim: Claim, runs: Sequence[_Run]) -> list[str]:
+    """What is wrong with how often the runs read a claim: in its home,
+    where a failure also names each place outside it whose text has the
+    claim, and in all."""
+    in_home, in_all, elsewhere = 0, 0, []
+    for run in runs:
+        times = _times_read("".join(run.text), claim)
+        shown = _times_read("".join(run.shown), claim) if _is_in_home(run, claim) else 0
+        in_all += times
+        in_home += shown
+        if times and not shown:
+            elsewhere.append(_place(run))
+    problems = []
+    if in_home != 1:
+        where = f"the {_ELEMENT_NAMES[claim.element]} of #{claim.home}"
+        places = "".join(f"; it is in {place}" for place in elsewhere)
+        problems.append(f"read {in_home} times in {where}, not 1{places}")
+    if in_all != claim.shown:
+        problems.append(
+            f"read {in_all} times in all the page's text, not {claim.shown}"
+        )
+    return problems
+
+
+def _place(run: _Run) -> str:
+    """The start tags a run is inside, and the inline element that breaks
+    its reading, if one does: from under ``<main>`` when the run is in a
+    plain one, which then goes without saying."""
+    tags = [element.tag for element in run.path]
+    path = run.path[tags.index("main") :] if "main" in tags else run.path
+    if path and path[0].tag == "main" and _is_plain(path[0]):
+        path = path[1:]
+    return " ".join(
+        [element.start_tag for element in path]
+        + ([run.broken_by] if run.broken_by else [])
+    )
+
+
+def _style_failures(page: str, parser: _ClaimParser) -> list[str]:
+    """A page with claims holds no ``<style>`` but the known ones and links
+    no stylesheet but the site's: a rule in another could hide a claim."""
+    failures: list[str] = []
+    for style in parser.styles:
+        digest = hashlib.sha256(" ".join(style.split()).encode()).hexdigest()
+        if digest not in KNOWN_STYLES:
+            failures.append(
+                f"{page}: a <style> element that is not in KNOWN_STYLES "
+                f"(SHA-256 {digest}): {textwrap.shorten(style, 60)!r}"
+            )
+    for href in parser.stylesheets:
+        name = _from_the_site_root(href, page)
+        if not any(pattern.fullmatch(name) for pattern in SITE_STYLESHEETS):
+            failures.append(f"{page}: a stylesheet that is not the site's: {href!r}")
+    return failures
+
+
+def _compiled_stylesheet_failures(output_dir: Path) -> list[str]:
+    """The output holds one of each of the site's compiled stylesheets.
+
+    `SITE_STYLESHEETS` takes any hash in such a name. With one file of each
+    name, the one a page links is the site's, and not a theme of the page's
+    own. An output that was not rendered whole can hold a stale second.
+    """
+    failures: list[str] = []
+    for directory, prefix, suffix in _COMPILED_STYLESHEETS:
+        name = re.compile(f"{re.escape(prefix)}{_HASH}{re.escape(suffix)}")
+        folder = output_dir / directory
+        entries = sorted(folder.iterdir()) if folder.is_dir() else []
+        found = [entry.name for entry in entries if name.fullmatch(entry.name)]
+        if len(found) != 1:
+            failures.append(
+                f"{directory}: {len(found)} files named {prefix}<hash>{suffix}, "
+                f"not the site's one: {found}"
+            )
+    return failures
+
+
+def _from_the_site_root(href: str, page: str) -> str:
+    """A stylesheet's ``href`` as a path from the site's root when it is
+    relative to the page; a whole URL as it stands."""
+    try:
+        url = urlsplit(href)
+    except ValueError:
+        return href
+    if url.scheme or url.netloc:
+        return href
+    return posixpath.normpath(posixpath.join(posixpath.dirname(page), href))
+
+
+def _times_read(text: str, claim: Claim) -> int:
+    """How many times ``text`` reads the claim's phrase: its words,
+    casefolded, whole and in order, with no gap (``_PROSE_GAP``) among them."""
+    wanted = _CLAIM_WORD.findall(claim.phrase.casefold())
     count = 0
     for stretch in text.split(_PROSE_GAP):
         words = _CLAIM_WORD.findall(stretch.casefold())
