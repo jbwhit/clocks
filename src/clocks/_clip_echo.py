@@ -80,9 +80,16 @@ def in_view(points: NDArray, bounds: Sequence[float]) -> NDArray[np.bool_]:
 
 
 def view_weight_text(row: int, weight: float) -> str:
-    """The share of the prior (row 0), or of the cloud's weight, in the view."""
+    """The share of the cloud's weight in the view, the starting cloud's at row 0.
+
+    Row 0's share is that of the particles the run started from, a sample of
+    the prior, not the prior's own probability of the view.
+    """
     if row == 0:
-        return f"{100 * weight:.1f}% of the prior lies inside the close view"
+        return (
+            f"{100 * weight:.1f}% of the starting cloud's weight lies inside the "
+            "close view"
+        )
     return f"{100 * weight:.1f}% of the cloud's weight lies inside the close view"
 
 

@@ -236,8 +236,9 @@ REPLAY_EMBEDS: dict[str, tuple[Embed, ...]] = {
             "Animation: the head locating an exterior mass",
             "The echolocation demo, one simulated run. Center: the head, its "
             "clocks, the cloud and the true mass (ring). Upper left: the whole "
-            "search box. Lower left: the fitted readings against the observed ones "
-            "that the fit used. Right: the four estimates after each observation.",
+            "search box. Lower left: the fitted readings against the averages of "
+            "the observed ones, a display built from the same observations as the "
+            "fit. Right: the four estimates after each observation.",
         ),
     ),
 }
@@ -1958,6 +1959,8 @@ def _sentences_model_comparison(replay: Replay) -> list[str]:
 def _sentences_echolocation(replay: Replay) -> list[str]:
     """Every sentence of the echolocation description, in order (a whole
     description)."""
+    from clocks._scenarios import contrast_matrix
+
     ranges = replay.meta["prior_ranges"]
     assert ranges[0] == ranges[1] == ranges[2]  # a cube, "on a side"
     lo, hi = ranges[0]
@@ -1977,16 +1980,31 @@ def _sentences_echolocation(replay: Replay) -> list[str]:
     assert {f"{100 * share:.1f}" for share in weight[1:]} == {shown}
     # "nearly all of it moves there with the first reading"
     assert weight[1] > 0.99
-    # "each reading is a clock's rate minus the mean of all the clocks' rates":
-    # every row of readings sums to zero
-    np.testing.assert_allclose(replay.arrays["observations"].sum(axis=1), 0, atol=1e-12)
+    # "each reading drawn there is a clock's rate minus the mean of all the
+    # clocks' rates": every row of the displayed readings (the archive's
+    # ``observations``) sums to zero. This checks the display array only, not
+    # what the filter consumed.
+    displayed = replay.arrays["observations"]
+    np.testing.assert_allclose(displayed.sum(axis=1), 0, atol=1e-12)
+    # "it reads each observation through its contrasts, and the panel is a
+    # display built from the same observations": the archive's
+    # ``filter_observations``, which the recorder fed the filter, are the
+    # orthonormal contrasts of the displayed readings, observation by
+    # observation (measured: they differ by at most 2.7e-16, against readings
+    # near 1e-2)
+    contrasts = contrast_matrix(displayed.shape[1])
+    np.testing.assert_allclose(
+        replay.arrays["filter_observations"], displayed @ contrasts.T, atol=1e-12
+    )
     traces = COUNT[len(replay.meta["param_names"])]
     return [
-        # checked: the cube and span assertions above; the share is row 0's
+        # checked: the cube and span assertions above; the share is row 0's,
+        # the weight of the particles the run started from (a sample of the
+        # prior, not the prior's own probability of the view)
         f"Before any reading the dots spread over the search box, {hi - lo:g} units "
         "on a side, reaching near every side of it, and only "
-        f"{100 * weight[0]:.1f}% of the prior lies inside the close view around the "
-        "head.",
+        f"{100 * weight[0]:.1f}% of the starting cloud's weight lies inside the "
+        "close view around the head.",
         # checked: the share assertions above
         f"After every reading the clip shows {shown}% of the cloud's weight inside "
         "the close view: nearly all of it moves there with the first reading.",
@@ -1999,12 +2017,16 @@ def _sentences_echolocation(replay: Replay) -> list[str]:
         "As readings arrive, the title counts them, the cloud is redrawn after "
         "each one, the camera turns part of the way around the head, and each of "
         f"the {traces} traces on the right grows by one point per reading.",
-        # structural, and checked for what a reading is: the zero-sum assertion
-        # above
+        # structural, and checked for what a drawn reading is: the zero-sum
+        # assertion above, on the display array
         "The panel at the lower left draws, for each clock, the fitted reading "
-        "against the mean of the readings observed so far, which the fit used, "
-        "beside a diagonal line where the two would be equal; each reading is a "
-        "clock's rate minus the mean of all the clocks' rates.",
+        "against the mean of the readings observed so far, beside a diagonal line "
+        "where the two would be equal; each reading drawn there is a clock's rate "
+        "minus the mean of all the clocks' rates.",
+        # checked: the contrast assertion above
+        "The fit does not take those means as its input: it reads each "
+        "observation through its contrasts, and the panel is a display built from "
+        "the same observations.",
         # checked: built from the archive's last row and its truth
         _run_ends(replay) + _against_true_values(replay),
         # checked: _run_ends prints the final row's standard deviations
@@ -2200,14 +2222,16 @@ def test_the_echolocation_caption_is_the_archives() -> None:
     """Only this catches the echolocation caption naming the wrong number of
     estimates; the rest of it is structural, saying what each panel draws.
     "Ring" is the truth's marker in ``clocks._clip_echo``; the fitted-against-
-    observed panel claims no agreement, which nothing measures."""
+    observed panel claims no agreement, which nothing measures, and is called a
+    display built from the same observations as the fit, not the fit's input
+    (``_sentences_echolocation`` checks that against the archive)."""
     replay = load_replay(ARCHIVES / "demo_echolocation_3d.npz")
     expected = (
         "The echolocation demo, one simulated run. Center: the head, its clocks, "
         "the cloud and the true mass (ring). Upper left: the whole search box. "
-        "Lower left: the fitted readings against the observed ones that the fit "
-        f"used. Right: the {COUNT[len(replay.meta['param_names'])]} estimates after "
-        "each observation."
+        "Lower left: the fitted readings against the averages of the observed "
+        "ones, a display built from the same observations as the fit. Right: the "
+        f"{COUNT[len(replay.meta['param_names'])]} estimates after each observation."
     )
     (embed,) = REPLAY_EMBEDS["story/gravitational-echolocation.qmd"]
     assert embed.caption == expected

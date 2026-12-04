@@ -389,9 +389,10 @@ CODA_PARAGRAPHS = (
         "how quickly a differential signal loses to an instrument floor. For these "
         "clocks, this baseline and this floor, the caveat about range becomes "
         "absolute for a Sun-sized mass: held static within the horizon, where the "
-        "leading signal clears the floor, she could feel direction and pull, but "
-        "never distance anywhere outside the Sun itself, a presence, not a place. "
-        "Which may be the most meditative conclusion physics has on offer."
+        "leading signal clears the floor, she could feel direction and pull, but, "
+        "not knowing how massive it is, never distance anywhere outside the Sun "
+        "itself, a presence, not a place. Which may be the most meditative "
+        "conclusion physics has on offer."
     ),
 )
 
@@ -404,8 +405,11 @@ def test_the_coda_is_bounded() -> None:
     term, and subtracting the mean removes only a spatial constant; the
     Jupiter arithmetic shows what it shows and no more; the horizon is an
     instrument estimate, and "direction and pull" holds within it while
-    "never distance" and "absolute" hold for a Sun-sized mass and the assumed
-    clocks, baseline and floor. The coda's body after its heading is exactly
+    "never distance" and "absolute" hold for a Sun-sized mass whose mass she
+    does not know ("not knowing how massive it is") and the assumed clocks,
+    baseline and floor: the curvature term that separates mass from range
+    stays beneath the floor outside the Sun, while with the mass known the
+    gradient alone would give the range. The coda's body after its heading is exactly
     these paragraphs, in order, so none can move or gain a neighbour; the last
     ends the page; the cut claims are gone; and the millimeter measurement is
     cited, not stated flatly."""
@@ -423,7 +427,12 @@ def test_the_coda_is_bounded() -> None:
     body, everything = _page_8_reading()
     coda = body[body.index("## Coda: could she feel the Sun?") + 1 :]
     assert coda == [CODA_ASSUMPTIONS, *CODA_PARAGRAPHS]
-    for phrase in ("never distance", "becomes absolute", "direction and pull"):
+    for phrase in (
+        "never distance",
+        "becomes absolute",
+        "direction and pull",
+        "not knowing how massive it is",
+    ):
         assert _read_count(everything, phrase) == 1, phrase
     for gone in (
         "centering erases",
