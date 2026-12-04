@@ -76,8 +76,9 @@ and the mark of a footnote reference is no word. Each claim is read:
   attribute, an inline style, a class such as `d-none`, a `<div>`, a closed
   `<details>` or a heading that opened another section is read nowhere, and
   fails;
-- and a set number of times in all the page's runs, hidden or not, code
-  blocks and captions included: a second copy fails wherever it is.
+- and a set number of times in all the page's runs (`Claim.shown`), hidden
+  or not, code blocks and captions included: a copy beyond that number fails
+  wherever it is.
 
 Such a page may hold no `<style>` element but Pandoc's default styles
 (`KNOWN_STYLES`) and link no stylesheet but the site's (`SITE_STYLESHEETS`),
@@ -85,7 +86,10 @@ since a rule in either can hide what the path shows; and the output must hold
 one of each of the site's compiled stylesheets, so that the one the page links
 is not a theme of its own. The page's source is pinned by tests for its
 wording only; this check is what establishes where the rendered page shows
-each claim, and that it shows it once.
+each claim, and that it reads it the number of times the claim is configured
+with: `Claim.inside` times in its home and `Claim.shown` times on the whole
+page (once each by default; "twin" is read three times in its home and four
+on the page).
 
 A key of any of the manifests that `EXPECTED_FIGURES` does not list is a
 failure, and so is an `EXPECTED_ALT` entry with one string too few or too many

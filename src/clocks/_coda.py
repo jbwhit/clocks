@@ -267,7 +267,10 @@ def _more_than(ratio: float) -> str:
 
 
 def _duration(seconds: float) -> str:
-    """An averaging time in the largest fitting unit: "about 13 minutes"."""
+    """An averaging time, "about 13 minutes", in the first unit of seconds,
+    minutes, hours and days that keeps it under two of the next unit (120 s,
+    120 minutes, 48 hours, 730 days), else in years: so 84 s stays "about 84
+    seconds", not "about 1 minute"."""
     for label, unit, limit in (
         ("seconds", 1.0, 120.0),
         ("minutes", 60.0, 120.0),

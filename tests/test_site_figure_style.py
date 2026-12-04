@@ -24,7 +24,7 @@ stylesheet, or a script could still hide one. The rendered-site check
 (``scripts/check_site_figures.py``) covers the rendered structure, and the
 contact sheets and the phone-width measurements cover what a visitor sees.
 
-The pages this pull request rewrites (``REWRITTEN_PAGES``) are pinned whole:
+The pages the story rewrite rewrote (``REWRITTEN_PAGES``) are pinned whole:
 every executable cell, in order, by its options and its program
 (``PAGE_CELLS``), every inline expression, in order and after the cells that
 bind its names (``PAGE_EXPRESSIONS``), and each expression's real sentence
@@ -3116,7 +3116,7 @@ def test_page_7_one_mass_is_ruled_out_in_the_clip() -> None:
     """Only this ties the "Two masses" section's claim about one mass to the
     animated run: in the archive the page embeds, the estimated posterior
     probability of one mass is below one in a million after every observation
-    (measured: at most 5.1e-7, after the first, and 0 at the end)."""
+    (measured: at most about 5.14e-7, after the first, and 0 at the end)."""
     (embed,) = REPLAY_EMBEDS[PAGE_7]
     replay = load_replay(ARCHIVES / f"{embed.clip}.npz")
     ks = [int(k) for k in replay.arrays["model_ks"]]
@@ -4149,8 +4149,13 @@ def test_page_5_f4_bars_are_one_noise_standard_deviation() -> None:
 
 
 def test_page_5_says_the_demo_draws_fresh_noise_for_every_reading() -> None:
-    """The archive's readings each carry their own noise: no two readings'
-    departures from the noise-free rates are the same."""
+    """The page says so, and the archive's readings do not repeat: no two
+    readings' departures from the noise-free rates are the same.
+
+    That is all this measures. It is what fresh noise implies, but it would
+    also hold for an offset shared by every reading plus a jitter of each
+    one's own; that the draws are independent rests on the simulator, which
+    makes one Gaussian draw per observation (``clocks.api.simulate``)."""
     replay = _demo_density()
     prose = " ".join(_PAGE_5.read_text(encoding="utf-8").split())
     assert "The demo draws fresh noise for every reading, so averaging" in prose
@@ -4465,9 +4470,12 @@ def _read_count(blocks: Sequence[str], *phrases: str) -> int:
     page as rendered and can be higher: a second claim does not pass because
     one of its words is a link.
 
-    A paraphrase is not counted, and neither is a word broken by a character
-    no reader sees (emphasis inside a word, a soft hyphen): the first is the
-    prose reviewer's to catch, and the second is no honest mistake.
+    A paraphrase is not counted, and neither is a word broken by markup or
+    by a character no reader sees (emphasis inside a word, a soft hyphen):
+    the first is the prose reviewer's to catch, emphasis inside a word is no
+    honest mistake, and a soft hyphen or any other format character, which
+    pasted text can carry, is reported on every line of a guarded page
+    (``_control_problems``), so no binder reads a page that holds one.
     """
     wanted = [_read_words(_without_destinations(phrase)) for phrase in phrases]
     assert all(wanted), phrases
@@ -5187,7 +5195,7 @@ class PinnedCell(NamedTuple):
     program: str
 
 
-# The pages this pull request rewrites, independent of the pins below, so a
+# The pages the story rewrite rewrote, independent of the pins below, so a
 # missing pin fails instead of going uncollected. Page 7 is not listed: its
 # ``PAGE_SENTENCES`` would run the build-time study inside the unit suite, so it
 # keeps its own ``PAGE_7_*`` pins.
@@ -6078,7 +6086,7 @@ class ProseNumber(NamedTuple):
     source: Callable[[], str] | BoundBy | External | Model
 
 
-# Pages 5-8, each skipped until the task that rewrites it fills its table.
+# Pages 5-8, the guarded pages: each has its table below, and none is skipped.
 PROSE_NUMBER_PAGES = (
     pytest.param("story/point-or-blob.qmd"),
     pytest.param("story/two-hidden-masses.qmd"),
@@ -6295,7 +6303,8 @@ def _prose_number_violations(text: str, rows: Sequence[ProseNumber]) -> list[str
     split into blocks, reporting each line outside the supported forms
     (``_paragraphs``), each block's inline markup outside them
     (``_inline_problems``), each cell's options outside theirs
-    (``_cell_problems``), each control character (``_control_problems``) and
+    (``_cell_problems``), each control or format character
+    (``_control_problems``) and
     each shortcode (``_shortcode_problems``);
     blank each inline expression's generated output;
     check each ``External`` URL against the link destinations of its anchor's
@@ -6507,17 +6516,32 @@ def _shortcode_problems(text: str) -> list[str]:
     ]
 
 
+# Unicode categories no line of a guarded page may hold, the tab aside: Cc,
+# the control characters, and Cf, the format characters.
+_CONTROL_CATEGORIES = frozenset({"Cc", "Cf"})
+
+
 def _control_problems(text: str) -> list[str]:
-    """Report each line holding a control character other than the tab.
+    """Report each line holding a control character other than the tab, or a
+    format character.
 
     A carriage return is a line break to Pandoc that no pattern here sees as
     one (a CRLF fence, a ``1.\\r`` list marker, a ``:::\\r`` closer), and NUL
-    is ``_EXPRESSION_MARK``; no page needs either.
+    is ``_EXPRESSION_MARK``; no page needs either. A format character
+    (category ``Cf``: the soft hyphen U+00AD, the zero-width space, non-joiner
+    and joiner U+200B to U+200D, the word joiner U+2060, the byte order mark
+    U+FEFF, the direction marks) shows a reader nothing and yet splits a
+    word for ``_read_count``, so a phrase pasted with one inside a word would
+    be read by the visitor and counted by no binder; no page needs one
+    either.
     """
     return [
-        _unsupported("carriage return or other control character", line)
+        _unsupported("carriage return or other control or format character", line)
         for line in text.split("\n")
-        if any(unicodedata.category(char) == "Cc" and char != "\t" for char in line)
+        if any(
+            unicodedata.category(char) in _CONTROL_CATEGORIES and char != "\t"
+            for char in line
+        )
     ]
 
 
@@ -6871,8 +6895,9 @@ def test_prose_numbers_are_bound(page: str) -> None:
       a cross-reference, heading attributes, a shortcode, a subscript, a
       superscript.
     - A numeral the digit scan misses is reported on any line
-      (``_numeral_problems``), and so is a carriage return or any other
-      control character but the tab (``_control_problems``).
+      (``_numeral_problems``), and so is a carriage return, any other
+      control character but the tab, and any format character, such as a
+      soft hyphen or a zero-width space (``_control_problems``).
     - A shortcode's ``{{<`` is reported on any line (``_shortcode_problems``):
       Quarto expands one inside a code span, a formula and a caption too, so
       the page would show text its source does not hold.
@@ -6953,27 +6978,52 @@ def test_a_guarded_page_is_read_with_its_carriage_returns(tmp_path: Path) -> Non
     page = tmp_path / "page.qmd"
     page.write_bytes(b"It ran well.\r\nIt ran again.\rStill.\n")
     assert _prose_number_violations(_guarded_source(page), ()) == [
-        _U + "carriage return or other control character; rewrite 'It ran well.'",
-        _U + "carriage return or other control character; rewrite "
-        "'It ran again.\\rStill.'",
+        _CARRIAGE_RETURN + "'It ran well.'",
+        _CARRIAGE_RETURN + "'It ran again.\\rStill.'",
     ]
+
+
+_FORMAT_CHARACTERS = (
+    pytest.param("\N{SOFT HYPHEN}", id="soft_hyphen"),
+    pytest.param("\N{ZERO WIDTH SPACE}", id="zero_width_space"),
+    pytest.param("\N{ZERO WIDTH NON-JOINER}", id="zero_width_non_joiner"),
+    pytest.param("\N{ZERO WIDTH JOINER}", id="zero_width_joiner"),
+    pytest.param("\N{WORD JOINER}", id="word_joiner"),
+    pytest.param("\N{ZERO WIDTH NO-BREAK SPACE}", id="byte_order_mark"),
+)
+
+
+@pytest.mark.parametrize("character", _FORMAT_CHARACTERS)
+def test_a_format_character_inside_a_word_is_reported(character: str) -> None:
+    """A format character pasted inside a word shows a reader nothing, and
+    splits the word for ``_read_count``: the phrase is on the page and is
+    counted nowhere. So the guard reports the line."""
+    line = f"She could feel direction, but never dis{character}tance."
+    assert _read_count([line.replace(character, "")], "never distance") == 1
+    assert _read_count([line], "never distance") == 0
+    assert _prose_number_violations(line + "\n", ()) == [_CARRIAGE_RETURN + repr(line)]
+
+
+def test_a_soft_hyphen_pasted_into_a_pinned_word_is_refused(tmp_path: Path) -> None:
+    """Page 8 with a soft hyphen pasted into its coda's "never distance", a
+    phrase pinned to be read once: the guard reports that line and nothing
+    else, and the reading every binder starts from refuses the page."""
+    text = _guarded_source(_PAGE_8)
+    assert text.count("never distance") == 1
+    (line,) = [line for line in text.split("\n") if "never distance" in line]
+    pasted = line.replace("never distance", "never dis\N{SOFT HYPHEN}tance")
+    page = tmp_path / "page.qmd"
+    page.write_bytes(text.replace(line, pasted).encode("utf-8"))
+    rows = PROSE_NUMBERS["story/gravitational-echolocation.qmd"]
+    assert _prose_number_violations(_guarded_source(page), rows) == [
+        _CARRIAGE_RETURN + repr(pasted)
+    ]
+    with pytest.raises(AssertionError):
+        _visible_paragraphs(page)
 
 
 def test_prose_number_tables_are_the_guarded_pages() -> None:
     assert set(PROSE_NUMBERS) == {param.values[0] for param in PROSE_NUMBER_PAGES}
-
-
-@pytest.mark.parametrize("page", sorted(PROSE_NUMBERS))
-def test_guarded_pages_keep_to_the_supported_markdown(page: str) -> None:
-    """Pages 5-8 hold no Markdown outside the subset the guard reads.
-
-    This runs whatever rows a page's table has yet, so a page cannot leave
-    the subset while its ``test_prose_numbers_are_bound`` case is skipped, and
-    the subset cannot be narrowed below what the pages use.
-    """
-    text = _guarded_source(SITE / page)
-    found = _prose_number_violations(text, PROSE_NUMBERS[page])
-    assert [message for message in found if message.startswith(_U)] == []
 
 
 _X_VALUE = 1.5
@@ -6992,7 +7042,7 @@ _MARKUP_OUTSIDE = _U + "markup outside code, math and links; rewrite "
 _OUTSIDE_ONE_LINE = _U + "inline expression outside the one-line form; rewrite "
 _CAPTION_OPTION = _U + "caption option outside the list form; rewrite "
 _OTHER_OPTION_LINE = _U + _OTHER_OPTION + "; rewrite "
-_CARRIAGE_RETURN = _U + "carriage return or other control character; rewrite "
+_CARRIAGE_RETURN = _U + "carriage return or other control or format character; rewrite "
 _IN_A_CAPTION = _U + "inline expression or div fence in a caption; rewrite "
 # One paragraph: a line of running text may start in each of these ways.
 _SUPPORTED_STARTS = (
@@ -7731,7 +7781,10 @@ _CAPTION_ROWS = (
         pytest.param(
             '```{python}\n#\ufeff| fig-cap: "After 42 readings."\nx = 1\n```\n',
             (),
-            [_CAPTION_OPTION + repr('#\ufeff| fig-cap: "After 42 readings."')],
+            [
+                _CARRIAGE_RETURN + repr('#\ufeff| fig-cap: "After 42 readings."'),
+                _CAPTION_OPTION + repr('#\ufeff| fig-cap: "After 42 readings."'),
+            ],
             id="unsupported_an_option_prefix_with_a_byte_order_mark",
         ),
         pytest.param(
