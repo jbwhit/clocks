@@ -90,13 +90,13 @@ An exterior mass is a harder target without a distant reference than with
 one: it shifts all twenty-seven clocks by nearly the same amount, a
 common-mode offset proportional to $M/R$, and that shared offset is exactly
 what the contrasts discard. What they keep, in this study's setup of one
-source in the sampled population, is led by the weak-field, far-field term: the *gradient* of the potential across the head,
-falling off as $1/R^2$. That term gives the direction of the mass and a
-strength proportional to $M/R^2$, which a small mass nearby and a large mass
-far away can share. Curvature and the higher terms, the first falling off as
-$1/R^3$, and the prior are what inform range. Direction is cheap; range is
-expensive. This is the [mass–distance degeneracy](one-clock-is-not-enough.qmd)
-in a new guise.
+source in the sampled population, is led by the weak-field, far-field term:
+the *gradient* of the potential across the head, falling off as $1/R^2$. That
+term gives the direction of the mass and a strength proportional to $M/R^2$,
+which a small mass nearby and a large mass far away can share. Curvature and
+the higher terms, the first falling off as $1/R^3$, and the prior are what
+inform range. Direction is cheap; range is expensive. This is the
+[mass–distance degeneracy](one-clock-is-not-enough.qmd) in a new guise.
 
 ```{python}
 #| code-fold: true
@@ -178,19 +178,20 @@ Before any reading the dots spread over the search box, 32 units on a side,
 reaching near every side of it, and only 0.4% of the starting cloud's weight
 lies inside the close view around the head. After every reading the clip shows
 100.0% of the cloud's weight inside the close view: nearly all of it moves
-there with the first reading. The small panel at the upper left shows the whole search box
-from the side, in x and z, with the close view marked as a square. As readings
-arrive, the title counts them, the cloud is redrawn after each one, the camera
-turns part of the way around the head, and each of the four traces on the
-right grows by one point per reading. The panel at the lower left draws, for
-each clock, the fitted reading against the mean of the readings observed so
-far, beside a diagonal line where the two would be equal; each reading drawn
-there is a clock's rate minus the mean of all the clocks' rates. The fit does
-not take those means as its input: it reads each observation through its
-contrasts, and the panel is a display built from the same observations. After
-80 readings the run ends at x = 0.98 ± 0.02, y = 1.46 ± 0.02, z = 2.93 ± 0.03
-and M = 0.078 ± 0.002, against true values of 0.99, 1.48, 2.97 and 0.080. Each
-± is one standard deviation of the final cloud.
+there with the first reading. The small panel at the upper left shows the
+whole search box from the side, in x and z, with the close view marked as a
+square. As readings arrive, the title counts them, the cloud is redrawn after
+each one, the camera turns part of the way around the head, and each of the
+four traces on the right grows by one point per reading. The panel at the
+lower left draws, for each clock, the fitted reading against the mean of the
+readings observed so far, beside a diagonal line where the two would be equal;
+each reading drawn there is a clock's rate minus the mean of all the clocks'
+rates. The fit does not take those means as its input: it reads each
+observation through its contrasts, and the panel is a display built from the
+same observations. After 80 readings the run ends at x = 0.98 ± 0.02,
+y = 1.46 ± 0.02, z = 2.93 ± 0.03 and M = 0.078 ± 0.002, against true values of
+0.99, 1.48, 2.97 and 0.080. Each ± is one standard deviation of the final
+cloud.
 :::
 
 
