@@ -86,11 +86,11 @@ for theme in THEMES:
 
 ## What an exterior mass shows the head
 
-An exterior mass is a harder target: it shifts all twenty-seven clocks by
-nearly the same amount, a common-mode offset proportional to $M/R$, and that
-shared offset is exactly what the contrasts discard. What they keep, in this
-study's setup of one source in the sampled population, is led by the
-weak-field, far-field term: the *gradient* of the potential across the head,
+An exterior mass is a harder target without a distant reference than with
+one: it shifts all twenty-seven clocks by nearly the same amount, a
+common-mode offset proportional to $M/R$, and that shared offset is exactly
+what the contrasts discard. What they keep, in this study's setup of one
+source in the sampled population, is led by the weak-field, far-field term: the *gradient* of the potential across the head,
 falling off as $1/R^2$. That term gives the direction of the mass and a
 strength proportional to $M/R^2$, which a small mass nearby and a large mass
 far away can share. Curvature and the higher terms, the first falling off as

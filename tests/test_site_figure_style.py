@@ -4118,6 +4118,24 @@ def test_page_5_names_what_its_new_figures_draw() -> None:
             plt.close(fig)
 
 
+def test_page_5_recalls_page_2_in_page_2s_words() -> None:
+    """Page 5 recalls page 2's twins as page 2 states them: they share a
+    noise-free rate at one clock, not a reading, which carries noise."""
+    recalled = (
+        "where a light mass near the clock and a heavy one far away gave the same "
+        "noise-free rate: here a wider, lower profile trades against a narrower, "
+        "higher one."
+    )
+    assert sum(recalled in block for block in _body_paragraphs(_PAGE_5)) == 1
+    everything = _visible_paragraphs(_PAGE_5)
+    assert _read_count(everything, "gave the same") == 1
+    assert _read_count(everything, "the same reading") == 0
+    page_2 = " ".join(
+        (SITE / "story/one-clock-is-not-enough.qmd").read_text(encoding="utf-8").split()
+    )
+    assert "the two worlds give the same noise-free rate at the centre clock" in page_2
+
+
 def test_page_5_f4_bars_are_one_noise_standard_deviation() -> None:
     """F4's caption and alt name bars one observation-noise standard deviation
     either side of the true rate: the bars the builder draws."""
@@ -4698,6 +4716,58 @@ def test_page_6_names_what_its_label_figure_draws() -> None:
         assert claim not in page, claim
 
 
+def test_the_glossary_agrees_with_page_6_on_label_switching() -> None:
+    """The glossary's label-switching entry, whole, says what page 6 says:
+    the likelihood is symmetric under a swap of labels, a prior that treated
+    the labels alike would pass that symmetry to the posterior, and the
+    library's prior does not, accepting only ordered hypotheses. The support
+    the library conditions on is checked to be that order, strict, in the
+    first coordinate; and the entry's retired account, an exchangeable
+    posterior held in a normalized ordered form, is gone."""
+    from clocks._support import point_mass_support_mask
+
+    glossary = " ".join(
+        (SITE / "method/notation-and-glossary.qmd").read_text(encoding="utf-8").split()
+    )
+    entry = (
+        "- [**Label switching**]{#term-label-switching} — with several masses the "
+        "likelihood is unchanged when their labels are swapped, so a prior that "
+        "treated the labels alike would give a posterior with the same symmetry; "
+        "the library's prior does not treat them alike: it accepts only hypotheses "
+        "whose masses are in strict order of their first spatial coordinate "
+        "([Two Hidden Masses](../story/two-hidden-masses.qmd))."
+    )
+    assert glossary.count(entry) == 1
+    assert glossary.count("Label switching") == 1
+    for gone in ("exchangeable", "normalized form", "normalized ordered version"):
+        assert gone not in glossary, gone
+    page = " ".join(_PAGE_6.read_text(encoding="utf-8").split())
+    assert "the likelihood is exactly symmetric under that swap" in page
+    assert "A prior that treated the two labels alike would give the" in page
+    assert "The library's prior does not: it names the masses in order" in page
+
+    # "in strict order of their first spatial coordinate": two masses in the
+    # plane, far from the clocks, as (x1, y1, x2, y2, M1, M2). The second
+    # coordinate is out of order in the first row and is not what is tested.
+    in_support = point_mass_support_mask(
+        np.array(
+            [
+                [-1.0, 2.0, 1.0, -2.0, 0.01, 0.01],  # x1 < x2
+                [1.0, -2.0, -1.0, 2.0, 0.01, 0.01],  # the same pair, swapped
+                [1.0, -2.0, 1.0, 2.0, 0.01, 0.01],  # equal first coordinates
+            ]
+        ),
+        n_masses=2,
+        n_dims=2,
+        clock_array=clocks.ClockArray(
+            positions=np.array([[0.0, 8.0]]), track_offset=0.0
+        ),
+        position_range=(-4.0, 4.0),
+        mass_range=(0.0, 0.1),
+    )
+    assert in_support.tolist() == [True, False, False]
+
+
 # --- page 8: the population study, the range study and the coda -------------
 
 _PAGE_8 = SITE / "story/gravitational-echolocation.qmd"
@@ -4829,7 +4899,8 @@ def test_page_8_head_is_the_lattice() -> None:
     assert f"contrasts the rates of its {word} clocks with one another" in reference
     exterior = _page_8_section("What an exterior mass shows the head")[0]
     assert exterior.startswith(
-        f"An exterior mass is a harder target: it shifts all {word} clocks by"
+        "An exterior mass is a harder target without a distant reference than "
+        f"with one: it shifts all {word} clocks by"
     )
     everything = _visible_paragraphs(_PAGE_8)
     assert _read_count(everything, word) == 3
@@ -4855,6 +4926,25 @@ def test_page_8_opens_on_the_heads_own_reference() -> None:
         "One constraint makes this premise honest: the head makes no distant "
         "reference measurement."
     )
+    # The method page's evidence section states the same rule in the same
+    # words, and no page says the head has "no outside reference", the wording
+    # page 8 dropped: the head does compare its clocks with one another.
+    method = " ".join(
+        (SITE / "method/the-particle-filter.qmd").read_text(encoding="utf-8").split()
+    )
+    assert (
+        "its head makes no distant reference measurement, and its likelihood "
+        "contrasts rates within the head."
+    ) in method
+    pages = [
+        path
+        for pattern in ("*.qmd", "story/*.qmd", "method/*.qmd", "reproduce/*.qmd")
+        for path in sorted(SITE.glob(pattern))
+    ]
+    assert len(pages) > 8
+    for path in pages:
+        text = " ".join(path.read_text(encoding="utf-8").split())
+        assert "outside reference" not in text, path
 
 
 def test_page_8_figure_words_are_the_data() -> None:

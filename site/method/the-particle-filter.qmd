@@ -103,8 +103,9 @@ model's estimate with its normalized model prior.
 That normalization depends on the likelihood counting each independent
 reading once, which matters when the common mode of the readings is
 discarded. The [echolocation page](../story/gravitational-echolocation.qmd)
-does this: its head has no outside reference, so its likelihood reads
-contrasts between clocks. For $C$ clocks, let $Q$ have $C-1$ orthonormal rows
+does this: its head makes no distant reference measurement, and its
+likelihood contrasts rates within the head. For $C$ clocks, let $Q$ have
+$C-1$ orthonormal rows
 perpendicular to the all-ones vector. Then $Q\mathbf{1}=0$ and
 $QQ^T=I_{C-1}$, and if the raw channel noise is
 $\epsilon\sim\mathcal N(0,\sigma^2 I_C)$, the contrast noise is

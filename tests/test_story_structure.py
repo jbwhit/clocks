@@ -309,14 +309,19 @@ def test_each_page_states_its_landing_question() -> None:
 def test_page_8_makes_no_claim_about_every_earlier_page() -> None:
     """Page 8 once opened this paragraph with a claim about every earlier
     page, which a rewrite of any of them could make false; the paragraph now
-    opens on its own claim."""
+    opens on its own claim, and says what the target is harder than: the
+    same mass read against a distant reference, which would keep the shared
+    offset the contrasts discard."""
     echo = _prose("gravitational-echolocation.qmd")
     heading = "## What an exterior mass shows the head "
     assert "Every previous page" not in echo
     assert "every previous page" not in echo
     assert heading in echo
     after = echo.split(heading, 1)[1]
-    assert after.startswith("An exterior mass is a harder target")
+    assert after.startswith(
+        "An exterior mass is a harder target without a distant reference than "
+        "with one: it shifts all"
+    )
 
 
 def _page_8_reading():

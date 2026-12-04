@@ -173,8 +173,8 @@ to show how close two widths can come; the cloud is what one run of the
 filter kept after its readings, and it is no test of the twin. The tilt is
 the same kind of trade-off as on
 [One Clock Is Not Enough](one-clock-is-not-enough.qmd), where a light mass
-near the clock and a heavy one far away gave the same reading: here a wider,
-lower profile trades against a narrower, higher one. This page does not show
+near the clock and a heavy one far away gave the same noise-free rate: here a
+wider, lower profile trades against a narrower, higher one. This page does not show
 that the two trade-offs have the same cause.
 
 A profile is one way past a single point; more than one point is another. The
