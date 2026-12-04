@@ -49,8 +49,8 @@ def snr_table(
 
     Pure forward-model evaluation. The signal is the largest absolute
     mean-centred clock rate. The site page's falloff cell plots the largest
-    absolute orthonormal contrast (``Q @ rates``) instead, so its numbers
-    differ from this table's.
+    absolute component of the rates in the chosen orthonormal contrasts
+    (``Q @ rates``) instead, so its numbers differ from this table's.
     """
     head = build_head_lattice()
     table = []
