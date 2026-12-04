@@ -402,11 +402,12 @@ EXPECTED_ALT: dict[str, tuple[str, ...]] = {
         "degrees, the bottom panel by its distance error as a fraction of the "
         "true distance. In each band a larger dot marks the median error and a "
         "vertical bar spans the middle half of the cases.",
-        "Line chart on a logarithmic vertical axis of the largest orthonormal "
-        "contrast an exterior mass leaves on the head, against range in "
-        "circumradii. The curve, labeled differential signal, falls as the range "
-        "grows. A dashed horizontal line, labeled noise of one observation, marks "
-        "the noise of a single observation, and the region below it is shaded.",
+        "Line chart on a logarithmic vertical axis of the largest absolute "
+        "component, in the chosen orthonormal contrasts, of the noise-free rates "
+        "an exterior mass gives the head, against range in circumradii. The curve, "
+        "labeled differential signal, falls as the range grows. A dashed "
+        "horizontal line, labeled noise of one observation, marks the noise of a "
+        "single observation, and the region below it is shaded.",
         "Two stacked panels sharing a range axis in circumradii, position error "
         "above and mass error below, each on a logarithmic scale. Dots are "
         "individual runs. At each range a circle marks the median error and a "

@@ -11,6 +11,8 @@ from clocks._replay import Replay
 from clocks._style import Palette
 
 LABELS_SIZE = (7.5, 5.0)
+CLOUD_DOT_SIZE = 10.0  # points squared, as ``scatter`` takes it
+CLOUD_SWATCH_SIZE = 4 * CLOUD_DOT_SIZE  # a cloud's legend dot, at twice the width
 
 
 def label_average(replay: Replay) -> float:
@@ -41,7 +43,7 @@ def label_switch_figure(replay: Replay, colors: Palette) -> Figure:
         cloud[:, 0],
         cloud[:, 1],
         color=colors.belief,
-        s=10,
+        s=CLOUD_DOT_SIZE,
         alpha=0.45,
         linewidths=0,
         label="final cloud",
@@ -51,7 +53,7 @@ def label_switch_figure(replay: Replay, colors: Palette) -> Figure:
         cloud[:, 1],
         cloud[:, 0],
         color=colors.belief_alt,
-        s=10,
+        s=CLOUD_DOT_SIZE,
         alpha=0.45,
         linewidths=0,
         label="final cloud, labels swapped",
@@ -95,7 +97,11 @@ def label_switch_figure(replay: Replay, colors: Palette) -> Figure:
         ylabel="x₂",
         aspect="equal",
     )
-    legend = ax.legend(loc="upper left", bbox_to_anchor=(1.02, 1), markerscale=2)
+    legend = ax.legend(loc="upper left", bbox_to_anchor=(1.02, 1))
+    # Only the two cloud swatches are enlarged and made opaque, so their
+    # colours can be told apart. A legend-wide ``markerscale`` would also
+    # double the truth ring, which then overlaps the diamond under it.
     for handle in legend.legend_handles[:2]:
         handle.set_alpha(1)
+        handle.set_sizes([CLOUD_SWATCH_SIZE])
     return fig

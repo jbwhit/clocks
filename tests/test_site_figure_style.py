@@ -4950,7 +4950,11 @@ def test_page_8_opens_on_the_heads_own_reference() -> None:
 def test_page_8_figure_words_are_the_data() -> None:
     """F7's alt text names six bands, the population study's range strata;
     the signal plot's alt text says its curve falls as range grows, which the
-    cell's own computation shows."""
+    cell's own computation shows; and its caption, alt text and axis label
+    name the statistic the cell computes: the largest absolute component of
+    the rates in the chosen contrast basis, which is smaller than the largest
+    any normalized contrast could show (measured at two circumradii: 0.01719
+    against 0.03108)."""
     from clocks import clock_rates
     from clocks._reliability import RELIABILITY_RANGE_STRATUM_EDGES
     from clocks._scenarios import build_head_lattice, contrast_matrix, echo_mass_config
@@ -4973,6 +4977,30 @@ def test_page_8_figure_words_are_the_data() -> None:
         assert (
             "The curve, labeled differential signal, falls as the range grows." in alt
         )
+    # The statistic: "largest absolute component ... in the chosen orthonormal
+    # contrasts" is what the cell plots, and it is not the largest contrast
+    # of the rates over every normalized contrast, which is the length of the
+    # contrast vector whatever the basis.
+    assert "signal.append(np.max(np.abs(q @ rates)))" in signal_cell
+    assert 'ax.set_ylabel("largest absolute contrast component")' in signal_cell
+    assert "ranges[0]" in signal_cell and ranges[0] == 2.0
+    contrasts = q @ clock_rates(echo_mass_config(float(ranges[0])), head)
+    assert signal[0] == np.max(np.abs(contrasts))
+    assert signal[0] == pytest.approx(0.0171876, abs=1e-6)
+    assert float(np.linalg.norm(contrasts)) == pytest.approx(0.0310765, abs=1e-6)
+    for caption in _option_entries(signal_cell, "fig-cap"):
+        assert (
+            "against range: the largest absolute component of the noise-free rates "
+            "in the chosen orthonormal contrasts." in caption
+        )
+    for alt in _option_entries(signal_cell, "fig-alt"):
+        assert alt.startswith(
+            "Line chart on a logarithmic vertical axis of the largest absolute "
+            "component, in the chosen orthonormal contrasts, of the noise-free rates "
+            "an exterior mass gives the head, against range in circumradii."
+        )
+    everything = _visible_paragraphs(_PAGE_8)
+    assert _read_count(everything, "largest orthonormal contrast") == 0
 
 
 def test_page_8_mass_check_is_qualified() -> None:
@@ -5585,7 +5613,7 @@ for theme in THEMES:
             ha="right", va="bottom", color=colors.threshold,
         )
         ax.set_xlabel("range (circumradii)")
-        ax.set_ylabel("max orthonormal contrast")
+        ax.set_ylabel("largest absolute contrast component")
         show(fig)
 """
 _PAGE_8_CODA = """\

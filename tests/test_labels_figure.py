@@ -126,13 +126,66 @@ def test_label_switch_figure_draws_the_cloud_and_its_mirror(replay: Replay) -> N
             assert [text.get_text() for text in legend.get_texts()] == [
                 label for _, label in legend_entries
             ]
-            assert legend.markerscale == 2
-            assert [handle.get_alpha() for handle in legend.legend_handles[:2]] == [
-                1,
-                1,
-            ]
+            handles = dict(
+                zip(
+                    ("cloud", "reflection", "diagonal", "truth", "average"),
+                    legend.legend_handles,
+                    strict=True,
+                )
+            )
+            # Only the two cloud swatches are enlarged and opaque; the ring
+            # and the diamond keep the sizes they are plotted at.
+            for name in ("cloud", "reflection"):
+                assert handles[name].get_alpha() == 1
+                assert handles[name].get_sizes().tolist() == [40.0]
+                assert one(ax, name).get_sizes().tolist() == [10.0]
+            assert handles["truth"].get_sizes().tolist() == truth.get_sizes().tolist()
+            assert handles["truth"].get_sizes().tolist() == [100.0]
+            assert (
+                handles["average"].get_sizes().tolist() == average.get_sizes().tolist()
+            )
+            assert handles["average"].get_sizes().tolist() == [55.0]
         finally:
             plt.close(fig)
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_the_legends_ring_and_diamond_do_not_overlap(
+    replay: Replay, theme: str
+) -> None:
+    """The truth ring's legend handle sits clear of the diamond's under it:
+    their centres are farther apart than their half-heights together, the
+    ring's radius with half its edge and the diamond's half-diagonal with
+    half its edge (measured: centres 14.1 points apart, half-heights 5.7 and
+    5.7 points). With the whole legend at ``markerscale=2`` they overlapped
+    (half-heights 10.7 and 11.0 points)."""
+    with style(theme) as colors:
+        fig = label_switch_figure(replay, colors)
+        try:
+            fig.canvas.draw()
+            _, _, _, ring, diamond = _legend_handles(fig)
+            points = fig.dpi / 72
+
+            def centre(handle: PathCollection) -> np.ndarray:
+                (offset,) = handle.get_offsets()
+                return handle.get_offset_transform().transform(offset) / points
+
+            def edge(handle: PathCollection) -> float:
+                return float(handle.get_linewidths()[0])
+
+            apart = float(np.linalg.norm(centre(ring) - centre(diamond)))
+            ring_half = np.sqrt(ring.get_sizes()[0]) / 2 + edge(ring) / 2
+            diamond_half = np.sqrt(2 * diamond.get_sizes()[0]) / 2 + edge(diamond) / 2
+            assert apart > ring_half + diamond_half
+        finally:
+            plt.close(fig)
+
+
+def _legend_handles(fig: plt.Figure) -> list[PathCollection]:
+    (ax,) = fig.axes
+    legend = ax.get_legend()
+    assert legend is not None
+    return list(legend.legend_handles)
 
 
 @pytest.mark.parametrize("theme", THEMES)
