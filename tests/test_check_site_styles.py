@@ -129,8 +129,9 @@ TWO_HIGHLIGHTINGS = _two(
 def test_a_page_with_a_theme_of_its_own_is_refused(
     failures: Callable[[str], list[str]], tmp_path: Path
 ) -> None:
-    """Only this catches a page that sets its own theme: its compiled
-    stylesheets have the site's names but for the hash, so its links pass."""
+    """A page that sets its own theme links compiled stylesheets with the
+    site's names but for the hash, so its links pass: what fails is the
+    second file of each name in the output."""
     page = RENDERED
     for site, own in ((COMPILED[0], OWN_THEME), (COMPILED[1], OWN_DARK_THEME)):
         (tmp_path / own).write_bytes(b"")

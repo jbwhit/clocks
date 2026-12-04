@@ -65,11 +65,12 @@ and the mark of a footnote reference is no word. Each claim is read:
 
 - once in its home, the paragraphs or the list items of the one `<section>`
   with a given `id`: a `<p>` that is the section's own child, or an `<li>` of
-  a `<ul>` that is. The check does not ask what hides an element. It reads a
-  home only on a path it knows a reader is shown: from `<main>` down through
-  sections to that element, every element carrying nothing but what Quarto
-  writes there (`_PLAIN_ATTRIBUTES`, `_PLAIN_CLASSES`), and inside the element
-  only through inline tags with no attribute (a link's `href` aside). So a
+  a `<ul>` that is (or a `<p>` that Pandoc puts in the item of a loose list).
+  The check does not ask what hides an element. It reads a home only on a
+  path it knows a reader is shown: from `<main>` down through sections to that
+  element, every element carrying nothing but what Quarto writes there
+  (`_PLAIN_ATTRIBUTES`, `_PLAIN_CLASSES`), and inside the element only
+  through inline tags with no attribute (a link's `href` aside). So a
   claim under a `hidden` or `aria-hidden` attribute, an inline style, a class
   such as `d-none`, a `<div>`, a closed `<details>` or a heading that opened
   another section is read nowhere, and fails;

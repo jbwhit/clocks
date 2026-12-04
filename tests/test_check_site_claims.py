@@ -140,8 +140,8 @@ def test_a_claim_split_across_two_list_items_is_read_nowhere(
 def test_a_claim_split_across_two_table_headers_is_read_nowhere(
     failures: Callable[[str], list[str]],
 ) -> None:
-    """Only this catches a claim put together from neighbouring cells: the
-    item no longer makes it, and the two headers together would."""
+    """The item no longer makes the claim, and the two headers together
+    would: read across cells, all the page's text would have it once."""
     on_demand = (REDRAWN_AT, "is redrawn on demand: the six")
     assert failures(edited(on_demand, before(CI_SECTION, HEADERS))) == GONE
     # Beside the claim itself, the two headers are no second copy of it.
