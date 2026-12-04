@@ -63,17 +63,19 @@ phrases that one run must hold, whole: no claim is put together from two
 elements. Words are read casefolded, whatever the inline tags between them,
 and the mark of a footnote reference is no word. Each claim is read:
 
-- once in its home, the paragraphs or the list items of the one `<section>`
-  with a given `id`: a `<p>` that is the section's own child, or an `<li>` of
-  a `<ul>` that is (or a `<p>` that Pandoc puts in the item of a loose list).
-  The check does not ask what hides an element. It reads a home only on a
-  path it knows a reader is shown: from `<main>` down through sections to that
-  element, every element carrying nothing but what Quarto writes there
-  (`_PLAIN_ATTRIBUTES`, `_PLAIN_CLASSES`), and inside the element only
-  through inline tags with no attribute (a link's `href` aside). So a
-  claim under a `hidden` or `aria-hidden` attribute, an inline style, a class
-  such as `d-none`, a `<div>`, a closed `<details>` or a heading that opened
-  another section is read nowhere, and fails;
+- once in its home, or as often as the claim says (`Claim.inside`): the
+  paragraphs or the list items of the one `<section>` with a given `id`, a
+  `<p>` that is the section's own child, or an `<li>` of a `<ul>` that is (or
+  a `<p>` that Pandoc puts in the item of a loose list). The check does not
+  ask what hides an element. It reads a home only on a path it knows a reader
+  is shown: from `<main>` down through sections to that element, every
+  element carrying nothing but what Quarto writes there (`_PLAIN_ATTRIBUTES`,
+  `_PLAIN_CLASSES`), and inside the element only through inline tags that
+  carry no attribute (a link's `href` aside) and do not strike their text
+  through (`<del>`, `<s>`). So a claim under a `hidden` or `aria-hidden`
+  attribute, an inline style, a class such as `d-none`, a `<div>`, a closed
+  `<details>` or a heading that opened another section is read nowhere, and
+  fails;
 - and a set number of times in all the page's runs, hidden or not, code
   blocks and captions included: a second copy fails wherever it is.
 
@@ -187,6 +189,9 @@ _PHRASING_TAGS = frozenset(
 # with a note in the margin, for which Quarto adds the two layout classes to
 # `<main>` and to the section that holds the note.
 _LAYOUT_CLASSES = frozenset({"page-columns", "page-full"})
+# Inline tags that show their text struck through, as Pandoc writes `~~text~~`
+# (`<del>`): a claim through one is taken back, not shown.
+_STRUCK_TAGS = frozenset({"del", "s"})
 _PLAIN_ATTRIBUTES = {
     "main": frozenset({"class", "id", "tabindex"}),
     "section": frozenset({"class", "id"}),
@@ -682,13 +687,14 @@ EXPECTED_PROSE: dict[str, tuple[re.Pattern[str], ...]] = {
 
 
 class Claim(NamedTuple):
-    """A phrase one element of a page must hold, where, and how often the
-    page's whole text reads it."""
+    """A phrase one element of a page must hold, where, and how often its
+    home and the page's whole text read it."""
 
     phrase: str
     home: str  # the ``id`` of the section whose own elements hold it
     element: str  # "p", a paragraph of that section, or "li", an item of its list
     shown: int = 1  # how many times all the page's text reads it
+    inside: int = 1  # how many of those times are in its home
 
 
 # Reproducibility's three passages that Task 11 of the story rewrite pinned,
@@ -735,18 +741,22 @@ _POPULATION_DEPARTURES = (
 
 # Page -> the claims it must show (`_claim_failures`). Each passage is one
 # claim, whole, so no clause of it can go. A whole passage cannot catch a
-# second, different sentence on its subject, so the words that name each
-# subject are claims too, with the number of times the page reads them: the
-# CI list and the "Replay data" paragraph each name the three story-page
-# figures once.
+# second, different sentence on its subject ("The ridge is drawn by hand."),
+# so the word that names each subject is a claim too, with the number of
+# times the rendered page reads it (measured on a clean render). The "Replay
+# data" paragraph names the surviving-worlds figure once. It and the CI list
+# each name the ridge and the label-switching figure once. The list reads
+# "twin" once and the paragraph three times: the twin-profile figure, a twin
+# profile and ``TWIN_PROFILE``.
 EXPECTED_CLAIMS: dict[str, tuple[Claim, ...]] = {
     "reproduce/reproducibility.html": (
         Claim(_DEPLOY_ITEM, "ci", "li"),
         Claim("redrawn at deploy time", "ci", "li"),
         Claim(_REPLAY_FIGURES, "sec-figures", "p"),
-        Claim("twin-profile figure", "sec-figures", "p", 2),
-        Claim("ridge figure", "sec-figures", "p", 2),
-        Claim("label-switching figure", "sec-figures", "p", 2),
+        Claim("surviving-worlds", "sec-figures", "p"),
+        Claim("twin", "sec-figures", "p", 4, inside=3),
+        Claim("ridge", "sec-figures", "p", 2),
+        Claim("label-switching", "sec-figures", "p", 2),
         Claim(_POPULATION_DEPARTURES, "sec-population-study", "p"),
         Claim("the implementation departs", "sec-population-study", "p"),
         Claim("August design", "sec-population-study", "p"),
@@ -1137,11 +1147,16 @@ class _ClaimParser(HTMLParser):
 
 
 def _is_plain(element: _Element) -> bool:
-    """Whether the element carries nothing but what Quarto writes on it."""
+    """Whether the element carries nothing but what Quarto writes on it, and
+    does not strike its text through."""
     attributes = _PLAIN_ATTRIBUTES.get(element.tag, frozenset())
     classes = _PLAIN_CLASSES.get(element.tag, frozenset())
     carried = (element.attributes.get("class") or "").split()
-    return set(element.attributes) <= attributes and set(carried) <= classes
+    return (
+        element.tag not in _STRUCK_TAGS
+        and set(element.attributes) <= attributes
+        and set(carried) <= classes
+    )
 
 
 def _is_in_home(run: _Run, claim: Claim) -> bool:
@@ -1360,9 +1375,9 @@ def _prose_failures(page: str, parser: _FigureParser) -> list[str]:
 
 
 def _claim_failures(page: str, path: Path) -> list[str]:
-    """Each of the page's claims is read once in its home and ``shown`` times
-    in all the page's text, one run at a time (see the module doc), and the
-    page holds no style or stylesheet but the site's.
+    """Each of the page's claims is read ``inside`` times in its home and
+    ``shown`` times in all the page's text, one run at a time (see the module
+    doc), and the page holds no style or stylesheet but the site's.
     """
     claims = EXPECTED_CLAIMS.get(page, ())
     if not claims:
@@ -1394,10 +1409,10 @@ def _reading_problems(claim: Claim, runs: Sequence[_Run]) -> list[str]:
         if times and not shown:
             elsewhere.append(_place(run))
     problems = []
-    if in_home != 1:
+    if in_home != claim.inside:
         where = f"the {_ELEMENT_NAMES[claim.element]} of #{claim.home}"
         places = "".join(f"; it is in {place}" for place in elsewhere)
-        problems.append(f"read {in_home} times in {where}, not 1{places}")
+        problems.append(f"read {in_home} times in {where}, not {claim.inside}{places}")
     if in_all != claim.shown:
         problems.append(
             f"read {in_all} times in all the page's text, not {claim.shown}"

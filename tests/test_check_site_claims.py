@@ -1,10 +1,11 @@
-"""Tests of the rendered-site claim check: where a claim is read, and how
-often (``EXPECTED_CLAIMS`` in ``scripts/check_site_figures.py``).
+"""Tests of the rendered-site claim check: where a claim is read
+(``EXPECTED_CLAIMS`` in ``scripts/check_site_figures.py``).
 
 Every case runs the real manifest on the rendered page of
 ``tests/_rendered_claims.py``, edited as a change to the page's source would
-change its render, and names every failure the check then reports. The
-styles and stylesheets of such a page are in
+change its render, and names every failure the check then reports. How often
+all the page's text reads a claim is in ``tests/test_check_site_copies.py``,
+and the styles and stylesheets of such a page are in
 ``tests/test_check_site_styles.py``.
 
 What the check does not see is its module doc's limit: a rule in one of the
@@ -17,12 +18,9 @@ from pathlib import Path
 
 import pytest
 from _rendered_claims import (
-    AUGUST,
     CI_LIST,
     CI_SECTION,
     CLAIMS,
-    DEPARTS,
-    DEPARTURES,
     DEPARTURES_START,
     DEPLOY,
     FIGURES,
@@ -42,6 +40,7 @@ from _rendered_claims import (
     REPLAY_PARAGRAPH,
     RIDGE,
     SITE_YML_ITEM,
+    SURVIVING,
     TIMING_PARAGRAPH,
     TWIN,
     before,
@@ -73,44 +72,50 @@ def test_the_real_claims_are_of_a_listed_page() -> None:
     ``tests/_rendered_claims.py``, replaces it."""
     claims = check_site_figures.EXPECTED_CLAIMS
     assert set(claims) == {PAGE} and set(claims) <= set(REAL_FIGURES)
-    assert len(CLAIMS) == 10
+    assert len(CLAIMS) == 11
     for claim in CLAIMS:
         assert check_site_figures._CLAIM_WORD.findall(claim.phrase), claim
-        assert claim.home and claim.shown >= 1, claim
+        assert claim.home and 1 <= claim.inside <= claim.shown, claim
         assert claim.element in check_site_figures._ELEMENT_PATHS, claim
 
 
+def _shown(text: str) -> str:
+    """A source passage as the rendered page shows it: a link's destination
+    is not text."""
+    return re.sub(r"\]\([^()\s]*\)", "]", text)
+
+
 def _words(text: str) -> list[str]:
-    """The words of a source passage as the rendered page reads them: a
-    link's destination is not text."""
-    shown = re.sub(r"\]\([^()\s]*\)", "]", text)
-    return check_site_figures._CLAIM_WORD.findall(shown.casefold())
+    return check_site_figures._CLAIM_WORD.findall(_shown(text).casefold())
 
 
 def test_the_rendered_passages_are_the_source_passages() -> None:
     """Each passage of the rendered-site check is, word for word, the passage
     the source tests pin, with no rendered page in between: otherwise the
-    site check would hold the page to other words than the brief's. And each
-    shorter claim is read in the passages alone as often as the page must
-    show it, once in its own home's."""
-    deploy, replay, departures = CLAIMS[0], CLAIMS[2], CLAIMS[6]
-    assert (deploy.home, replay.home, departures.home) == (
-        "ci",
-        "sec-figures",
-        "sec-population-study",
+    site check would hold the page to other words than the brief's. And the
+    pinned source passages alone read every claim as often as the page must
+    show it, and its own home's passage as often as its home must: so no
+    count leaves room for a mention the passages do not make."""
+    passages = {c.home: c for c in CLAIMS if len(_words(c.phrase)) > 20}
+    deploy, replay, departures = (
+        passages[home] for home in ("ci", "sec-figures", "sec-population-study")
     )
     assert _words(deploy.phrase) == _words(_deploy_item())
     ending = _words(REPLAY_DATA_ENDING)
     assert _words(replay.phrase) == ending[-len(_words(replay.phrase)) :]
     assert _words(replay.phrase)[:3] == ["the", "twin", "profile"]
     assert _words(departures.phrase) == _words(POPULATION_DEPARTURES)
-    passages = {claim.home: claim.phrase for claim in (deploy, replay, departures)}
+    pinned = {
+        "ci": _deploy_item(),
+        "sec-figures": REPLAY_DATA_ENDING,
+        "sec-population-study": POPULATION_DEPARTURES,
+    }
     for claim in CLAIMS:
         times = {
-            home: check_site_figures._times_read(passage, claim)
-            for home, passage in passages.items()
+            home: check_site_figures._times_read(_shown(passage), claim)
+            for home, passage in pinned.items()
         }
-        assert times[claim.home] == 1, claim
+        assert times[claim.home] == claim.inside, claim
         assert sum(times.values()) == claim.shown, claim
 
 
@@ -248,6 +253,19 @@ def test_a_claim_through_a_marked_inline_element_is_not_read(
     )
 
 
+@pytest.mark.parametrize("tag", ["del", "s"])
+def test_a_claim_struck_through_is_not_read(
+    failures: Callable[[str], list[str]], tag: str
+) -> None:
+    """As Pandoc renders ``~~redrawn at deploy time~~``, with ``<del>``: the
+    item has the words, and takes them back. All the page's text still has
+    the claim once."""
+    struck = f"is <{tag}>redrawn at deploy time</{tag}>: the six"
+    assert failures(edited((REDRAWN_AT, struck))) == unread(
+        (DEPLOY, REDRAWN), ITEMS, f"{CI_SECTION} <ul> <li> <{tag}>"
+    )
+
+
 MAIN = '<main class="content" id="quarto-document-content" tabindex="-1">'
 
 
@@ -272,6 +290,7 @@ def test_a_claim_under_a_marked_main_is_not_read(
     assert failures(edited((MAIN, tag))) == [
         *unread((DEPLOY, REDRAWN), ITEMS, item),
         not_once(REPLAY, FIGURES, 0, f"{figures} <p>"),
+        not_once(SURVIVING, FIGURES, 0, f"{figures} <p>"),
         *(
             not_once(name, FIGURES, 0, item, f"{figures} <p>")
             for name in (TWIN, RIDGE, LABELS)
@@ -363,95 +382,3 @@ def test_a_home_is_the_one_element_with_its_id(
         f"{PAGE}: claim {claim!r}: {count} elements with the id 'ci'"
         for claim in (DEPLOY, REDRAWN)
     ]
-
-
-# --- a claim is read a set number of times in all the page's text -------------
-
-
-def _departures_paragraph() -> str:
-    found = re.search(r"<p>The implementation departs.*?</p>\n", RENDERED, re.S)
-    assert found is not None
-    return found.group()
-
-
-def test_a_population_paragraph_shown_twice_is_one_too_many(
-    failures: Callable[[str], list[str]],
-) -> None:
-    page = edited(before(TIMING_PARAGRAPH, _departures_paragraph()))
-    assert failures(page) == [
-        failure
-        for claim in POPULATION_CLAIMS
-        for failure in (not_once(claim, POPULATION, 2), in_all(claim, 2))
-    ]
-
-
-def test_a_second_paragraph_on_the_departures_is_one_too_many(
-    failures: Callable[[str], list[str]],
-) -> None:
-    """A contradiction in the same words: the passage is still there, whole
-    and once, and the words that name its subject are read twice."""
-    second = (
-        "<p>In the current release, the implementation departs from the August "
-        "design only in file paths: each case stores its posterior median.</p>\n"
-    )
-    assert failures(edited(before(TIMING_PARAGRAPH, second))) == [
-        not_once(DEPARTS, POPULATION, 2),
-        in_all(DEPARTS, 2),
-        not_once(AUGUST, POPULATION, 2),
-        in_all(AUGUST, 2),
-    ]
-
-
-# A second "redrawn at deploy time", each put before the CI section. The
-# first two are read through a footnote's mark and through hiding: all the
-# page's text is read, whatever hides it.
-FOOTNOTE = (
-    '<a href="#fn1" class="footnote-ref" id="fnref1" role="doc-noteref">'
-    "<sup>1</sup></a>"
-)
-SECOND_COPIES = {
-    "with_a_footnote_mark": f"<p>Redrawn at deploy{FOOTNOTE} time, by hand.</p>",
-    "hidden": "<p hidden>Redrawn at deploy time, by hand.</p>",
-    "in_a_caption": (
-        "<figure><figcaption>Redrawn at deploy time.</figcaption></figure>"
-    ),
-    "in_a_table_cell": "<table><tr><td>Redrawn at deploy time.</td></tr></table>",
-    "in_a_code_block": "<pre><code>- redrawn at deploy time</code></pre>",
-    "in_a_heading": "<h2>Redrawn at deploy time</h2>",
-}
-
-
-@pytest.mark.parametrize("copy", list(SECOND_COPIES.values()), ids=list(SECOND_COPIES))
-def test_a_second_copy_anywhere_is_one_too_many(
-    failures: Callable[[str], list[str]], copy: str
-) -> None:
-    page = edited(before(CI_SECTION, f"{copy}\n"))
-    assert failures(page) == [in_all(REDRAWN, 2)]
-
-
-def test_a_script_is_code_and_no_copy(failures: Callable[[str], list[str]]) -> None:
-    script = '<script>const note = "redrawn at deploy time";</script>\n'
-    assert failures(edited(before(CI_SECTION, script))) == []
-
-
-@pytest.mark.parametrize(
-    ("old", "new", "expected"),
-    [
-        (REPLAY_END, ".</p>", [not_once(REPLAY, FIGURES), in_all(REPLAY, 0)]),
-        (
-            "the ridge figure on Point or Blob? and the label-switching",
-            "the label-switching",
-            [not_once(DEPLOY, ITEMS), in_all(DEPLOY, 0), in_all(RIDGE, 1, 2)],
-        ),
-        (
-            " Fisher diagnostics,",
-            "",
-            [not_once(DEPARTURES, POPULATION), in_all(DEPARTURES, 0)],
-        ),
-    ],
-    ids=["of_the_replay_passage", "of_the_deploy_item", "of_the_departures"],
-)
-def test_a_clause_gone_from_a_passage_fails_it(
-    failures: Callable[[str], list[str]], old: str, new: str, expected: list[str]
-) -> None:
-    assert failures(edited((old, new))) == expected

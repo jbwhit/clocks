@@ -45,9 +45,10 @@ COMPILED = (
 DEPLOY = "site.yml is triggered by each push to main and re- [...]"
 REDRAWN = "redrawn at deploy time"
 REPLAY = "The twin-profile figure on Point or Blob? computes [...]"
-TWIN = "twin-profile figure"
-RIDGE = "ridge figure"
-LABELS = "label-switching figure"
+SURVIVING = "surviving-worlds"
+TWIN = "twin"
+RIDGE = "ridge"
+LABELS = "label-switching"
 DEPARTURES = "The implementation departs from the August design. One [...]"
 DEPARTS = "the implementation departs"
 AUGUST = "August design"
@@ -90,9 +91,11 @@ def before(anchor: str, added: str) -> tuple[str, str]:
 
 def not_once(claim: str, home: str, count: int = 0, *places: str) -> str:
     """The failure for a claim read ``count`` times in its home, with each
-    place outside it where the page's text has the claim."""
+    place outside it where the page's text has the claim. Its home reads
+    "twin" three times, and every other claim once."""
+    expected = 3 if claim == TWIN else 1
     return (
-        f"{PAGE}: claim {claim!r}: read {count} times in the {home}, not 1"
+        f"{PAGE}: claim {claim!r}: read {count} times in the {home}, not {expected}"
         + "".join(f"; it is in {place}" for place in places)
     )
 
@@ -112,10 +115,11 @@ def unread(claims: tuple[str, ...], home: str, place: str) -> list[str]:
 def replay_unread(place: str) -> list[str]:
     """The same for the Replay data paragraph. A failure lists every place
     whose text has the claim outside its home, and the CI list's item names
-    the three figures too."""
+    three of the four subjects too."""
     item = f"{CI_SECTION} <ul> <li>"
     return [
         not_once(REPLAY, FIGURES, 0, place),
+        not_once(SURVIVING, FIGURES, 0, place),
         *(not_once(name, FIGURES, 0, item, place) for name in (TWIN, RIDGE, LABELS)),
     ]
 
