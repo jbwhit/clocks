@@ -1,35 +1,51 @@
 # Match the clocks: design
 
-Status: draft, revision 1 (2026-12-05), for Codex xhigh review.
+Status: draft, revision 2 (2026-12-05), for Codex xhigh review. Revision 2
+takes in Codex xhigh spec round 1 (NOT YET SOUND: five Important and three
+Minor findings, all accepted) and the owner's request for a worked example
+before the interactive.
 
 This is track 5 of the work that followed the 2026-11-17 audit
 (`docs/audits/2026-11-17/README.md`, finding S5;
 `docs/audits/2026-11-17/reviewers/story.md`, "The single interactive that
-matters most"). The owner approved building it on 2026-12-05 ("Yeah let's
-go ahead and try it"), after being told the plan was to keep page 2's
-static figure and put the interactive directly below it. The story-rewrite
-spec (`docs/plans/2026-11-30-story-rewrite-design.md`) listed it as the next
+matters most"). The story-rewrite spec
+(`docs/plans/2026-11-30-story-rewrite-design.md`) listed it as the next
 track and wrote pages 2 and 3 so that it could slot in.
+
+**Owner decisions (2026-12-05).**
+- "Yeah let's go ahead and try it": build it.
+- A clickable prototype was shown together with a list of the calls in
+  this spec. The list included the placement below, before "Two worlds,
+  one reading", which replaces an earlier remark that the interactive
+  would sit below the static figure. The owner replied "Looks good,
+  perhaps a simple example of what it means first?"
+- That reply added the worked example (below).
 
 ## Intent
 
 Page 2, "One Clock Is Not Enough", tells the reader that one clock cannot
 separate a near, light mass from a far, heavy one. Being told is weaker
 than finding it out. The interactive lets the reader play the model's
-part: move a candidate mass, watch each clock's predicted rate against the
-reading it should match, and discover by hand that with one clock a whole
-family of guesses fits, and with more clocks only a small patch does.
+part. They move a candidate mass and compare each clock's predicted rate
+with the rate it should match. With one clock, a whole family of guesses
+fits; with more clocks, only a small patch does.
 
-Page 3, "The Search", then has a concrete picture to build on: the filter
-does what the reader just did, with a thousand guesses at once.
+Page 3, "The Search", can then build on a concrete picture. The filter
+makes the same predict-and-compare step for many guesses at once, and
+weighs them against each noisy reading in turn.
 
 ## What the reader sees
 
 ```
  Match the clocks
+ First, an example
+  1. A light mass right under the centre clock ...       [Show me]
+  2. Raise the mass until the bar is in the band ...     [Show me]
+  3. Move the mass to x = -2; raise it again ...         [Show me]
+ Now try your own guesses, then put the right clock in use.
  ┌──────────────────────────────────────────────────────────────┐
  │   clock        clock          clock                          │
- │   x=-5          x=0           x=5        (each 1 unit above   │
+ │   x=-5          x=0           x=5        (each 1 unit off    │
  │    ◷             ◷             ◷          the line)           │
  │  ─────────────────────────●──────────── the line ──────────  │
  │                       your guess (drag it)                   │
@@ -37,41 +53,93 @@ does what the reader just did, with a thousand guesses at once.
  │ position x  [────────●──────]  2.40                           │
  │ mass M      [──────●────────]  0.096                          │
  ├──────────────────────────────────────────────────────────────┤
- │ predicted − reading, in noise standard deviations             │
- │  [ ] x=-5   |      ░░|░░            not used                  │
- │  [x] x=0    |      ░░|█░    +0.4    within the noise          │
- │  [ ] x=5    |      ░░|░░            not used                  │
+ │ predicted rate − target rate, in noise standard deviations    │
+ │  [ ] x=-5   |      ░░|░░     -4.1 σ  not in use               │
+ │  [x] x=0    |      ░░|░░     +0.0 σ  within the noise         │
+ │  [ ] x=5    |      ░░|░░     +2.6 σ  not in use               │
  ├──────────────────────────────────────────────────────────────┤
- │ (x, M) map: dots where your guesses fitted every clock in use │
+ │ (x, M) map: a dot where a guess fitted every clock in use     │
  │  M ↑   ·  ··· ·                                               │
- │    └──────────────→ x                       [clear dots]      │
+ │    └──────────────→ x                       [Clear dots]      │
+ │ Saved fits: 14. Still fitting the clocks in use: 14.          │
  └──────────────────────────────────────────────────────────────┘
  Status (read aloud): "Fits the clock in use, within the noise."
 ```
 
+(The numbers in the sketch are illustrative; the measured ones are below.)
+
+- **The worked example** comes first, as a short numbered list above the
+  interactive. Each step has a "Show me" button that sets the guess and
+  puts only the centre clock in use:
+  1. A light mass right under the centre clock (x = 0). The centre clock's
+     bar sits right of the band: the guess predicts a faster rate than the
+     target, because a lighter mass slows a clock less.
+  2. The same position with the mass raised to the value that matches the
+     centre clock. The bar sits in the band.
+  3. The guess moved to x = -2 with the mass raised to match again. A
+     heavier mass farther away matches the same target: two worlds, one
+     rate.
+
+  The interactive starts in step 1's state. The example's masses are
+  computed from the archive, not typed into the page (see "Numbers and
+  where they come from"). The page's prose then invites the reader to try
+  guesses of their own and then to put the right clock in use.
 - **The strip** shows the three clocks of the one-dimensional demo at
   x = -5, 0 and 5, one unit to the side of the line, and the reader's
   candidate mass on the line. Its size grows with M. The reader can drag
   it along the line.
 - **Two sliders** set position x and mass M. Their ranges are the demo's
-  prior box, x from -8 to 8 and M from 0.005 to 0.15, read from the replay
-  archive, not typed into the page.
-- **One row per clock** has a checkbox that puts the clock in use, and a
-  horizontal bar for that clock's predicted rate minus its reading, in units
-  of the observation noise σ. A band marks ±1σ. Each row also says in words
-  whether the clock is in use and, if so, whether its bar is within the
-  noise. The centre clock starts in use; the other two start out of use.
+  prior box, x from -8 to 8 and M from 0.005 to 0.15, read from the
+  archive. Keyboard steps are 0.05 in x and 0.0005 in M.
+- **One row per clock** has:
+  - a checkbox that puts the clock in use;
+  - a horizontal bar for that clock's predicted rate minus its target
+    rate, in units of the observation noise σ, with a band marking ±1σ;
+  - the value in σ and, in words, whether the clock is in use and, if
+    so, whether its bar is within the noise.
+
+  Bars are drawn for clocks not in use too, greyed, so the reader can see
+  what turning one on would do.
 - **The map** has the same axes as the static figure below it (position x
-  across, mass M up). It marks the current guess, and leaves a dot wherever
-  a guess fitted every clock in use. When the set of clocks in use changes,
-  dots that no longer fit are drawn hollow, so the reader sees the family
-  shrink. A button clears the dots.
-- **A status line** (an ARIA live region) says one of: fits every clock in
-  use within the noise; misses at least one clock in use; or this world is
-  outside the model (see "Weak-field limit").
+  across, mass M up). It marks the current guess and keeps the saved fits
+  (see "State rules"). Saved fits that do not match the clocks now in use
+  are drawn hollow. A "Clear dots" button empties the map.
+- **A text summary** under the map, for every reader, gives the number of
+  saved fits and how many of them still fit the clocks now in use.
+- **A status line** is an ARIA live region. It gives the current guess's
+  state (see "State rules") and, when the set of clocks in use changes,
+  the summary count as well.
 
 The truth is never marked in the interactive. The static figure further
 down the page marks it, as it does today.
+
+## State rules
+
+- **Guess states.** Every guess is in exactly one state, checked in this
+  order:
+  1. Outside the model: it puts any of the three clocks past the
+     weak-field limit, whether or not that clock is in use. No bars are
+     drawn and nothing is saved.
+  2. No clock in use. Bars are drawn grey, the status asks the reader to
+     put a clock in use, and nothing is saved.
+  3. Fits: every clock in use is within the noise.
+  4. Misses: at least one clock in use is outside the noise.
+- **Saving a fit.** A guess in the fits state is saved as a dot when it is
+  reached by a slider change, a drag or a "Show me" button. Guesses that
+  round to the same position (to 0.1) and mass (to 0.001) count as the
+  same dot. The map keeps the most recent 500 dots.
+- **Changing the clocks in use** re-evaluates every saved dot against the
+  new set. A dot drawn hollow becomes filled again if a later change makes
+  it fit. Changing the clocks never adds or removes dots.
+- **Clear dots** removes all dots. The map stays empty until the next
+  saved fit.
+- **Start state:** step 1 of the worked example, with only the centre
+  clock in use and no dots.
+
+Acceptance: with only the centre clock in use, a reader using only the
+keyboard can reach saved fits at x ≤ -1 and at x ≥ 1. After putting the
+right clock in use, the summary shows that some of those fits no longer
+fit.
 
 ## The model the interactive runs
 
@@ -83,128 +151,201 @@ exactly that, with no other physics:
   offset (1 in the demo).
 - The potential at the clock is Φ = −M/r, and the clock's rate is
   sqrt(1 + 2Φ) (`clocks.physics.time_dilation_factor`).
-- **The readings are the truth's noise-free rates**, not the archive's
-  first noisy reading. The page's opening asks the reader to suppose one
-  clock "runs slow by an exactly known amount", and noise-free targets make
-  the single-clock family fit exactly along a curve, which is the point.
-  The static figure below uses the first noisy reading, as it does today;
-  the page's prose already distinguishes the two.
+- **The targets are the truth's noise-free rates.** Page 2 defines a
+  reading as a rate plus noise, so the interactive never calls its targets
+  "readings". It calls them each clock's target rate, which the hidden mass
+  gives without noise.
+  - The page's opening asks the reader to suppose one clock "runs slow by
+    an exactly known amount", and noise-free targets make the single-clock
+    family fit along a curve.
+  - The static figure below uses the archive's first noisy reading, as it
+    does today. The centre clock's first reading is about 1.04σ from the
+    truth's rate, so the two cannot show "the same result". The page
+    presents the figure as the same question asked of a noisy reading, not
+    as a copy of the interactive.
 - **Residuals are shown in units of σ**, the demo's observation-noise
   standard deviation (0.005 in the archive), so "within the noise" means
-  |predicted − reading| ≤ σ. This is a display rule for the interactive,
+  |predicted − target| ≤ σ. This is a display rule for the interactive,
   not a statistical test, and the prose must not call it one.
 - **Weak-field limit.** The model refuses any world that puts any of the
   three clocks past the weak-field limit, |2Φ| ≤ 0.1
   (`clocks.physics.WEAK_FIELD_LIMIT`), whether or not that clock is in use.
-  This matches the static figure's rule ("That rule holds in every panel,
-  even the first"). Such a guess shows the "outside the model" status, no
-  bars, and leaves no dot.
+  This matches the static figure. It applies the limit at all three clocks
+  before choosing which clocks enter the likelihood ("That rule holds in
+  every panel, even the first").
 
 ### What a reader can find (measured)
 
 Measured on 2026-12-05 on a 1601 × 1451 grid over the prior box, with the
-targets and the ±1σ rule above (believed accurate to the grid spacing,
-0.01 in x and 0.0001 in M):
+targets and the ±1σ rule above. Codex reproduced it independently in spec
+round 1. It is accurate to the grid spacing, 0.01 in x and 0.0001 in M.
 
-| Clocks in use | Guesses that fit span x | and M |
-|---|---|---|
-| centre | -3.12 to 3.12 | 0.032 to 0.123 |
-| centre and right | 2.13 to 2.87 | 0.087 to 0.113 |
-| all three | 2.13 to 2.87 | 0.087 to 0.113 |
-| left only | -8 to 8 | 0.008 to 0.15 |
+| Clocks in use | x span of guesses that fit | M span | Grid points |
+|---|---|---|---|
+| centre | -3.12 to 3.12 | 0.032 to 0.123 | 104,892 |
+| centre and right | 2.13 to 2.87 | 0.087 to 0.113 | 9,743 |
+| all three | 2.13 to 2.87 | 0.087 to 0.113 | 9,743 |
+| left only | -8 to 8 | 0.008 to 0.15 | 327,146 |
 
-So with the centre clock alone the reader can fit guesses on both sides of
-it and across nearly the whole mass range; adding the right clock leaves
-one small patch around the truth (x = 2.5, M = 0.10); the left clock then
-adds little at this noise level. The page's prose must say this in words
-that stay true if the archive changes, or else be generated from the
-archive the way the page's other run-dependent sentences are. No fixed
-sentence may assert a measured number (the rule from PR #31).
+With the centre clock alone, guesses fit on both sides of it and across a
+broad range of masses, about 62% of the prior's mass interval. Adding the
+right clock leaves one small patch around the truth (x = 2.5, M = 0.10).
+At this noise level the left clock then removes no grid point.
+
+Any prose sentence that states such a result must either be generated from
+the archive or be fixed text pinned by a test that checks it against the
+archive. This is the data rule from the story rewrite.
+
+## Numbers and where they come from
+
+A Python function in a new module, `src/clocks/_match_clocks.py`, builds
+the widget's payload from the replay archive and `clocks.physics`. The
+payload holds:
+- the clock positions and track offset;
+- the target rates, from `clock_rates` at `true_params`;
+- σ, the prior box and the weak-field limit;
+- the three worked-example guesses, each a position and mass.
+
+The worked-example masses are:
+- for steps 2 and 3, the mass that gives the centre clock its target rate
+  at that position, rounded to the slider step;
+- for step 1, a mass that puts the centre clock's bar more than 2σ right
+  of zero.
+
+Tests check that every example guess is inside the box and the model, and
+that steps 2 and 3 fit while step 1 misses on the correct side.
+
+The page's JSON block carries this payload. The script holds no physical
+constants.
 
 ## Where it goes
 
-- On page 2, in a new section titled "Match the clocks", after the
+- **Page 2.** A new section titled "Match the clocks" goes after the
   opening paragraph (which ends "Near and light, or far and heavy?") and
-  before "Two worlds, one reading". The opening paragraph, and its landing
-  question, stay first, as the site's checks require.
-- Two or three sentences introduce it: what to move, what the bars mean,
-  and a suggestion to try with the centre clock alone first and then add
-  the right clock.
-- Readers without JavaScript see a short note that the interactive needs
-  JavaScript and that the figure under "Which worlds survive" shows the
-  same result. Nothing else on the page depends on the interactive.
-- Page 3, "The Search": one sentence, after its opening question, connects
-  back: the filter does what the reader did on page 2, with a thousand
-  guesses at once. (The one-dimensional demo runs 1,000 particles; the
-  sentence should take that number from the archive, `n_particles`, or say
-  "many" instead.)
+  before "Two worlds, one reading".
+  - The opening paragraph and its landing question stay first, as
+    `scripts/check_site_story.py` requires.
+  - The section holds a sentence or two of introduction, the worked
+    example, the interactive, and the invitation to try alone and then
+    add the right clock.
+- **Readers without JavaScript** see a short note. It says the
+  interactive needs JavaScript, and that the figure under "Which worlds
+  survive" asks the same question of a noisy reading. Nothing else on the
+  page depends on the interactive.
+- **Page 3, "The Search".** One sentence after its opening question
+  connects back. The filter makes the same predict-and-compare step for
+  many guesses at once, and weighs them against each noisy reading in
+  turn. If the sentence gives the number of guesses, it takes it from the
+  archive (`n_particles`, 1,000 in the one-dimensional demo); otherwise it
+  says "many".
 
 ## Approaches
 
 1. **Hand-written JavaScript and SVG, with the numbers written into the
-   page at build time (chosen).** A Python cell reads the replay archive
-   and writes the clock positions, offset, target rates, σ, prior box and
-   weak-field limit into the page as a JSON block. A small script file
-   shipped with the site (`site/match-clocks.js`) draws the SVG and handles
-   input. No library, no network fetch at view time, and full control of
-   light and dark themes through CSS. The pure functions (rate, residual,
-   fit, weak-field check) are separable and can be tested with Node against
-   values Python computes. Cost: we write the slider-and-SVG plumbing
-   ourselves, a few hundred lines.
-2. **Quarto's Observable JS cells with Observable Inputs and Plot.** Native
-   to Quarto and less code. But the Observable libraries load from a CDN
-   when the page is viewed, the cells are harder to unit-test outside a
-   browser, and matching the site's figure style and dark theme in Plot is
-   extra work. Rejected for the view-time network dependency and the
-   testing gap.
-3. **Python widgets (ipywidgets) or precomputed frames.** Widgets need a
-   live kernel, which a static site does not have; precomputed frames
-   cannot respond to a free drag. Rejected.
+   page at build time (chosen).**
+   - A Python cell on page 2 reads the archive and emits the widget's HTML
+     and its JSON block (`#| output: asis`). This adds no raw-HTML fence to
+     the page source.
+   - A small script file shipped with the site, `site/match-clocks.js`,
+     draws the SVG and handles input. No library or bundler is needed.
+     Light and dark themes come from CSS.
+   - The pure functions are separable and can be tested with Node against
+     values Python computes: rate, residual, the guess-state function and
+     the weak-field check.
+   - Cost: we write the slider-and-SVG plumbing ourselves, a few hundred
+     lines.
+2. **Quarto's Observable JS cells with Observable Inputs and Plot.** These
+   are native to Quarto and need less code. But:
+   - the Observable libraries load from a third-party CDN when the page
+     is viewed;
+   - the cells are harder to unit-test outside a browser;
+   - matching the site's figure style and dark theme in Plot is extra
+     work.
+
+   Rejected for the third-party runtime dependency and the testing gap.
+3. **Python widgets (ipywidgets).** Widget state can be embedded in static
+   HTML, but the forward model would live in Python callbacks, which need
+   a live kernel that a static site does not have. Precomputed frames
+   cannot follow a free drag. Rejected.
 
 ## Constraints
 
-- No view-time network requests and no new runtime dependency. The script
-  is plain modern JavaScript (ES2020), no build step, no bundler.
-- Python stays the single source of numbers: the page's JSON block comes
-  from the replay archive and `clocks.physics`, the same sources as the
-  static figure. The script holds no physical constants.
-- The interactive's JavaScript must agree with `clocks.physics` on rates to
-  within 1e-12 for every point a test samples, including points near the
-  weak-field boundary on both sides.
-- Light and dark themes both work, following Quarto's own theme switch,
-  with the site's palette.
-- It works at phone width (the site's phone layout, PR #21): no
-  horizontal scroll at 360 px, and the drag target is at least 44 px.
-- Keyboard and screen reader: the sliders and checkboxes are native
-  inputs with labels; the status line is a live region; fit state is said
-  in words, never shown by colour alone.
-- Site-wide wording rulings from the story rewrite apply: no "exact" for
-  grid computations, contours "about", relative plausibility, potential
-  differences. The interactive's own text follows them.
-- The existing rendered-site checks (`scripts/check_site_figures.py`,
+- **Dependencies.** The widget makes no data requests and has no
+  third-party runtime dependency. The browser loads only the same-origin
+  script. It is plain ES2020 JavaScript with no build step.
+- **One source of numbers.** Python is the only source: the payload
+  comes from the archive and `clocks.physics`, the same sources as the
+  static figure.
+- **Agreement with Python.** For every valid point a test samples, the
+  script's rates agree with `clocks.physics` to within 1e-12. Its guess
+  states and weak-field flags agree exactly, including at points just
+  inside and just outside the weak-field boundary.
+- **Themes.** Light and dark both work, follow Quarto's own theme switch,
+  and use the site's palette (`src/clocks/_style.py`).
+- **Phone width** (the site's phone layout, PR #21):
+  - no horizontal scroll at 360 CSS px;
+  - the drag target is at least 44 CSS px after the SVG scales;
+  - touch dragging moves the mass sideways while vertical swipes still
+    scroll the page.
+- **Keyboard and screen reader.**
+  - The sliders, checkboxes and buttons are native inputs with labels.
+  - The status line is a live region.
+  - Fit state and the saved-fit summary are given in words, never by
+    colour alone.
+- **Wording.** The site-wide rulings from the story rewrite apply: no
+  "exact" for grid computations, contours "about", relative plausibility,
+  potential differences. Targets are never called readings.
+- **Existing checks keep passing, extended rather than loosened.** They
+  are the rendered-site checks (`scripts/check_site_figures.py`,
   `scripts/check_site_story.py`, `scripts/check_site_links.py`) and the
-  page-prose tests (`tests/test_site_figure_style.py`) keep passing, with
-  their expectations extended for the new section rather than loosened.
-- The render-time budget is unchanged in practice: the new cell only reads
-  the archive.
+  page-source tests (`tests/test_site_figure_style.py`). Known contact
+  points, from spec round 1:
+  - The source guard treats every extra `{=html}` fence or literal
+    `<figure` in a QMD as unpinned video markup. The cell-emitted HTML
+    avoids both in the source, and must not emit a `<figure>`.
+  - Page 2's pinned cell inventory gains the new cell.
+  - `match-clocks.js` is registered as a project resource in
+    `site/_quarto.yml`. A rendered check confirms that the story page's
+    relative script path resolves to the file in the output.
+  - A rendered check finds the widget's JSON block by its id, since
+    Quarto's search emits a JSON script of its own.
+  - The figure checker counts `light-content` and `dark-content`
+    wrappers. The widget is themed by CSS and adds neither.
+- **Render time.** The render-time budget is unchanged in practice: the
+  new cell only reads the archive.
 
 ## Testing
 
-- **Payload test (Python):** the JSON block the cell emits equals the
-  archive's clock positions, offset, σ and prior box, and its target rates
-  equal `clocks.physics.clock_rates` for the truth.
-- **Physics agreement (Node):** a test, run by pytest through `node`, feeds
-  the script's pure functions a fixture of points that Python generates and
-  compares rates, residuals, fit flags and weak-field flags. CI installs
-  Node with a pinned `actions/setup-node`.
-- **Rendered check:** the rendered page contains the section, exactly one
-  JSON block that parses and matches the archive, a script tag pointing at
-  the shipped file, the no-JavaScript note, and the file itself in the
-  output.
-- **In a browser:** a one-time manual check in a headless browser during
-  implementation (screenshots in light and dark, desktop and phone width,
-  a drag and a keyboard change), recorded in the PR. An automated browser
-  test is out of scope.
+- **Payload tests (Python):**
+  - the payload equals the archive's clock positions, offset, σ and prior
+    box;
+  - its target rates equal `clocks.physics.clock_rates` for the truth;
+  - the worked-example guesses meet the conditions in "Numbers and where
+    they come from".
+- **Physics and state agreement (Node):**
+  - A pytest test runs the script's pure functions under `node` against a
+    fixture that Python generates. It compares rates on valid points, and
+    guess states and weak-field flags on points on both sides of the
+    boundary and with each set of clocks in use, including none.
+  - Locally the test is skipped, with a reason, when `node` is absent.
+  - CI sets an environment variable that turns that skip into a failure.
+    `ci.yml` installs Node with a pinned `actions/setup-node` before
+    pytest.
+  - The render workflows need no Node; their checks are in Python.
+- **Rendered check:** the rendered page 2 contains:
+  - the section, its worked example and the no-JavaScript note;
+  - exactly one widget JSON block, found by id, that parses and equals
+    the payload;
+  - a script tag whose path resolves to the shipped file in the output.
+- **In a browser (manual, recorded in the PR):** a headless browser run
+  during implementation, with screenshots in light and dark at desktop
+  and 360 px width, covering:
+  - the worked-example buttons;
+  - a keyboard-only pass of the acceptance check in "State rules";
+  - a touch drag and a vertical scroll in touch emulation;
+  - the size of the drag target.
+
+  An automated browser test is out of scope.
 
 ## Non-goals
 
@@ -218,6 +359,5 @@ sentence may assert a measured number (the rule from PR #31).
 
 - Exact layout, sizes and colours within the site palette.
 - How the drag maps to x when the pointer leaves the strip.
-- How many dots the map keeps (a cap is fine).
-- The precise wording of the introduction, the status line and the
-  no-JavaScript note, within the rules above.
+- The precise wording of the introduction, the worked example, the status
+  line and the no-JavaScript note, within the rules above.
