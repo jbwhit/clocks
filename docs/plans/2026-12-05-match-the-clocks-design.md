@@ -1,9 +1,10 @@
 # Match the clocks: design
 
-Status: draft, revision 2 (2026-12-05), for Codex xhigh review. Revision 2
-takes in Codex xhigh spec round 1 (NOT YET SOUND: five Important and three
+Status: draft, revision 3 (2026-12-05), for Codex xhigh review. Revision 2
+took in Codex xhigh spec round 1 (NOT YET SOUND: five Important and three
 Minor findings, all accepted) and the owner's request for a worked example
-before the interactive.
+before the interactive. Revision 3 takes in round 2 (NOT YET SOUND: three
+Important and three Minor findings, all accepted).
 
 This is track 5 of the work that followed the 2026-11-17 audit
 (`docs/audits/2026-11-17/README.md`, finding S5;
@@ -28,7 +29,7 @@ separate a near, light mass from a far, heavy one. Being told is weaker
 than finding it out. The interactive lets the reader play the model's
 part. They move a candidate mass and compare each clock's predicted rate
 with the rate it should match. With one clock, a whole family of guesses
-fits; with more clocks, only a small patch does.
+fits; adding the right clock leaves only a small patch.
 
 Page 3, "The Search", can then build on a concrete picture. The filter
 makes the same predict-and-compare step for many guesses at once, and
@@ -54,14 +55,15 @@ weighs them against each noisy reading in turn.
  │ mass M      [──────●────────]  0.096                          │
  ├──────────────────────────────────────────────────────────────┤
  │ predicted rate − target rate, in noise standard deviations    │
- │  [ ] x=-5   |      ░░|░░     -4.1 σ  not in use               │
+ │  [ ] x=-5   |      ░░|░░     +0.1 σ  not in use               │
  │  [x] x=0    |      ░░|░░     +0.0 σ  within the noise         │
- │  [ ] x=5    |      ░░|░░     +2.6 σ  not in use               │
+ │  [ ] x=5    |      ░░|░░     +0.6 σ  not in use               │
  ├──────────────────────────────────────────────────────────────┤
  │ (x, M) map: a dot where a guess fitted every clock in use     │
  │  M ↑   ·  ··· ·                                               │
  │    └──────────────→ x                       [Clear dots]      │
- │ Saved fits: 14. Still fitting the clocks in use: 14.          │
+ │ Saved fits: 14, x -2.9 to 2.6, M 0.040 to 0.115.              │
+ │ Still fitting the clocks in use: 14, same spans.              │
  └──────────────────────────────────────────────────────────────┘
  Status (read aloud): "Fits the clock in use, within the noise."
 ```
@@ -70,15 +72,23 @@ weighs them against each noisy reading in turn.
 
 - **The worked example** comes first, as a short numbered list above the
   interactive. Each step has a "Show me" button that sets the guess and
-  puts only the centre clock in use:
+  puts only the centre clock in use. Each button's accessible name names
+  its step (for example "Show me step 2"), so the three are distinct to a
+  screen reader:
   1. A light mass right under the centre clock (x = 0). The centre clock's
      bar sits right of the band: the guess predicts a faster rate than the
      target, because a lighter mass slows a clock less.
-  2. The same position with the mass raised to the value that matches the
-     centre clock. The bar sits in the band.
-  3. The guess moved to x = -2 with the mass raised to match again. A
-     heavier mass farther away matches the same target: two worlds, one
-     rate.
+  2. The same position with the mass raised until the centre clock's bar
+     sits in the band: this guess matches the target within the noise.
+  3. The guess moved to x = -2 with the mass raised until the bar is back
+     in the band. A heavier mass farther away also matches the target
+     within the noise: two different worlds, and one clock cannot tell
+     them apart.
+
+  The example's wording claims a match within the noise, never equal
+  rates. (Rounded to the slider step, steps 2 and 3 sit at about +0.03σ
+  and +0.004σ. Exact equality belongs to the algebra and to the page's
+  static twin, which the page already treats.)
 
   The interactive starts in step 1's state. The example's masses are
   computed from the archive, not typed into the page (see "Numbers and
@@ -104,11 +114,16 @@ weighs them against each noisy reading in turn.
   across, mass M up). It marks the current guess and keeps the saved fits
   (see "State rules"). Saved fits that do not match the clocks now in use
   are drawn hollow. A "Clear dots" button empties the map.
-- **A text summary** under the map, for every reader, gives the number of
-  saved fits and how many of them still fit the clocks now in use.
+- **A text summary** under the map, for every reader, gives:
+  - the number of saved fits, with their span in x and in M;
+  - how many of them still fit the clocks now in use, with the span of
+    those survivors.
+
+  The summary is how a reader who cannot see the map learns where the
+  surviving fits lie, so it carries positions and masses, not only counts.
 - **A status line** is an ARIA live region. It gives the current guess's
-  state (see "State rules") and, when the set of clocks in use changes,
-  the summary count as well.
+  state (see "State rules"). When the set of clocks in use changes, it
+  also gives the survivor count and span.
 
 The truth is never marked in the interactive. The static figure further
 down the page marks it, as it does today.
@@ -124,10 +139,15 @@ down the page marks it, as it does today.
      put a clock in use, and nothing is saved.
   3. Fits: every clock in use is within the noise.
   4. Misses: at least one clock in use is outside the noise.
-- **Saving a fit.** A guess in the fits state is saved as a dot when it is
-  reached by a slider change, a drag or a "Show me" button. Guesses that
-  round to the same position (to 0.1) and mass (to 0.001) count as the
-  same dot. The map keeps the most recent 500 dots.
+- **Saving a fit.** Every guess the reader reaches that is in the fits
+  state is saved as a dot. That includes each slider step, each point
+  along a drag (not only where it ends), and each "Show me" button.
+  - A dot stores the guess's own position and mass, unrounded. Every later
+    evaluation of the dot, filled or hollow, uses those stored values.
+  - Rounding is used only to decide whether two guesses are the same dot:
+    position to 0.1 and mass to 0.001. When a new fit has the same key as
+    a saved dot, the new guess replaces the old one.
+  - The map keeps the most recent 500 dots.
 - **Changing the clocks in use** re-evaluates every saved dot against the
   new set. A dot drawn hollow becomes filled again if a later change makes
   it fit. Changing the clocks never adds or removes dots.
@@ -136,10 +156,15 @@ down the page marks it, as it does today.
 - **Start state:** step 1 of the worked example, with only the centre
   clock in use and no dots.
 
-Acceptance: with only the centre clock in use, a reader using only the
-keyboard can reach saved fits at x ≤ -1 and at x ≥ 1. After putting the
-right clock in use, the summary shows that some of those fits no longer
-fit.
+Acceptance, keyboard only:
+1. With only the centre clock in use, the reader saves a fit at x ≤ -1
+   (step 3 of the example, x = -2, is one) and a fit at x ≥ 1 near the
+   patch the right clock leaves (x = 2.40, M = 0.096 is one; both values
+   lie on the slider steps).
+2. The reader then puts the right clock in use.
+3. At least one saved fit stays filled (the one near x = 2.4) and at least
+   one goes hollow (the one at x = -2).
+4. The summary's counts and spans say so.
 
 ## The model the interactive runs
 
@@ -228,10 +253,15 @@ constants.
   - The section holds a sentence or two of introduction, the worked
     example, the interactive, and the invitation to try alone and then
     add the right clock.
-- **Readers without JavaScript** see a short note. It says the
-  interactive needs JavaScript, and that the figure under "Which worlds
-  survive" asks the same question of a noisy reading. Nothing else on the
-  page depends on the interactive.
+- **Readers without JavaScript** see the introduction and the worked
+  example's text, followed by a short note. The note says the interactive
+  needs JavaScript, and that the figure under "Which worlds survive" asks
+  the same question of a noisy reading.
+  - The interactive's controls (the "Show me" buttons, sliders,
+    checkboxes, strip, map and summary) are hidden in the emitted HTML.
+    The script reveals them once it has initialised, so a reader without
+    JavaScript never sees controls that do nothing.
+  - Nothing else on the page depends on the interactive.
 - **Page 3, "The Search".** One sentence after its opening question
   connects back. The filter makes the same predict-and-compare step for
   many guesses at once, and weighs them against each noisy reading in
@@ -328,9 +358,10 @@ constants.
     guess states and weak-field flags on points on both sides of the
     boundary and with each set of clocks in use, including none.
   - Locally the test is skipped, with a reason, when `node` is absent.
+    The README says so next to the local pytest command.
   - CI sets an environment variable that turns that skip into a failure.
-    `ci.yml` installs Node with a pinned `actions/setup-node` before
-    pytest.
+    `ci.yml` installs Node 22 with a pinned `actions/setup-node`, setting
+    `node-version: "22"`, before pytest.
   - The render workflows need no Node; their checks are in Python.
 - **Rendered check:** the rendered page 2 contains:
   - the section, its worked example and the no-JavaScript note;
@@ -343,7 +374,14 @@ constants.
   - the worked-example buttons;
   - a keyboard-only pass of the acceptance check in "State rules";
   - a touch drag and a vertical scroll in touch emulation;
-  - the size of the drag target.
+  - the size of the drag target;
+  - the page with JavaScript disabled: the text and the note show, and no
+    control does;
+  - a screen-reader pass (VoiceOver), which:
+    - activates the three distinctly named "Show me" controls;
+    - runs the acceptance check;
+    - confirms that the status and the summary say where the surviving
+      fits lie.
 
   An automated browser test is out of scope.
 
