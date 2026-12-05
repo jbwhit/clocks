@@ -1,12 +1,13 @@
 # Match the clocks: design
 
-Status: draft, revision 3 (2026-12-05), for Codex xhigh review. Revision 2
+Status: draft, revision 5 (2026-12-05), for Codex xhigh review. Revision 2
 took in Codex xhigh spec round 1 (NOT YET SOUND: five Important and three
 Minor findings, all accepted) and the owner's request for a worked example
 before the interactive. Revision 3 took in round 2 (NOT YET SOUND: three
-Important and three Minor findings, all accepted). Revision 4 takes in
+Important and three Minor findings, all accepted). Revision 4 took in
 round 3 (NOT YET SOUND: two Important and two Minor findings, all
-accepted).
+accepted). Codex returned SOUND ENOUGH TO PLAN on revision 4 (62d76b8) in
+round 4, with three Minor findings; revision 5 applies them.
 
 This is track 5 of the work that followed the 2026-11-17 audit
 (`docs/audits/2026-11-17/README.md`, finding S5;
@@ -151,14 +152,20 @@ down the page marks it, as it does today.
      put a clock in use, and nothing is saved.
   3. Fits: every clock in use is within the noise.
   4. Misses: at least one clock in use is outside the noise.
-- **Saving a fit.** Every guess the reader reaches that is in the fits
-  state is saved as a dot. That includes each slider step, each point
-  along a drag (not only where it ends), and each "Show me" button.
-  - A dot stores the guess's own position and mass, unrounded. Every later
-    evaluation of the dot, filled or hollow, uses those stored values.
-  - Rounding is used only to decide whether two guesses are the same dot:
-    position to 0.1 and mass to 0.001. When a new fit has the same key as
-    a saved dot, the new guess replaces the old one.
+- **Saving a fit.** Every guess the widget evaluates in the fits state
+  is saved as a dot. Evaluations happen on each slider input, each "Show
+  me" button and each pointer update during a drag, at the snapped
+  position.
+  - A fast drag saves only the snapped positions actually evaluated. It
+    does not fill in grid positions crossed between two pointer updates.
+  - Because the guess is always on the sliders' grid, a dot is identified
+    by its two integer step indices: (x − x_min) / 0.05 and
+    (M − M_min) / 0.0005, each rounded to the nearest integer, which is
+    unambiguous because the value is within floating-point error of one.
+    No coarser rounding is used, so no tie rule is needed.
+  - Each dot evaluates as the grid point it stands for. Saving a grid
+    point that is already saved moves it to the most recent end of the
+    list.
   - The map keeps the most recent 500 dots.
 - **Changing the clocks in use** re-evaluates every saved dot against the
   new set. A dot drawn hollow becomes filled again if a later change makes
