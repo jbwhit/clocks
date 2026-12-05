@@ -2,8 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-Status: draft, revision 2 (2026-12-05), for Codex xhigh review.
-- Revision 2 takes in Codex xhigh plan round 1: NOT YET SOUND, with one Critical, five Important and three Minor findings, all accepted.
+Status: draft, revision 3 (2026-12-05), for Codex xhigh review.
+- Revision 2 took in Codex xhigh plan round 1: NOT YET SOUND, with one Critical, five Important and three Minor findings, all accepted.
+- Revision 3 takes in round 2: NOT YET SOUND, with two Critical, five Important and three Minor findings, all accepted.
 - The fixed text moves to Task 1, so Task 2 can rely on it.
 - The rest of round 1's fixes are in the task text.
 
@@ -58,9 +59,9 @@ Status: draft, revision 2 (2026-12-05), for Codex xhigh review.
 - Commits use quoted heredoc messages (`<<'MSG'`), and each carries the `Co-Authored-By` trailer of the model that wrote it.
 - The full local gate before each commit: `uv run ruff format --check .`, `uv run ruff check .`, and `uv run pytest`. Run the gate in its own tool call before the commit.
 
-## Event rules (the spec's "State rules", made operational)
+## Global Constraints, continued: event rules (the spec's "State rules", made operational)
 
-Tasks 2 and 3 both rely on these.
+These are part of the Global Constraints. Every dispatch for Tasks 2 and 3 carries them.
 
 | Event | Evaluates the guess | Saves a dot if the guess fits | Status line |
 |---|---|---|---|
@@ -128,8 +129,8 @@ The spec implies these failure modes, and they are the ones most likely to bite 
     - `"sigma"`: a float;
     - `"weak_field_limit"`: a float;
     - `"centre"`: an int, `CENTRE`;
-    - `"grid"`: `{"x": {"offset": -160, "scale": 20, "count": 321}, "m": {"offset": 10, "scale": 2000, "count": 291}}`;
-    - `"examples"`: a list of three `{"i": int, "j": int}`;
+    - `"grid"`: `{"x": {"offset": ..., "scale": 20, "count": ...}, "m": {"offset": ..., "scale": 2000, "count": ...}}`, derived from the archive's prior box. For the x axis, offset = round(x_min × 20) and count = round((x_max − x_min) × 20) + 1; likewise for M with 2000. For demo_1d this gives offsets -160 and 10, and counts 321 and 291. The scales 20 and 2000 are the slider steps 0.05 and 0.0005, fixed by the spec.
+    - `"examples"`: a list of three `{"i": int, "j": int}`. The i values are derived from the physical positions 0, 0 and -2 as `round(x × 20) − offset`. The j values are as in Step 3.
     - `"text"`: `WIDGET_TEXT`.
   - `x_of(i: int, payload) -> float` and `m_of(j: int, payload) -> float`: the canonical conversion.
   - `reference_outside(i, j, payload) -> bool`: `m / sqrt(dx*dx + d*d) > limit / 2` at any clock.
@@ -182,7 +183,11 @@ The spec implies these failure modes, and they are the ones most likely to bite 
 | `surviving_many` | {count} still fit the clocks in use, x from {x0} to {x1}, M from {m0} to {m1}. |
 | `noscript` | The interactive needs JavaScript. The figure under “Which worlds survive”, further down, asks the same question of a noisy reading. |
 
-When there are saved dots but none survives, the summary's surviving line uses `surviving_zero`. With no saved dots, it is empty: the saved line already says `saved_none`.
+The summary's surviving line follows these rules, in order of precedence:
+1. With no clock in use, it is `surviving_none_in_use`, whether or not there are saved dots. The empty map with no clock in use, reached by unchecking the centre clock right after start-up, shows `saved_none` and `surviving_none_in_use`.
+2. Otherwise, with no saved dots, it is empty: the saved line already says `saved_none`.
+3. Otherwise, with no survivors, it is `surviving_zero`.
+4. Otherwise it is `surviving_one` or `surviving_many`.
 
 - [ ] **Step 1: Write the failing tests** in `tests/test_match_clocks.py`, with a module-scoped `replay` fixture loading `assets/replays/demo_1d.npz` (the pattern of `tests/test_worlds_figures.py:38`).
 
@@ -206,9 +211,10 @@ def test_payload_matches_the_archive(replay):
 ```
 
 Further tests, each named and asserting what follows:
-- `test_grid_bounds_are_the_prior_box`: `x_of(0) == -8.0`, `x_of(320) == 8.0`, `m_of(0) == 0.005` and `m_of(290) == 0.15`.
+- `test_grid_bounds_are_the_prior_box`: `x_of(0, p) == -8.0`, `x_of(320, p) == 8.0`, `m_of(0, p) == 0.005` and `m_of(290, p) == 0.15`.
 - `test_box_edges_must_be_whole_grid_steps`: a replay copy with `prior_ranges` `[[-8.01, 8], [0.005, 0.15]]` raises `ValueError` mentioning `-8.01`. Do the same for an M edge of `0.0051`.
-- `test_canonical_conversion_is_exact_decimal`: `x_of(112) == -2.4`, `m_of(250) == 0.13`, `reference_outside(112, 250) is False` and `reference_outside(112, 251) is True`.
+- `test_grid_follows_another_aligned_box`: a replay copy with `prior_ranges` `[[-6, 6], [0.01, 0.12]]` gives the grid `{"x": {"offset": -120, "scale": 20, "count": 241}, "m": {"offset": 20, "scale": 2000, "count": 221}}`, with examples at i = 120, 120 and 80. Every index in `examples` and `grid` is an `int` (`type(v) is int`).
+- `test_canonical_conversion_is_exact_decimal`: `x_of(112, p) == -2.4`, `m_of(250, p) == 0.13`, `reference_outside(112, 250, p) is False` and `reference_outside(112, 251, p) is True`.
 - `test_examples`:
   - `p["examples"] == [{"i": 160, "j": 27}, {"i": 160, "j": 64}, {"i": 120, "j": 156}]`;
   - so the x values are 0, 0 and -2, and the M values 0.0185, 0.037 and 0.083;
@@ -221,14 +227,19 @@ Further tests, each named and asserting what follows:
   - at step 3's indices, it is `"misses"` for centre with right.
 - `test_classify_and_format_at_the_cutoff`, with `nxt = math.nextafter`:
   - `classify` is true at 1.0, -1.0, `nxt(1, 0)` and `nxt(-1, 0)`, and false at `nxt(1, 2)` and `nxt(-1, -2)`;
-  - `format_residual` gives `1.0` → `"+1.00"`, `-1.0` → `"-1.00"`, `nxt(1, 2)` → `"+1.01"`, `nxt(-1, -2)` → `"-1.01"`, `-1.00116` → `"-1.01"`, `0.0` → `"+0.00"`, `0.004` → `"+0.00"` and `-0.5` → `"-0.50"`.
+  - `format_residual` gives:
+    - `1.0` → `"+1.00"` and `-1.0` → `"-1.00"`;
+    - `nxt(1, 0)` → `"+0.99"` and `nxt(-1, 0)` → `"-0.99"`;
+    - `nxt(1, 2)` → `"+1.01"` and `nxt(-1, -2)` → `"-1.01"`;
+    - `-1.00116` → `"-1.01"`;
+    - `0.0` → `"+0.00"`, `0.004` → `"+0.00"` and `-0.5` → `"-0.50"`.
 - `test_reachable_near_miss`: at (109, 167), x = -2.55 and M = 0.0885, the centre residual is in (1.001, 1.002), `format_residual` gives `"+1.01"`, and the centre-only state is `"misses"`.
 - `test_widget_text_is_pinned`: `WIDGET_TEXT` equals the table above, key for key.
 - `test_widget_text_avoids_banned_words`:
   - "reading" appears only in `noscript` and in `step3`'s quoted section title;
   - "exact" appears only in `step3`'s "exactly the same rate", which is about equal-ratio worlds, not a grid computation;
   - no value contains "%", "outer" or "inner".
-- `test_widget_text_positions_match_the_examples`: `step1` contains `f"at x = {x_of(160):g}"` and `step3` contains `f"to x = {x_of(120):g}"`.
+- `test_widget_text_positions_match_the_examples`: `step1` contains `f"at x = {x_of(160, p):g}"` and `step3` contains `f"to x = {x_of(120, p):g}"`.
 
 - [ ] **Step 2: Run them to see them fail.**
   Run: `uv run pytest tests/test_match_clocks.py -q`
@@ -275,12 +286,12 @@ Further tests, each named and asserting what follows:
   - **Fixture**, built from the Task 1 reference:
     - **Rates and residuals:** every 5th (i, j) pair that is *not* outside the model. Outside points never reach `reference_rates`.
     - **Outside flags and states:** every 5th (i, j) pair, valid or not, for all eight in-use masks.
-    - **Boundary set:** every grid pair whose `m / r` at some clock is within 1e-9 of `limit / 2`, plus (112, 250) (valid; its ratio is exactly 0.05) and (112, 251) (outside). Outside flags and states for all eight masks; rates and residuals for the valid ones.
+    - **Boundary set:** every grid pair whose `m / r` at some clock is within 1e-9 of `limit / 2`, plus (112, 250) (valid; its ratio is exactly 0.05), (112, 251) (outside) and the reachable near miss (109, 167). Outside flags and states for all eight masks; rates, residuals and the formatted centre residual for the valid ones. (109, 167) must format as `"+1.01"`.
     - **Scalars** for `classify` and `formatResidual`: `[1.0, -1.0, nextafter(1, 2), nextafter(1, 0), nextafter(-1, -2), nextafter(-1, 0), 1.00116, -1.00116, 0.0, 0.004, -0.5]`.
   - **Assertions.**
     - Rates and residuals agree within 1e-12.
     - `outside`, `states`, `classified` and `formatted` are equal element for element.
-    - `test_index_from_fraction`: `(-0.5, 321)` → 0, `(1.7, 321)` → 320 and `(0.35, 321)` → 112.
+    - `test_index_from_fraction`: `(-0.5, 321)` → 0, `(1.7, 321)` → 320, `(0.35, 321)` → 112, `(0.35125, 321)` → 112 (112.4 rounds down) and `(0.351875, 321)` → 113 (112.6 rounds up).
     - `test_dots_cap_and_recency`: saving 501 distinct keys keeps the last 500. Re-saving the oldest kept key moves it to the end without changing the count.
     - `test_dot_states_follow_the_clocks`: a fixed list of four dots: (120, 156), (208, 182), (204, 183) and (216, 192).
       - With centre only, all four are `"filled"`.
@@ -293,9 +304,10 @@ Further tests, each named and asserting what follows:
       - no dots;
       - one dot;
       - the four-dot list under centre only;
-      - centre and right, with three survivors whose x and M spans differ from the saved spans (x 2.2 to 2.8 against -2 to 2.8; M 0.0965 to 0.101 against 0.083 to 0.101);
+      - centre and right, with three survivors whose spans differ from the saved spans: x 2.20 to 2.80 against -2.00 to 2.80, and M 0.0960 to 0.1010 against 0.0830 to 0.1010;
       - the single dot (120, 156) under centre and right: no survivors, so `surviving_zero`;
-      - no clock in use.
+      - no clock in use, with the four dots;
+      - no clock in use and no dots: `saved_none` and `surviving_none_in_use`.
     - `test_state_sentence`: one fits, many fits, misses, none and outside, against `WIDGET_TEXT`.
 - [ ] **Step 3: Run them to see them fail.**
   Run: `CLOCKS_REQUIRE_NODE=1 uv run pytest tests/test_match_clocks_js.py -q`
@@ -305,12 +317,15 @@ Further tests, each named and asserting what follows:
 - [ ] **Step 6: CI and README.**
   - In `ci.yml`, add an `actions/setup-node` step before "Install dependencies". Pin it to the action's latest release as an exact `vX.Y.Z` tag (`gh api repos/actions/setup-node/releases/latest --jq .tag_name`), with `node-version: "22"`.
   - Set `env: {CLOCKS_REQUIRE_NODE: "1"}` on both pytest steps.
-  - In `README.md`, add a new paragraph after the paragraph that ends "for long fixed-seed regression cases." (around line 101). It says that the Node-based tests of `site/match-clocks.js` run when `node` 18 or later is on the path, are skipped otherwise, and are required in CI.
+  - In `README.md`, add a new paragraph after the paragraph that ends "regression evidence, never population reliability estimates." (around line 106). It says that the Node-based tests of `site/match-clocks.js` run when `node` 18 or later is on the path, are skipped otherwise, and are required in CI.
 - [ ] **Step 7: Run the full gate, then commit**, with the message "Add the Match the clocks script core and its Node tests".
 - [ ] **Step 8: Mutation check, after the commit.**
-  - With a clean tree (`git status --porcelain` empty) and `PYTHONDONTWRITEBYTECODE=1`, change `<=` to `<` in the core's `classify`.
-  - Run `CLOCKS_REQUIRE_NODE=1 uv run pytest tests/test_match_clocks_js.py -q`, and confirm at least one failure (the `classified` comparison at ±1).
-  - Restore with `git checkout -- site/match-clocks.js`, confirm `git status --porcelain` is empty, and record the result in the report.
+  - Make a throwaway worktree of the committed head with `git worktree add --detach <scratch path> HEAD`, outside any tree a reviewer reads.
+  - In it, with `PYTHONDONTWRITEBYTECODE=1` and `CLOCKS_REQUIRE_NODE=1`:
+    - change `<=` to `<` in the core's `classify`, inside `try`/`finally` that restores the file;
+    - run the **full** suite, `uv run pytest -q`;
+    - record which tests fail. Expected: the `classified` comparison at ±1.
+  - Confirm that worktree's `git status --porcelain` is empty afterwards, remove it, and record the result in the report.
 
 ---
 
@@ -346,7 +361,10 @@ Further tests, each named and asserting what follows:
     - no element has a class in `{"light-content", "dark-content", "figure-light", "figure-dark"}`;
     - there is no `<figure>`;
     - no line starts with four spaces, since indentation turns HTML into a code block under `output: asis`.
-  - `test_block_escapes_script_end`: with `WIDGET_TEXT` monkeypatched so one value contains `</script><b>`, the block's JSON text contains `</script>` and no raw `</script><b>`, and it still parses back to the patched payload.
+  - `test_block_escapes_script_end`, with `WIDGET_TEXT` monkeypatched so one value contains `</script><b>`. Take the raw text between the data script's opening tag and the first following `</script>`. That raw body:
+    - contains `\u003c/script>\u003cb>`;
+    - contains no `<` at all;
+    - gives back, through `json.loads`, a payload whose patched value is exactly `</script><b>`.
   - `test_styles_pin_the_palette`: reads `site/styles.css` and finds the `#match-clocks` custom-property blocks under:
     - the light selectors `.quarto-light #match-clocks` and `[data-bs-theme="light"] #match-clocks`;
     - the matching dark selectors.
@@ -391,7 +409,7 @@ Further tests, each named and asserting what follows:
 **Interfaces:**
 - Consumes: Task 3's `match_clocks_block`, element ids and script path; Task 1's `match_clocks_payload`.
 - Produces:
-  - `MATCH_CLOCKS_PROSE: tuple[str, ...]`, the five fixed sentences of the introduction plus the bridging sentence, whitespace-folded with link text only.
+  - `MATCH_CLOCKS_PROSE: tuple[str, ...]`, eight sentences, whitespace-folded with link text only: the seven sentences of the introduction, then the bridging sentence.
   - `_match_clocks_failures(page: str, path: Path, output_dir: Path) -> list[str]` in `check_site_figures.py`. It is called from `_page_failures` as `failures.extend(_match_clocks_failures(page, path, output_dir))`, and returns `[]` for every page except `story/one-clock-is-not-enough.html`.
 
 **Page 2 copy (verbatim).**
@@ -409,11 +427,11 @@ plus random noise whose standard deviation is the
 typical size rather than a bound: a single reading can land farther than σ
 from the rate.
 
-Below, you place a candidate mass on the line. Each clock you put in use
-compares the rate your guess predicts with its target, in units of σ, and
-counts a bar within one σ of zero as close. Some guesses are outside the
-model: a mass too heavy for its distance from any of the three clocks would
-push that clock past the
+Below, you place a candidate mass on the line. For each clock, the
+interactive compares the rate your guess predicts with that clock's target,
+in units of σ, and the guess fits when every clock you put in use is within
+one σ of its target. Some guesses are outside the model: a mass too heavy
+for its distance from any of the three clocks would push that clock past the
 [weak-field limit](../method/notation-and-glossary.qmd#term-weak-field), and
 the model refuses such a world even when that clock is not in use.
 
@@ -452,12 +470,14 @@ In "Which worlds survive", after "The figure answers it for the first noisy read
     - Then there is one test per rule. Each removes or alters one thing, and asserts a failure message naming the rule:
       1. `section#match-the-clocks` missing, or its `h2` text is not "Match the clocks";
       2. there is not exactly one `#match-clocks`, or it is not a `div` with `hidden`, or it is not inside `section#match-the-clocks`;
-      3. the root lacks the three "Show me step n" buttons, the two range inputs, or the `role="status"` element;
-      4. there is not exactly one `script#match-clocks-data` of `type="application/json"` inside the root;
+      3. the root lacks the three "Show me step n" buttons, the two range inputs or the `role="status"` element, or its text (hidden or not) lacks `WIDGET_TEXT`'s `heading`, `step1`, `step2`, `step3` or `invite`;
+      4. the id `match-clocks-data` occurs other than exactly once in the page, counted over every element, or that one element is not a `script` of `type="application/json"` inside the root;
       5. its JSON does not equal `match_clocks_payload(load_replay(demo_1d))`;
       6. there is not exactly one `<script src>` naming `match-clocks.js`, or its `src` is not `../match-clocks.js`, or `output_dir / "match-clocks.js"` is missing or its bytes differ from `site/match-clocks.js`;
-      7. `#match-clocks-note` is not a `p` whose nearest ancestor among `noscript` and `#match-clocks` is a `noscript`, or the `noscript` is not inside `section#match-the-clocks`;
-      8. an introduction sentence of `MATCH_CLOCKS_PROSE` is not in the visible `<p>` text of `section#match-the-clocks`, or the bridging sentence is not in the visible `<p>` text of `section#which-worlds-survive`.
+      7. the id `match-clocks-note` occurs other than exactly once, or that element is not a `p` with an ancestor `noscript` and no ancestor `#match-clocks`, or its whitespace-folded text is not `WIDGET_TEXT["noscript"]`, or its `noscript` is not inside `section#match-the-clocks`;
+      8. the prose rules:
+         - the seven introduction sentences of `MATCH_CLOCKS_PROSE` must each appear, in order, in the visible `<p>` text of `section#match-the-clocks` that comes before `#match-clocks` in document order;
+         - the bridging sentence must appear in the visible `<p>` text of `section#which-worlds-survive`, before that section's first `img` or `svg`.
 
       Each sentence is compared whitespace-folded, with link markup reduced to its text.
     - `test_match_clocks_check_is_wired`: calls `_page_failures` on the synthetic page with the widget root removed, and asserts a match-clocks message is among the failures.
@@ -486,11 +506,19 @@ This task produces a report, not product code. Fixes it finds go back to the tas
 - The report is posted on PR #36.
 
 - [ ] **Step 1: Screenshots.** Take them in light and dark at 1280 px and at 360 px, before and after "Show me step 3". At 360 px, check `document.documentElement.scrollWidth <= 360`.
-- [ ] **Step 2: Keyboard-only acceptance**, on a fresh page load with only the centre clock in use:
-  - Using Tab and arrow keys only, move the sliders to (i = 120, j = 156), then to (i = 208, j = 182). Every fitting position passed on the way is saved, as the event rules say.
-  - Check the right clock with the space bar.
-  - Assert that the dot with `data-i="120" data-j="156"` has `data-state="hollow"` and the dot with `data-i="208" data-j="182"` has `data-state="filled"`.
-  - Record the actual saved and surviving counts and spans from the summary, and the live status text after the right clock is checked.
+- [ ] **Step 2: Keyboard-only acceptance**, on a fresh page load. The start state is step 1: i = 160, j = 27, centre clock only, no dots. Use Tab and arrow keys only, on this exact route, with x moved before M on each leg:
+  1. x left 40 times, from 160 to 120;
+  2. M up 129 times, from 27 to 156;
+  3. x right 88 times, to 208;
+  4. M up 26 times, to 182.
+
+  Then check the right clock with the space bar, and assert:
+  - the dot `data-i="120" data-j="156"` has `data-state="hollow"`, and the dot `data-i="208" data-j="182"` has `data-state="filled"`;
+  - the saved line is "64 saved fits, x from -2.00 to 2.40, M from 0.0725 to 0.0960.";
+  - the surviving line is "12 still fit the clocks in use, x from 2.40 to 2.40, M from 0.0905 to 0.0960.";
+  - the live status is `state_fits_many` followed by that surviving line.
+
+  These counts were computed by Codex and confirmed by the controller in Node with the reference rules.
 - [ ] **Step 3: Touch.** In a Chromium context with `hasTouch` at 360 px:
   - a horizontal drag on the strip moves the guess;
   - a vertical swipe starting on the strip scrolls the page;
