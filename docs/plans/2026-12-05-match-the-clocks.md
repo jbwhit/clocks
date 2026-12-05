@@ -2,13 +2,14 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-Status: draft, revision 7 (2026-12-05), for Codex xhigh review, with Gemini on escalation.
+Status: approved, revision 8 (2026-12-05). Codex xhigh plan round 7 on revision 7: SOUND ENOUGH TO IMPLEMENT, with four Minor findings, folded in here.
 - Revision 2 took in Codex xhigh plan round 1: NOT YET SOUND, with one Critical, five Important and three Minor findings, all accepted.
 - Revision 3 took in round 2: NOT YET SOUND, with two Critical, five Important and three Minor findings, all accepted.
 - Revision 4 took in round 3: NOT YET SOUND, with one Critical, four Important and two Minor findings, all accepted.
 - Revision 5 took in round 4: NOT YET SOUND, with four Important findings and one Minor, all accepted.
 - Revision 6 took in round 5: NOT YET SOUND, with four Important and two Minor findings, all accepted. It also took in the Gemini escalation review of revision 5.
-- Revision 7 takes in round 6: NOT YET SOUND, with five Important findings and one Minor, all accepted.
+- Revision 7 took in round 6: NOT YET SOUND, with five Important findings and one Minor, all accepted.
+- Revision 8 folds in round 7's four Minor findings.
 - The fixed text moves to Task 1, so Task 2 can rely on it.
 - The rest of round 1's fixes are in the task text.
 
@@ -294,7 +295,7 @@ Further tests, each named and asserting what follows:
 
 - [ ] **Step 1: Write the harness.**
   - `tests/js/match_clocks_core_runner.js` reads a fixture path from `process.argv[2]` and requires `../../site/match-clocks.js`.
-  - For each case it computes the core's answer and prints one JSON object with arrays `rates`, `residuals`, `outside`, `states`, `classified`, `formatted`, `indices`, `dots`, `dotStates`, `summaries`, `stateSentences` and `announcements`.
+  - For each case it computes the core's answer and prints one JSON object with arrays `rates`, `residuals`, `outside`, `states`, `classified`, `formatted`, `indices`, `dots`, `dotStates`, `summaries`, `stateSentences`, `announcements` and `conversions` (`xOf` and `mOf` for the cases the fixture lists, including the synthetic grid).
   - The case shapes are defined by `tests/test_match_clocks_js.py`, which writes the fixture.
 - [ ] **Step 2: Write the failing tests** in `tests/test_match_clocks_js.py`.
   - **Node lookup.**
@@ -553,21 +554,22 @@ This task produces a report, not product code. Fixes it finds go back to the tas
 
   These counts were computed by Codex and confirmed by the controller in Node with the reference rules.
 - [ ] **Step 3: Touch.** In a Chromium context with `hasTouch` at 360 px:
-  - a horizontal drag on the strip moves the guess;
-  - a vertical swipe scrolls the page and changes nothing else. Set up with "Show me step 3" (x = -2, M = 0.083; one dot). Start the swipe on the strip at x = +2 (i = 200), away from the guess, where an accidental move would land on a guess that fits the centre clock. Assert the page scrolled, and that the guess, both slider values and outputs, and the dot keys are unchanged;
+  - a horizontal drag on the strip moves the guess, and afterwards the x output and the x slider's `aria-valuetext` both equal `x_value` for the slider's new index;
+  - a vertical swipe scrolls the page and changes nothing else. On a fresh page, press "Show me step 3" (x = -2, M = 0.083; one dot). Drive the swipe with CDP touch events (`Input.dispatchTouchEvent`), including a small move before the scroll begins, and record with a listener that at least one `pointermove` reached the strip before `pointercancel`; if none did, the check is inconclusive and says so. Start the swipe on the strip at x = +2 (i = 200), away from the guess, where an accidental move would land on a guess that fits the centre clock. Assert the page scrolled, and that the guess, both slider values and outputs, and the dot keys are unchanged;
   - the hit circle's bounding box is at least 44 × 44 CSS px and lies inside the strip SVG's bounding box.
 - [ ] **Step 3b: Outside and checkbox-only events.**
   - Set x to 112 and M to 250 by setting each slider's value directly, with one `input` event each. (112, 250) is valid, and its bars are visible. Snapshot the saved dot keys. Press M Up once, to (112, 251), which is outside. Assert:
     - the status is `state_outside`, all three rows' text is `row_outside`, and no bar is drawn;
     - the dot keys equal the snapshot;
     - the current-guess marker on the map is at (112, 251), so it still tracks the sliders.
+  - With the centre clock alone, repeat this from (98, 204), valid and fitting the centre clock, to (98, 205), where the left clock crosses the weak-field limit while the centre residual would still fit. Assert that the dot keys gain (98, 204) and never (98, 205): a save handler that checks residuals alone fails here.
   - Press step 2, then Clear dots, so the map is empty while the guess fits the centre clock. Check the right clock, and assert the map has no dots. Uncheck it, and assert again. The guess misses with centre and right and fits with the centre alone, so the uncheck is the change that would expose an accidental save.
   - Drag or step the M slider so the mass grows, and assert the candidate circle's radius grows.
 - [ ] **Step 4: JavaScript off.** In a context with `javaScriptEnabled: false`, the introduction and the `#match-clocks-note` text show, and no widget control is visible.
 - [ ] **Step 5: Theme toggle.** Click Quarto's theme toggle with the widget open. The computed `--mc-belief` on `#match-clocks` changes to the dark palette's value.
 - [ ] **Step 6: Worked example and announcements**, on a fresh page load. Before each of the first three presses, uncheck the centre clock and check the left and right clocks, so that each press must turn the centre on and the others off. Install a `MutationObserver` on the status element that records every value of its text. After each press, assert:
   - only the centre checkbox is checked;
-  - the slider values are the step's (i, j), and each slider's visible `<output>` text equals its `aria-valuetext`;
+  - the slider values are the step's (i, j), and each slider's visible `<output>` text and its `aria-valuetext` both equal the expected `x_value` and `m_value` strings for that step, not merely each other;
   - the status text, exactly, in this sequence:
     1. step 1: "Step 1: x = 0.00, M = 0.0185. Misses at least one clock in use. No saved fits yet."
     2. step 2: "Step 2: x = 0.00, M = 0.0370. Fits the clock in use, within the noise. One still fits the clocks in use, at x = 0.00, M = 0.0370. One saved fit, at x = 0.00, M = 0.0370."
