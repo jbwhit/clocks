@@ -2,12 +2,13 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-Status: draft, revision 6 (2026-12-05), for Codex xhigh review, with Gemini on escalation.
+Status: draft, revision 7 (2026-12-05), for Codex xhigh review, with Gemini on escalation.
 - Revision 2 took in Codex xhigh plan round 1: NOT YET SOUND, with one Critical, five Important and three Minor findings, all accepted.
 - Revision 3 took in round 2: NOT YET SOUND, with two Critical, five Important and three Minor findings, all accepted.
 - Revision 4 took in round 3: NOT YET SOUND, with one Critical, four Important and two Minor findings, all accepted.
 - Revision 5 took in round 4: NOT YET SOUND, with four Important findings and one Minor, all accepted.
-- Revision 6 takes in round 5: NOT YET SOUND, with four Important and two Minor findings, all accepted. It also takes in the Gemini escalation review of revision 5.
+- Revision 6 took in round 5: NOT YET SOUND, with four Important and two Minor findings, all accepted. It also took in the Gemini escalation review of revision 5.
+- Revision 7 takes in round 6: NOT YET SOUND, with five Important findings and one Minor, all accepted.
 - The fixed text moves to Task 1, so Task 2 can rely on it.
 - The rest of round 1's fixes are in the task text.
 
@@ -69,7 +70,7 @@ These are part of the Global Constraints. Every dispatch for Tasks 2 and 3 carri
 | Event | Evaluates the guess | Saves a dot if the guess fits | Status line |
 |---|---|---|---|
 | slider input (either slider) | yes | yes | the state sentence |
-| drag update (each `pointermove` while captured; also `pointerdown` for a mouse or pen, but not for touch) | yes | yes | the state sentence |
+| drag update (each `pointermove` while captured; also `pointerdown` for a mouse or pen; for touch, only once horizontal intent is established, see Task 3) | yes | yes | the state sentence |
 | "Show me" step n | yes, after setting (i, j) and centre-only | yes | `example_announce` |
 | checkbox change | yes | **no**: dots are only re-evaluated | the state sentence, then the surviving sentence |
 | Clear dots | no | no; the map stays empty until the next saving event | `cleared` |
@@ -78,7 +79,8 @@ These are part of the Global Constraints. Every dispatch for Tasks 2 and 3 carri
 - **`example_announce`** is "Step {n}: x = {x}, M = {m}. {state} {surviving} {saved}". It always includes the surviving sentence, with the saved-fit sentence last, as the spec requires.
 - **Every status write** first empties the region, then writes the message in the next `requestAnimationFrame`. A new write cancels any pending one (`cancelAnimationFrame`), so only the latest message is spoken.
 - **Start-up writes no status.** Drawing the start state leaves the status region empty; the first message comes from the reader's first action.
-- **The outside state.** No bars are drawn and nothing is saved. Every row's text is `row_outside`, and the map shows no current-guess marker.
+- **The outside state.** No bars are drawn and nothing is saved. Every row's text is `row_outside`. The map still marks the current guess, as the spec requires; that marker is drawn separately from the saved dots and is never one of them.
+- **Slider outputs.** Each slider's visible `<output>` shows the same formatted value as its `aria-valuetext` (`x_value` or `m_value`), at start-up and after every slider, drag and example change. Each `<output>` carries `aria-live="off"`, so that only the status region speaks.
 - **Filling templates.** `fill(template, values)` gets x as `xOf(i, p).toFixed(2)`, M as `mOf(j, p).toFixed(4)`, clock positions as `String(c)` (which prints `-5`, `0` and `5`, like Python's `:g`) and counts as integers. Where a message joins parts (`example_announce`, the state sentence followed by the surviving line), empty parts are dropped and the rest are joined with single spaces.
 - **The summary.** The saved line is `saved_none`, `saved_one` or `saved_many`. The surviving line follows these rules, in order of precedence:
   1. With no clock in use, it is `surviving_none_in_use`, whether or not there are saved dots. The empty map with no clock in use, reached by unchecking the centre clock right after start-up, shows `saved_none` and `surviving_none_in_use`.
@@ -308,7 +310,8 @@ Further tests, each named and asserting what follows:
   - **Assertions.**
     - Rates and residuals agree within 1e-12.
     - `outside`, `states`, `classified` and `formatted` are equal element for element.
-    - `test_index_from_fraction`: `(-0.5, 321)` → 0, `(1.7, 321)` → 320, `(0.35, 321)` → 112, `(0.35125, 321)` → 112 (112.4 rounds down) and `(0.351875, 321)` → 113 (112.6 rounds up).
+    - `test_index_from_fraction`: `(-0.5, 321)` → 0, `(1.7, 321)` → 320, `(0.35, 321)` → 112, `(0.35125, 321)` → 112 (112.4 rounds down) and `(0.351875, 321)` → 113 (112.6 rounds up). With a different count: `(1.2, 241)` → 240 and `(0.5, 241)` → 120.
+    - `test_conversion_reads_every_grid_field`: a synthetic grid `{"x": {"offset": -50, "scale": 10, "count": 101}, "m": {"offset": 3, "scale": 1000, "count": 50}}` gives `xOf(7) == -4.3` and `mOf(4) == 0.007`, equal to Python's `x_of` and `m_of` on the same payload. Both scales differ from demo_1d's, so a literal 20 or 2000 in the core fails.
     - `test_dots_cap_and_recency`, asserting the full key order after each stage:
       - save 500 distinct keys, k = 0..499;
       - re-save key 250, which is neither oldest nor newest: the order is 0..249, 251..499, 250, the count stays 500, and key 250 appears exactly once;
@@ -330,7 +333,7 @@ Further tests, each named and asserting what follows:
       - no clock in use, with the four dots;
       - no clock in use and no dots: `saved_none` and `surviving_none_in_use`.
     - `test_state_sentence`: one fits, many fits, misses, none and outside, against `WIDGET_TEXT`. It includes `stateSentence(112, 251, [false, false, false], p) == WIDGET_TEXT["state_outside"]`.
-    - `test_example_announce`: `exampleAnnounce` for step 1 with no dots, step 2 with no dots (its own dot is saved by the caller before announcing, so the test passes the dot list `[(160, 64)]`), and step 3 with `[(160, 64), (120, 156)]`, each equal to Task 5 Step 6's strings 1 to 3 as rebuilt from `WIDGET_TEXT` in Python.
+    - `test_example_announce`, always with the centre-only mask `[false, true, false]`, since a "Show me" press sets it: step 1 with the dot list `[]`; step 2 with `[(160, 64)]`, the list after its own fit is saved, because the caller saves before announcing; step 3 with `[(160, 64), (120, 156)]`. Each must equal to Task 5 Step 6's strings 1 to 3 as rebuilt from `WIDGET_TEXT` in Python.
     - `test_guess_state_at_exact_cutoff`: a synthetic payload copy with `sigma = 2**-8` and targets `[r0 - σ, r1 + σ, r2]`, where `r` is `reference_rates(160, 64, p)`. The test first asserts, in Python, that `reference_residuals(160, 64, synthetic)` is exactly `[1.0, -1.0, 0.0]`; the controller confirmed it is. It then asserts that `guessState(160, 64, [true, true, true], synthetic)` is `"fits"` in Node, matching `reference_state`, and that the same call with σ halved is `"misses"`. This catches an inline `< 1` in `guessState` that the archive's points cannot.
 - [ ] **Step 3: Run them to see them fail.**
   Run: `CLOCKS_REQUIRE_NODE=1 uv run pytest tests/test_match_clocks_js.py -q`
@@ -378,7 +381,7 @@ Further tests, each named and asserting what follows:
       - three buttons with `aria-label` "Show me step 1" to "Show me step 3";
       - an x slider `type="range" min="0" max="320" step="1"` and an M slider `min="0" max="290" step="1"`;
       - three checkboxes;
-      - each slider and each checkbox with a `<label for>` naming it (`x_label`, `m_label`, and `clock_label` per clock), and an `<output>` for each slider;
+      - each slider and each checkbox with a `<label for>` naming it (`x_label`, `m_label`, and `clock_label` per clock), and an `<output aria-live="off">` for each slider;
       - the Clear dots button, with text `WIDGET_TEXT["clear"]`;
       - one `role="status" aria-live="polite"` element;
     - `<p id="match-clocks-note">` with `WIDGET_TEXT["noscript"]` sits in a `<noscript>` outside the root;
@@ -401,7 +404,7 @@ Further tests, each named and asserting what follows:
     - It serialises the JSON with `json.dumps(payload, ensure_ascii=False).replace("<", "\\u003c")`.
   - **The DOM layer.** It runs only when `document` exists, on `DOMContentLoaded` or immediately if the DOM is already loaded. It reads `#match-clocks-data`, builds everything, binds the events in the event-rules table, draws the start state (step 1, centre only, no dots) without writing the status, and removes `hidden` last. The hit-area radius is computed after `hidden` is removed; a draw that finds the strip's width is 0 keeps the previous radius.
   - **Sliders** carry indices and set `aria-valuetext` to `fill(text.x_value, {x})` or `fill(text.m_value, {m})`, with x and M formatted as in the event rules.
-  - **Drags.** `pointerdown` on the strip starts a capture. For a mouse or pen it also moves the guess; for touch it does not, so a vertical swipe that the browser turns into a scroll (and ends with `pointercancel`) never moves the guess or saves a dot. Each `pointermove` while captured converts the pointer's x fraction with `indexFromFraction`.
+  - **Drags.** `pointerdown` on the strip starts a capture. For a mouse or pen it also moves the guess, and every captured `pointermove` updates it. For touch, `pointerdown` only records the start point. Captured moves are ignored until horizontal intent is established: the pointer has moved at least 8 CSS px horizontally, and farther horizontally than vertically. From then on each move updates the guess. A browser can deliver a small move before it turns a vertical swipe into a scroll and sends `pointercancel`, so without this rule a swipe could move the guess. Each update converts the pointer's x fraction with `indexFromFraction(f, p.grid.x.count)`.
   - **The candidate mass** on the strip is a circle whose radius grows linearly with M, from the smallest at j = 0 to the largest at the top of the M range.
   - **The drag hit area** is an invisible circle around the guess. Its radius in SVG units is recomputed from the strip's rendered width on each draw (a `ResizeObserver`), so it spans at least 44 CSS px.
   - **Rows** use `row_off`, `row_fits` or `row_misses` with `formatResidual`, or `row_outside` with no bar for an outside guess.
@@ -501,7 +504,7 @@ In "Which worlds survive", after "The figure answers it for the first noisy read
       3. the root lacks the three "Show me step n" buttons, the two range inputs or the `role="status"` element, or any of those controls is not visible, or its visible text lacks `WIDGET_TEXT`'s `heading`, `step1`, `step2`, `step3` or `invite`. Visibility is one rule, shared with rule 7: an element is visible when neither it nor any ancestor up to `<html>` is marked hidden by the `_is_marked_hidden` rules, with exactly one exemption here, the `hidden` attribute on the root itself, which the script removes. `script` bodies never count as text. Negative fixtures: the example text moved into a `<div hidden>` inside the root; the example text present only in the JSON payload; the root wrapped in a `<div hidden>`; the two sliders alone moved into a `<div hidden>` inside the root, with the example text left visible;
       4. the id `match-clocks-data` occurs other than exactly once in the page, counted over every element, or that one element is not a `script` of `type="application/json"` inside the root;
       5. its JSON does not parse (a failure message, never an exception), or does not equal `match_clocks_payload(load_replay(demo_1d))`;
-      6. across the whole page, `<head>` included, there is not exactly one `<script src>` naming `match-clocks.js`; or that one script will not run as a classic script: it has a `type` other than none, `""` or `text/javascript`, or it lies inside a `template` or `noscript`; or its `src` is not `../match-clocks.js`; or `output_dir / "match-clocks.js"` is missing or its bytes differ from `site/match-clocks.js`. Negative fixtures: a second `<script src="../match-clocks.js">` in `<head>`, outside both sections; the one script inside a `<template>`; the one script with `type="application/json"`;
+      6. across the whole page, `<head>` included, there is not exactly one `<script src>` naming `match-clocks.js`; or that one script will not run as a classic script: it has a `type` other than none, `""` or `text/javascript`, or it carries `nomodule`, or it lies inside a `template` or `noscript`; or its `src` is not `../match-clocks.js`; or `output_dir / "match-clocks.js"` is missing or its bytes differ from `site/match-clocks.js`. Negative fixtures: a second `<script src="../match-clocks.js">` in `<head>`, outside both sections; the one script inside a `<template>`; the one script with `type="application/json"`; the one script with `nomodule`;
       7. the id `match-clocks-note` occurs other than exactly once, or that element is not a `p` with an ancestor `noscript` and no ancestor `#match-clocks`, or the note is not visible by rule 3's rule, with exactly one exemption here: its `noscript` ancestor's tag-based hiding (that `noscript` is still checked for a `hidden` attribute or any other marker). Or its whitespace-folded text is not `WIDGET_TEXT["noscript"]`, or its `noscript` is not inside `section#match-the-clocks`. Negative fixture: `<div hidden><noscript><p id="match-clocks-note">…</p></noscript></div>` outside the widget, and `<noscript hidden>`;
       8. the prose rules:
          - the eight introduction sentences of `MATCH_CLOCKS_PROSE` must each appear, in order, in the visible `<p>` text of `section#match-the-clocks` that comes before `#match-clocks` in document order;
@@ -551,17 +554,20 @@ This task produces a report, not product code. Fixes it finds go back to the tas
   These counts were computed by Codex and confirmed by the controller in Node with the reference rules.
 - [ ] **Step 3: Touch.** In a Chromium context with `hasTouch` at 360 px:
   - a horizontal drag on the strip moves the guess;
-  - a vertical swipe starting on the strip scrolls the page, and leaves the guess, the slider values and the dots unchanged;
+  - a vertical swipe scrolls the page and changes nothing else. Set up with "Show me step 3" (x = -2, M = 0.083; one dot). Start the swipe on the strip at x = +2 (i = 200), away from the guess, where an accidental move would land on a guess that fits the centre clock. Assert the page scrolled, and that the guess, both slider values and outputs, and the dot keys are unchanged;
   - the hit circle's bounding box is at least 44 × 44 CSS px and lies inside the strip SVG's bounding box.
 - [ ] **Step 3b: Outside and checkbox-only events.**
-  - Set the sliders to (112, 251), an outside guess. Assert the status is `state_outside`, every row's text is `row_outside`, no bar is drawn and no dot was added.
-  - Press step 2, then Clear dots, so the map is empty while the guess fits. Check, then uncheck, the right clock. Assert the map still has no dots.
+  - Set x to 112 and M to 250 by setting each slider's value directly, with one `input` event each. (112, 250) is valid, and its bars are visible. Snapshot the saved dot keys. Press M Up once, to (112, 251), which is outside. Assert:
+    - the status is `state_outside`, all three rows' text is `row_outside`, and no bar is drawn;
+    - the dot keys equal the snapshot;
+    - the current-guess marker on the map is at (112, 251), so it still tracks the sliders.
+  - Press step 2, then Clear dots, so the map is empty while the guess fits the centre clock. Check the right clock, and assert the map has no dots. Uncheck it, and assert again. The guess misses with centre and right and fits with the centre alone, so the uncheck is the change that would expose an accidental save.
   - Drag or step the M slider so the mass grows, and assert the candidate circle's radius grows.
 - [ ] **Step 4: JavaScript off.** In a context with `javaScriptEnabled: false`, the introduction and the `#match-clocks-note` text show, and no widget control is visible.
 - [ ] **Step 5: Theme toggle.** Click Quarto's theme toggle with the widget open. The computed `--mc-belief` on `#match-clocks` changes to the dark palette's value.
 - [ ] **Step 6: Worked example and announcements**, on a fresh page load. Before each of the first three presses, uncheck the centre clock and check the left and right clocks, so that each press must turn the centre on and the others off. Install a `MutationObserver` on the status element that records every value of its text. After each press, assert:
   - only the centre checkbox is checked;
-  - the slider values are the step's (i, j);
+  - the slider values are the step's (i, j), and each slider's visible `<output>` text equals its `aria-valuetext`;
   - the status text, exactly, in this sequence:
     1. step 1: "Step 1: x = 0.00, M = 0.0185. Misses at least one clock in use. No saved fits yet."
     2. step 2: "Step 2: x = 0.00, M = 0.0370. Fits the clock in use, within the noise. One still fits the clocks in use, at x = 0.00, M = 0.0370. One saved fit, at x = 0.00, M = 0.0370."
@@ -572,7 +578,7 @@ This task produces a report, not product code. Fixes it finds go back to the tas
     7. step 2 again, an identical announcement: the observer records an empty value, then the same text again.
 
   These strings follow from `WIDGET_TEXT` and the event rules. Task 5 rebuilds them from `WIDGET_TEXT` in Python before comparing, so a wording change fails here only if the widget disagrees with the text.
-- [ ] **Step 7: Accessibility tree.** Assert the accessible names of the three buttons, both sliders (including `aria-valuetext`) and the checkboxes equal the `WIDGET_TEXT` values they are built from. Assert the status region is empty right after page load. At the end of Step 2's keyboard route, capture the accessibility tree's text for the status region and the summary (Playwright's `ariaSnapshot`), and assert it holds the saved and surviving lines asserted there.
+- [ ] **Step 7: Accessibility tree.** Assert the accessible names of the three buttons, both sliders (including `aria-valuetext`) and the checkboxes equal the `WIDGET_TEXT` values they are built from. Assert the status region is still empty after the page has loaded, the widget has lost `hidden`, and two animation frames have passed, so that a queued start-up write would have landed. Assert both outputs show the start values, "x = 0.00" and "M = 0.0185". At the end of Step 2's keyboard route, capture the accessibility tree's text for the status region and the summary (Playwright's `ariaSnapshot`), and assert it holds the saved and surviving lines asserted there.
 - [ ] **Step 8: Report**, posted on the PR: each check with pass or fail, and the evidence. The VoiceOver pass in the spec's Testing section is asked of the owner. The PR records its result, or that it was not done.
 
 ---
