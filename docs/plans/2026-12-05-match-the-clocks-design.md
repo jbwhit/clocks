@@ -72,7 +72,7 @@ weighs them against each noisy reading in turn.
  │ mass M      [──────●────────]  0.096                          │
  ├──────────────────────────────────────────────────────────────┤
  │ predicted rate − target rate, in noise standard deviations    │
- │  [ ] x=-5   |      ░░|░░    +0.09 σ  not in use               │
+ │  [ ] x=-5   |      ░░|░░    +0.07 σ  not in use               │
  │  [x] x=0    |      ░░|░░    +0.04 σ  within the noise         │
  │  [ ] x=5    |      ░░|░░    +0.55 σ  not in use               │
  ├──────────────────────────────────────────────────────────────┤
