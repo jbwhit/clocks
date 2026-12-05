@@ -35,13 +35,20 @@ function stateOf(c) {
   return core.guessState(c.i, c.j, c.inUse, payloadOf(c));
 }
 
+// A number is formatted directly; {p, i, j, k} formats the core's own
+// residual k for that guess, so the format sees the core's value, not Python's.
+function formatted(c) {
+  if (typeof c === "number") return core.formatResidual(c);
+  return core.formatResidual(core.residuals(c.i, c.j, payloadOf(c))[c.k]);
+}
+
 const answers = {
   rates: cases("rates").map((c) => core.rates(c.i, c.j, payloadOf(c))),
   residuals: cases("residuals").map((c) => core.residuals(c.i, c.j, payloadOf(c))),
   outside: cases("outside").map((c) => core.isOutside(c.i, c.j, payloadOf(c))),
   states: cases("states").map(stateOf),
   classified: cases("classified").map((z) => core.classify(z)),
-  formatted: cases("formatted").map((z) => core.formatResidual(z)),
+  formatted: cases("formatted").map(formatted),
   indices: cases("indices").map((c) => core.indexFromFraction(c.f, c.count)),
   dots: cases("dots").map(savedStages),
   dotStates: cases("dotStates").map((c) =>

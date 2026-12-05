@@ -183,7 +183,7 @@ def test_weak_field_boundary_agrees_with_python(tmp_path, p):
         tmp_path,
         {"d": p},
         **{k: c[k] for k in ("outside", "rates", "residuals", "states")},
-        formatted=[z[p["centre"]] for z in c["expected_residuals"]],
+        formatted=[{"p": "d", "i": i, "j": j, "k": p["centre"]} for i, j in c["valid"]],
     )
     assert out["outside"] == c["expected_outside"]
     assert out["states"] == c["expected_states"]
