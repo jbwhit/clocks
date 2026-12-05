@@ -3,8 +3,10 @@
 Status: draft, revision 3 (2026-12-05), for Codex xhigh review. Revision 2
 took in Codex xhigh spec round 1 (NOT YET SOUND: five Important and three
 Minor findings, all accepted) and the owner's request for a worked example
-before the interactive. Revision 3 takes in round 2 (NOT YET SOUND: three
-Important and three Minor findings, all accepted).
+before the interactive. Revision 3 took in round 2 (NOT YET SOUND: three
+Important and three Minor findings, all accepted). Revision 4 takes in
+round 3 (NOT YET SOUND: two Important and two Minor findings, all
+accepted).
 
 This is track 5 of the work that followed the 2026-11-17 audit
 (`docs/audits/2026-11-17/README.md`, finding S5;
@@ -81,14 +83,19 @@ weighs them against each noisy reading in turn.
   2. The same position with the mass raised until the centre clock's bar
      sits in the band: this guess matches the target within the noise.
   3. The guess moved to x = -2 with the mass raised until the bar is back
-     in the band. A heavier mass farther away also matches the target
-     within the noise: two different worlds, and one clock cannot tell
-     them apart.
+     in the band. A heavier mass farther away also fits the centre clock's
+     target within the band: two very different worlds, and both fit the
+     one clock.
 
-  The example's wording claims a match within the noise, never equal
-  rates. (Rounded to the slider step, steps 2 and 3 sit at about +0.03σ
-  and +0.004σ. Exact equality belongs to the algebra and to the page's
-  static twin, which the page already treats.)
+  The example claims only that both guesses fit within the displayed
+  band. It never says their rates are equal, and never says one clock
+  "cannot tell them apart". Rounded to the slider step, steps 2 and 3 sit
+  at about +0.03σ and +0.004σ. Their predicted rates differ slightly, so
+  enough readings could in principle separate those two guesses. The
+  stronger claim, that no number of readings from one clock can separate
+  two worlds, belongs to worlds with equal M/r. The page already makes it
+  for the static twin in "Two worlds, one reading", and the example may
+  point there.
 
   The interactive starts in step 1's state. The example's masses are
   computed from the archive, not typed into the page (see "Numbers and
@@ -100,7 +107,12 @@ weighs them against each noisy reading in turn.
   it along the line.
 - **Two sliders** set position x and mass M. Their ranges are the demo's
   prior box, x from -8 to 8 and M from 0.005 to 0.15, read from the
-  archive. Keyboard steps are 0.05 in x and 0.0005 in M.
+  archive. Their steps are 0.05 in x and 0.0005 in M.
+- **One position grid.** A drag snaps x to the slider's 0.05 grid before
+  anything is evaluated. The guess is a single state, (x, M), always on
+  the sliders' grid, and the sliders, bars, status line and saved dots
+  all read that same state. No control ever evaluates a position the
+  slider could not show.
 - **One row per clock** has:
   - a checkbox that puts the clock in use;
   - a horizontal bar for that clock's predicted rate minus its target
@@ -202,8 +214,15 @@ exactly that, with no other physics:
 ### What a reader can find (measured)
 
 Measured on 2026-12-05 on a 1601 × 1451 grid over the prior box, with the
-targets and the ±1σ rule above. Codex reproduced it independently in spec
-round 1. It is accurate to the grid spacing, 0.01 in x and 0.0001 in M.
+targets and the ±1σ rule above (`numpy.linspace(-8, 8, 1601)` by
+`numpy.linspace(0.005, 0.15, 1451)`, the weak-field test inclusive). Codex
+reproduced the counts independently in spec rounds 1 to 3.
+- The grid spacing is 0.01 in x and 0.0001 in M.
+- The table rounds spans to two decimals in x and three in M. The
+  centre-only mass span is 0.0324 to 0.1227 on the grid.
+- No test pins these counts. A point can lie exactly on the weak-field
+  boundary, such as (-1.05, 0.0725) for the left clock, and changing the
+  order of floating-point operations can move it in or out.
 
 | Clocks in use | x span of guesses that fit | M span | Grid points |
 |---|---|---|---|
@@ -376,14 +395,22 @@ constants.
   - a touch drag and a vertical scroll in touch emulation;
   - the size of the drag target;
   - the page with JavaScript disabled: the text and the note show, and no
-    control does;
-  - a screen-reader pass (VoiceOver), which:
-    - activates the three distinctly named "Show me" controls;
-    - runs the acceptance check;
-    - confirms that the status and the summary say where the surviving
-      fits lie.
+    control does.
 
-  An automated browser test is out of scope.
+  The same run records the browser's accessibility tree for the widget:
+  - the accessible names of the three "Show me" controls, the sliders and
+    the checkboxes;
+  - the text the status region and the summary hold after the
+    acceptance check.
+- **Screen reader (manual, recorded in the PR separately):** a VoiceOver
+  pass in a headed macOS browser on the rendered page. It listens for the
+  spoken names of the three "Show me" controls, runs the acceptance check
+  in "State rules", and records what the status and the summary announce
+  about where the surviving fits lie. The implementer cannot drive
+  VoiceOver unattended, so this pass is asked of the owner before merging.
+  The PR records either its result or that it was not done.
+
+An automated browser test, run on every change, is out of scope.
 
 ## Non-goals
 
