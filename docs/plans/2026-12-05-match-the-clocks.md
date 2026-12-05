@@ -5,7 +5,8 @@
 Status: draft, revision 3 (2026-12-05), for Codex xhigh review.
 - Revision 2 took in Codex xhigh plan round 1: NOT YET SOUND, with one Critical, five Important and three Minor findings, all accepted.
 - Revision 3 took in round 2: NOT YET SOUND, with two Critical, five Important and three Minor findings, all accepted.
-- Revision 4 takes in round 3: NOT YET SOUND, with one Critical, four Important and two Minor findings, all accepted.
+- Revision 4 took in round 3: NOT YET SOUND, with one Critical, four Important and two Minor findings, all accepted.
+- Revision 5 takes in round 4: NOT YET SOUND, with four Important findings and one Minor, all accepted.
 - The fixed text moves to Task 1, so Task 2 can rely on it.
 - The rest of round 1's fixes are in the task text.
 
@@ -44,7 +45,7 @@ Status: draft, revision 3 (2026-12-05), for Codex xhigh review.
 - Agreement with Python: rates and residuals within 1e-12 on valid points. Guess states, weak-field flags, `classify` results and formatted residuals exactly equal.
 - The truth is never marked in the widget.
 - No percentage, "outer" or "inner" appears in new page 2 or page 3 prose (`test_pages_2_and_3_name_the_contour_levels_in_order`).
-- No page source line contains `{=html}`, `<figure`, `<video`, `<source`, `<iframe`, `.mp4` or `{{< video`. The `{=html}` fence is built by library code (`test_no_page_has_unpinned_video_markup`).
+- No new or edited page source line contains `{=html}`, `<figure`, `<video`, `<source`, `<iframe`, `.mp4` or `{{< video`. Page 3's existing pinned video block stays as it is. The new `{=html}` fence is built by library code (`test_no_page_has_unpinned_video_markup`).
 - The new module defines no function whose name ends in `_figure`, and page 2's new cell is not a plot cell. Page 2 keeps exactly one plot cell (`test_f1_caption_says_how_it_was_computed`, `_is_plot_cell`).
 - The widget's elements never use the classes `light-content`, `dark-content`, `figure-light` or `figure-dark`.
 - Wording rulings from the story rewrite apply: no "exact" for grid computations, contours "about", relative plausibility, potential differences.
@@ -143,7 +144,8 @@ The spec implies these failure modes, and they are the ones most likely to bite 
   - `reference_outside(i, j, payload) -> bool`: `m / sqrt(dx*dx + d*d) > limit / 2` at any clock.
   - `reference_rates(i, j, payload) -> list[float]`, through `clock_rates_batch`. It is valid points only: the caller never passes an outside point.
   - `reference_residuals(i, j, payload) -> list[float]`: (rate − target) / σ, for valid points only.
-  - `reference_state(i, j, in_use: tuple[bool, bool, bool], payload) -> str`: one of `"outside"`, `"none"`, `"fits"`, `"misses"`, checked in that order.
+  - `state_from_residuals(z: list[float], in_use: tuple[bool, bool, bool]) -> str`: `"none"` if no clock is in use; else `"fits"` if `classify(z[k])` holds for every k in use; else `"misses"`. Fit decisions go through `classify` and nowhere else.
+  - `reference_state(i, j, in_use: tuple[bool, bool, bool], payload) -> str`: `"outside"` if `reference_outside`, else `state_from_residuals(reference_residuals(i, j, payload), in_use)`.
   - `classify(z: float) -> bool`: `abs(z) <= 1.0`.
   - `format_residual(z: float) -> str`: two decimals, with a sign.
     - Within the noise (`classify(z)` true), the magnitude is floored to hundredths of `abs(z) * 100`; otherwise it is ceiled.
@@ -267,7 +269,8 @@ Further tests, each named and asserting what follows:
   - `xOf(i, p)` and `mOf(j, p)`;
   - `rates(i, j, p) -> number[]` and `residuals(i, j, p) -> number[]`;
   - `isOutside(i, j, p) -> boolean`;
-  - `guessState(i, j, inUse, p) -> "outside" | "none" | "fits" | "misses"`, where `inUse` is an array of three booleans;
+  - `stateFromResiduals(z, inUse) -> "none" | "fits" | "misses"`, matching Task 1's `state_from_residuals`, with every fit decision made by calling `classify`;
+  - `guessState(i, j, inUse, p) -> "outside" | "none" | "fits" | "misses"`, where `inUse` is an array of three booleans: `"outside"` if `isOutside`, else `stateFromResiduals(residuals(i, j, p), inUse)`;
   - `classify(z)` and `formatResidual(z)`, matching Task 1 exactly;
   - `indexFromFraction(f, count) -> int`: `Math.round(f * (count - 1))`, clamped to `0..count-1`;
   - `saveDot(dots, i, j) -> dots`: a new array; a re-saved key moves to the end; at most 500, oldest dropped;
@@ -290,6 +293,7 @@ Further tests, each named and asserting what follows:
     - **Rates and residuals:** every 5th (i, j) pair that is *not* outside the model. Outside points never reach `reference_rates`.
     - **Outside flags and states:** every 5th (i, j) pair, valid or not, for all eight in-use masks.
     - **Boundary set:** every grid pair whose `m / r` at some clock is within 1e-9 of `limit / 2`, plus (112, 250) (valid; its ratio is exactly 0.05), (112, 251) (outside) and the reachable near miss (109, 167). Outside flags and states for all eight masks; rates, residuals and the formatted centre residual for the valid ones. (109, 167) must format as `"+1.01"`.
+    - **Synthetic states:** `stateFromResiduals` against `state_from_residuals` for all eight masks and these residual triples, which put each clock exactly at and one step past the cutoff: `[1.0, -1.0, 0.0]`, `[-1.0, 0.0, 1.0]`, `[nextafter(1, 2), 0.0, 0.0]`, `[0.0, nextafter(-1, -2), 0.0]`, `[0.0, 0.0, nextafter(1, 2)]` and `[nextafter(1, 0), nextafter(-1, 0), 0.0]`. The fixture's states include these, and the test asserts that `[1.0, -1.0, 0.0]` under all three clocks is `"fits"`.
     - **Scalars** for `classify` and `formatResidual`: `[1.0, -1.0, nextafter(1, 2), nextafter(1, 0), nextafter(-1, -2), nextafter(-1, 0), 1.00116, -1.00116, 0.0, 0.004, -0.5]`.
   - **Assertions.**
     - Rates and residuals agree within 1e-12.
@@ -471,14 +475,14 @@ In "Which worlds survive", after "The figure answers it for the first noisy read
     - The passing page wraps the real `match_clocks_block(load_replay(demo_1d))` HTML (the fence lines dropped) in:
       - `<section id="match-the-clocks"><h2>Match the clocks</h2>` with the introduction paragraphs;
       - a `<section id="which-worlds-survive">` holding the bridging sentence.
-    - Then there is one test per rule. Each removes or alters one thing, and asserts a failure message naming the rule:
+    - Then there is one test per rule. Each removes or alters one thing, and asserts a failure message naming the rule. Rule 6 also has a negative fixture with a second `<script src="../match-clocks.js">` in `<head>`, outside both sections. The rules:
       1. `section#match-the-clocks` missing, or its `h2` text is not "Match the clocks";
       2. there is not exactly one `#match-clocks`, or it is not a `div` with `hidden`, or it is not inside `section#match-the-clocks`;
-      3. the root lacks the three "Show me step n" buttons, the two range inputs or the `role="status"` element, or its visible text lacks `WIDGET_TEXT`'s `heading`, `step1`, `step2`, `step3` or `invite`. Visible here ignores the root's own `hidden`, which the script removes, but applies the `_is_marked_hidden` rules to every descendant, and never counts a `script` body. Negative fixtures: the example text moved into a `<div hidden>` inside the root; the example text present only in the JSON payload;
+      3. the root lacks the three "Show me step n" buttons, the two range inputs or the `role="status"` element, or its visible text lacks `WIDGET_TEXT`'s `heading`, `step1`, `step2`, `step3` or `invite`. Visibility is one rule, shared with rule 7: an element is visible when neither it nor any ancestor up to `<html>` is marked hidden by the `_is_marked_hidden` rules, with exactly one exemption here, the `hidden` attribute on the root itself, which the script removes. `script` bodies never count as text. Negative fixtures: the example text moved into a `<div hidden>` inside the root; the example text present only in the JSON payload; the root wrapped in a `<div hidden>`;
       4. the id `match-clocks-data` occurs other than exactly once in the page, counted over every element, or that one element is not a `script` of `type="application/json"` inside the root;
       5. its JSON does not equal `match_clocks_payload(load_replay(demo_1d))`;
-      6. there is not exactly one `<script src>` naming `match-clocks.js`, or its `src` is not `../match-clocks.js`, or `output_dir / "match-clocks.js"` is missing or its bytes differ from `site/match-clocks.js`;
-      7. the id `match-clocks-note` occurs other than exactly once, or that element is not a `p` with an ancestor `noscript` and no ancestor `#match-clocks`, or the note or any ancestor other than its `noscript` is marked hidden by the `_is_marked_hidden` rules, or its whitespace-folded text is not `WIDGET_TEXT["noscript"]`, or its `noscript` is not inside `section#match-the-clocks`. Negative fixture: `<div hidden><noscript><p id="match-clocks-note">…</p></noscript></div>` outside the widget;
+      6. across the whole page, `<head>` included, there is not exactly one `<script src>` naming `match-clocks.js`, or its `src` is not `../match-clocks.js`, or `output_dir / "match-clocks.js"` is missing or its bytes differ from `site/match-clocks.js`;
+      7. the id `match-clocks-note` occurs other than exactly once, or that element is not a `p` with an ancestor `noscript` and no ancestor `#match-clocks`, or the note is not visible by rule 3's rule, with exactly one exemption here: its `noscript` ancestor's tag-based hiding (that `noscript` is still checked for a `hidden` attribute or any other marker). Or its whitespace-folded text is not `WIDGET_TEXT["noscript"]`, or its `noscript` is not inside `section#match-the-clocks`. Negative fixture: `<div hidden><noscript><p id="match-clocks-note">…</p></noscript></div>` outside the widget, and `<noscript hidden>`;
       8. the prose rules:
          - the eight introduction sentences of `MATCH_CLOCKS_PROSE` must each appear, in order, in the visible `<p>` text of `section#match-the-clocks` that comes before `#match-clocks` in document order;
          - the bridging sentence must appear in the visible `<p>` text of `section#which-worlds-survive`, before that section's first `img` or `svg`.
@@ -488,8 +492,9 @@ In "Which worlds survive", after "The figure answers it for the first noisy read
 - [ ] **Step 2: Run them to see them fail.**
 - [ ] **Step 3: Implement.**
   - Make the page edits exactly as above, and add `"match-clocks.js"` to `_quarto.yml` resources.
-  - **`_match_clocks_failures`.** It uses a small dedicated `HTMLParser` subclass, `_MatchClocksParser`, not `_FigureParser`, whose script handling discards bodies. The parser records, for every element with an `id` or inside one of the two sections:
-    - the tag, the attributes and the ancestor stack of (tag, id) pairs;
+  - **`_match_clocks_failures`.** It uses a small dedicated `HTMLParser` subclass, `_MatchClocksParser`, not `_FigureParser`, whose script handling discards bodies. The parser records:
+    - every `script` element's `src`, across the whole page;
+    - for every element, its tag, its attributes and its ancestor stack, each ancestor with its tag and attributes, so that the visibility rule can walk the full chain;
     - the text of `script#match-clocks-data`, kept apart from all other text;
     - per element, its visible text, script bodies excluded, with the visibility rules of rules 3 and 7;
     - visible `<p>` text per section, in document order, skipping hidden subtrees by the same rules as `_is_marked_hidden`.
@@ -530,18 +535,20 @@ This task produces a report, not product code. Fixes it finds go back to the tas
   - the hit circle's bounding box is at least 44 × 44 CSS px.
 - [ ] **Step 4: JavaScript off.** In a context with `javaScriptEnabled: false`, the introduction and the `#match-clocks-note` text show, and no widget control is visible.
 - [ ] **Step 5: Theme toggle.** Click Quarto's theme toggle with the widget open. The computed `--mc-belief` on `#match-clocks` changes to the dark palette's value.
-- [ ] **Step 6: Worked example and announcements**, on a fresh page load. Before each "Show me" press, check the left and right clocks, so that each press must reset to the centre clock alone. After each press, assert:
+- [ ] **Step 6: Worked example and announcements**, on a fresh page load. Before each of the first three presses, uncheck the centre clock and check the left and right clocks, so that each press must turn the centre on and the others off. Install a `MutationObserver` on the status element that records every value of its text. After each press, assert:
   - only the centre checkbox is checked;
   - the slider values are the step's (i, j);
   - the status text, exactly, in this sequence:
     1. step 1: "Step 1: x = 0.00, M = 0.0185. Misses at least one clock in use. No saved fits yet."
     2. step 2: "Step 2: x = 0.00, M = 0.0370. Fits the clock in use, within the noise. One still fits the clocks in use, at x = 0.00, M = 0.0370. One saved fit, at x = 0.00, M = 0.0370."
     3. step 3: "Step 3: x = -2.00, M = 0.0830. Fits the clock in use, within the noise. 2 still fit the clocks in use, x from -2.00 to 0.00, M from 0.0370 to 0.0830. 2 saved fits, x from -2.00 to 0.00, M from 0.0370 to 0.0830."
-    4. Clear dots: "Dots cleared.", and the map has no dots.
-    5. step 2 again: the same text as in 2.
+    4. step 2, with no checkbox change: "Step 2: x = 0.00, M = 0.0370. Fits the clock in use, within the noise. 2 still fit the clocks in use, x from -2.00 to 0.00, M from 0.0370 to 0.0830. 2 saved fits, x from -2.00 to 0.00, M from 0.0370 to 0.0830."
+    5. Clear dots: "Dots cleared.", and the map has no dots.
+    6. step 2: the same text as in 2.
+    7. step 2 again, an identical announcement: the observer records an empty value, then the same text again.
 
   These strings follow from `WIDGET_TEXT` and the event rules. Task 5 rebuilds them from `WIDGET_TEXT` in Python before comparing, so a wording change fails here only if the widget disagrees with the text.
-- [ ] **Step 7: Accessibility tree.** Record the accessible names of the three buttons, both sliders (including `aria-valuetext`) and the checkboxes.
+- [ ] **Step 7: Accessibility tree.** Record the accessible names of the three buttons, both sliders (including `aria-valuetext`) and the checkboxes. At the end of Step 2's keyboard route, capture the accessibility tree's text for the status region and the summary (Playwright's `ariaSnapshot`), and assert it holds the saved and surviving lines asserted there.
 - [ ] **Step 8: Report**, posted on the PR: each check with pass or fail, and the evidence. The VoiceOver pass in the spec's Testing section is asked of the owner. The PR records its result, or that it was not done.
 
 ---
