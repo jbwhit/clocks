@@ -1,6 +1,6 @@
 # Match the clocks: design
 
-Status: draft, revision 7 (2026-12-05), for Codex xhigh review. Revision 2
+Status: approved, revision 8 (2026-12-05). Codex xhigh returned SOUND ENOUGH TO PLAN on revision 7 (6414ab7) in round 6, with two Minor findings, applied here. Revision 2
 took in Codex xhigh spec round 1 (NOT YET SOUND: five Important and three
 Minor findings, all accepted) and the owner's request for a worked example
 before the interactive. Revision 3 took in round 2 (NOT YET SOUND: three
@@ -72,9 +72,9 @@ weighs them against each noisy reading in turn.
  │ mass M      [──────●────────]  0.096                          │
  ├──────────────────────────────────────────────────────────────┤
  │ predicted rate − target rate, in noise standard deviations    │
- │  [ ] x=-5   |      ░░|░░     +0.1 σ  not in use               │
- │  [x] x=0    |      ░░|░░     +0.0 σ  within the noise         │
- │  [ ] x=5    |      ░░|░░     +0.6 σ  not in use               │
+ │  [ ] x=-5   |      ░░|░░    +0.09 σ  not in use               │
+ │  [x] x=0    |      ░░|░░    +0.04 σ  within the noise         │
+ │  [ ] x=5    |      ░░|░░    +0.55 σ  not in use               │
  ├──────────────────────────────────────────────────────────────┤
  │ (x, M) map: a dot where a guess fitted every clock in use     │
  │  M ↑   ·  ··· ·                                               │
@@ -98,7 +98,13 @@ weighs them against each noisy reading in turn.
   gives the new position, mass and centre-clock result (for example "Step
   3: x = -2.00, M = 0.0830. Fits the centre clock within the noise."). So
   pressing step 3 right after step 2, when both fit, still tells the
-  reader what changed:
+  reader what changed. Two rules cover repeats:
+  - The announcement ends with the saved-fit count after the action.
+  - The status region is emptied before each new announcement is
+    written, so a message identical to the last one is still spoken.
+
+  "Clear dots" announces that the dots were cleared. So the sequence step
+  2, Clear dots, step 2 is spoken as three announcements:
   1. A light mass right under the centre clock (x = 0). The centre clock's
      bar sits right of the band: the guess predicts a faster rate than the
      target, because a lighter mass slows a clock less.
@@ -523,6 +529,14 @@ not generated from results, so the data rule above does not touch it.
   - its target rates equal `clocks.physics.clock_rates` for the truth;
   - the worked-example guesses meet the conditions in "Numbers and where
     they come from".
+- **Cutoff tests (Node and Python):**
+  - The classification and display functions get synthetic residuals at
+    exactly ±1σ and one floating-point step to either side of each. On
+    the archive's slider grid no residual lands exactly on ±1σ: Codex
+    scanned all 53,357 valid points. Without these tests, changing `≤` to
+    `<` would pass.
+  - The reachable miss (-2.55, 0.0885), at +1.00116σ, is pinned to
+    display +1.01σ with "misses".
 - **Physics and state agreement (Node):**
   - A pytest test runs the script's pure functions under `node` against a
     fixture that Python generates. It compares rates on valid points, and
@@ -559,7 +573,8 @@ not generated from results, so the data rule above does not touch it.
 - **Screen reader (manual, recorded in the PR separately):** a VoiceOver
   pass in a headed macOS browser on the rendered page. It listens for the
   spoken names of the three "Show me" controls, activates step 2 and then
-  step 3 and records both announcements, runs the acceptance check
+  step 3 and records both announcements, runs step 2, Clear dots, step 2
+  and records all three announcements, runs the acceptance check
   in "State rules", and records what the status and the summary announce
   about where the surviving fits lie. The implementer cannot drive
   VoiceOver unattended, so this pass is asked of the owner before merging.
