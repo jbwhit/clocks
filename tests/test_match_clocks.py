@@ -79,7 +79,7 @@ def test_payload_matches_the_archive(replay):
     expected = clock_rates_batch(
         truth[:1].reshape(1, 1), truth[1:], clock_array_of(replay)
     )[0]
-    np.testing.assert_allclose(p["targets"], expected.tolist(), rtol=1e-12, atol=0)
+    assert p["targets"] == expected.tolist()
     assert json.loads(json.dumps(p)) == p
 
 
@@ -169,21 +169,21 @@ def test_classify_and_format_at_the_cutoff():
         assert classify(z) is True
     for z in (nxt(1, 2), nxt(-1, -2)):
         assert classify(z) is False
-    expected = {
-        1.0: "+1.00",
-        -1.0: "-1.00",
-        nxt(1, 0): "+0.99",
-        nxt(-1, 0): "-0.99",
-        nxt(1, 2): "+1.01",
-        nxt(-1, -2): "-1.01",
-        -1.00116: "-1.01",
-        0.0: "+0.00",
-        -0.0: "+0.00",
-        0.004: "+0.00",
-        -0.004: "+0.00",
-        -0.5: "-0.50",
-    }
-    for z, text in expected.items():
+    expected = [
+        (1.0, "+1.00"),
+        (-1.0, "-1.00"),
+        (nxt(1, 0), "+0.99"),
+        (nxt(-1, 0), "-0.99"),
+        (nxt(1, 2), "+1.01"),
+        (nxt(-1, -2), "-1.01"),
+        (-1.00116, "-1.01"),
+        (0.0, "+0.00"),
+        (-0.0, "+0.00"),
+        (0.004, "+0.00"),
+        (-0.004, "+0.00"),
+        (-0.5, "-0.50"),
+    ]
+    for z, text in expected:
         assert format_residual(z) == text, z
 
 
@@ -272,3 +272,15 @@ def test_widget_text_avoids_banned_words():
 def test_widget_text_positions_match_the_examples(p):
     assert f"at x = {x_of(160, p):g}" in WIDGET_TEXT["step1"]
     assert f"to x = {x_of(120, p):g}" in WIDGET_TEXT["step3"]
+
+
+def test_clock_on_the_guess_is_outside_not_a_crash(p):
+    flat = copy.deepcopy(p)
+    flat["track_offset"] = 0.0
+    i = 160  # x = 0, exactly on the centre clock
+    assert reference_outside(i, 64, flat) is True
+    assert reference_state(i, 64, CENTRE_ONLY, flat) == "outside"
+    # Singular only for positive mass: physics, and JavaScript's 0/0, agree.
+    flat["grid"]["m"]["offset"] = 0
+    assert m_of(0, flat) == 0.0
+    assert reference_outside(i, 0, flat) is False

@@ -121,7 +121,13 @@ def reference_outside(i: int, j: int, payload: dict[str, object]) -> bool:
     limit = cast(float, payload["weak_field_limit"])
     for c in cast(list[float], payload["clocks"]):
         dx = x - c
-        if m / math.sqrt(dx * dx + d * d) > limit / 2:
+        distance = math.sqrt(dx * dx + d * d)
+        # Positive mass at zero distance is singular (physics rejects it); in
+        # JavaScript m / 0 is Infinity, so it is outside there too.
+        if distance == 0.0:
+            if m > 0:
+                return True
+        elif m / distance > limit / 2:
             return True
     return False
 
