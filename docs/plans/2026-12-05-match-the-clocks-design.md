@@ -1,6 +1,6 @@
 # Match the clocks: design
 
-Status: draft, revision 6 (2026-12-05), for Codex xhigh review. Revision 2
+Status: draft, revision 7 (2026-12-05), for Codex xhigh review. Revision 2
 took in Codex xhigh spec round 1 (NOT YET SOUND: five Important and three
 Minor findings, all accepted) and the owner's request for a worked example
 before the interactive. Revision 3 took in round 2 (NOT YET SOUND: three
@@ -13,7 +13,12 @@ revision 4 independently as the escalation reviewer. It returned NOT YET
 SOUND with four Important and three Minor findings. Each was verified
 against the code, and all were accepted. Revision 6 takes them in. The
 largest is that the interactive used σ, the clock layout and the
-weak-field rule before page 2 introduces any of them.
+weak-field rule before page 2 introduces any of them. Codex round 5 on
+revision 6 returned NOT YET SOUND with three Important and two Minor
+findings, all accepted; revision 7 takes them in. Gemini's follow-up
+review of revision 6 did not run: its quota is exhausted for about 57
+hours. Codex round 5 checked each Gemini finding and found them
+resolved.
 
 This is track 5 of the work that followed the 2026-11-17 audit
 (`docs/audits/2026-11-17/README.md`, finding S5;
@@ -86,9 +91,14 @@ weighs them against each noisy reading in turn.
   part of the HTML the widget emits, not page prose, and is hidden with
   the rest of the widget when JavaScript is off: its text refers to bars
   and a band that only exist when the script runs. Each step has a "Show
-  me" button that sets the guess and puts only the centre clock in use. Each button's accessible name names
-  its step (for example "Show me step 2"), so the three are distinct to a
-  screen reader:
+  me" button that sets the guess and puts only the centre clock in use.
+  Each button's accessible name names its step (for example "Show me step
+  2"), so the three are distinct to a screen reader. Each activation also
+  puts a distinct announcement in the status line that names the step and
+  gives the new position, mass and centre-clock result (for example "Step
+  3: x = -2.00, M = 0.0830. Fits the centre clock within the noise."). So
+  pressing step 3 right after step 2, when both fit, still tells the
+  reader what changed:
   1. A light mass right under the centre clock (x = 0). The centre clock's
      bar sits right of the band: the guess predicts a faster rate than the
      target, because a lighter mass slows a clock less.
@@ -122,17 +132,40 @@ weighs them against each noisy reading in turn.
 - **Two sliders** set position x and mass M. Their ranges are the demo's
   prior box, x from -8 to 8 and M from 0.005 to 0.15, read from the
   archive. Their steps are 0.05 in x and 0.0005 in M.
-- **One position grid.** A drag snaps x to the slider's 0.05 grid before
-  anything is evaluated. The guess is a single state, (x, M), always on
-  the sliders' grid, and the sliders, bars, status line and saved dots
-  all read that same state. No control ever evaluates a position the
-  slider could not show.
+- **One grid, held as integers.** The guess is a single state: two
+  integer step indices, i for position and j for mass.
+  - Each slider is a native range input over its integer index (x: 0 to
+    320; M: 0 to 290). It shows and announces the physical value through
+    a visible output and `aria-valuetext`. The script never reads a
+    decimal back from the input.
+  - A drag converts the pointer to the nearest i before anything is
+    evaluated.
+  - There is one canonical conversion from index to value, used for
+    every evaluation: of the current guess, of saved dots, and of the
+    test fixture:
+    - x = (i + i0) / 20, where i0 = x_min × 20 = -160;
+    - M = (j + j0) / 2000, where j0 = M_min × 2000 = 10.
+
+    Both are an exact integer divided by an exact integer, so they give
+    the correctly rounded decimal in JavaScript and in Python alike.
+    For example, (112 - 160) / 20 = -2.4, whereas -8 + 112 × 0.05 does
+    not, and that difference flips the weak-field flag at (-2.4, 0.13).
+  - The payload carries i0, j0, both scales and both index ranges. A test
+    checks that x_min × 20 and M_min × 2000 are integers for the archive's
+    box, and fails otherwise.
+  - The sliders, bars, status line and saved dots all read the one
+    state, so no control ever evaluates a position the slider could not
+    show.
 - **One row per clock** has:
   - a checkbox that puts the clock in use;
   - a horizontal bar for that clock's predicted rate minus its target
     rate, in units of the observation noise σ, with a band marking ±1σ;
   - the value in σ and, in words, whether the clock is in use and, if
     so, whether its bar is within the noise.
+    - The words decide; the number is classified unrounded and displayed
+      to two decimals, rounded away from the cutoff. A miss rounds its
+      size up and a fit rounds its size down. So a miss never shows as
+      ±1.00σ: (-2.55, 0.0885), at +1.00116σ, shows +1.01σ and "misses".
 
   Bars are drawn for clocks not in use too, greyed, so the reader can see
   what turning one on would do.
@@ -172,11 +205,9 @@ down the page marks it, as it does today.
   position.
   - A fast drag saves only the snapped positions actually evaluated. It
     does not fill in grid positions crossed between two pointer updates.
-  - Because the guess is always on the sliders' grid, a dot is identified
-    by its two integer step indices: (x − x_min) / 0.05 and
-    (M − M_min) / 0.0005, each rounded to the nearest integer, which is
-    unambiguous because the value is within floating-point error of one.
-    No coarser rounding is used, so no tie rule is needed.
+  - A dot is identified by the guess's two integer step indices (i, j),
+    and stores them, not decimals. It is evaluated through the canonical
+    conversion. No rounding is involved, so no tie rule is needed.
   - Each dot evaluates as the grid point it stands for. Saving a grid
     point that is already saved moves it to the most recent end of the
     list.
@@ -316,9 +347,14 @@ not generated from results, so the data rule above does not touch it.
     uses before the reader meets it, without revealing the truth:
     - the setup: three clocks at x = -5, 0 and 5, each one unit to the
       side of the line the candidate mass moves on;
-    - the noise: a clock's rate is only known to within the observation
-      noise σ, linked to the glossary's `term-sigma-obs` entry, and the
-      widget's band marks ±1σ;
+    - the noise: each reading is the clock's rate plus random noise
+      whose standard deviation is σ, linked to the glossary's
+      `term-sigma-obs` entry. A single reading can land more than σ from
+      the rate; σ is a typical size, not a bound;
+    - what the widget compares: each clock's predicted rate against its
+      noise-free target rate, the one the hidden mass gives. σ only sets
+      the scale of the bars, and the band of ±1σ marks what counts as
+      close;
     - the model's limit: some guesses are outside the model, because they
       would put a clock past the weak-field limit, linked to the
       glossary's `term-weak-field` entry. The widget refuses them even
@@ -413,7 +449,9 @@ not generated from results, so the data rule above does not touch it.
     reachable slider point (-2.4, 0.13), `Math.hypot(-2.4, 1)` returns
     2.5999999999999996 while Python returns 2.6, and that difference
     flips the weak-field flag.
-  - The fixture includes that point.
+  - The fixture includes that point, reached from its integer indices
+    (i = 112, j = 250) through the canonical conversion, as the widget
+    reaches it.
 - **Themes.** Light and dark both work, follow Quarto's own theme switch,
   and use the site's figure palette (`src/clocks/_style.py`).
   - The widget's styles go in the existing `site/styles.css`. No new
@@ -454,10 +492,19 @@ not generated from results, so the data rule above does not touch it.
     confirms that the story page's relative script path resolves to the
     file in the output.
   - Page 2's rendered prose checks in `check_site_figures.py` read the
-    page's paragraphs. The widget's text is not page prose: those checks
-    skip the widget's subtree by its id, and the module's own tests pin
-    the text. The introduction and the new "Which worlds survive"
-    sentence are page prose and are registered with the existing checks.
+    page's paragraphs and already skip hidden subtrees. The widget is
+    emitted hidden, so its text never reaches them; the module's own
+    tests pin that text.
+  - The new fixed page prose is the introduction and the "Which worlds
+    survive" sentence. It contains no inline Python expressions, so it
+    does not go in `EXPECTED_PROSE`, whose test wants one pattern per
+    inline expression. It is checked in two places instead:
+    - the new rendered section check in `check_site_figures.py` pins its
+      sentences;
+    - `test_page_2_fixed_geometry_is_the_archives` is extended to check
+      the introduction's statement of the clock layout against the
+      archive, as it already does for the sentence in "Two worlds, one
+      reading".
   - The `<noscript>` note: `check_site_figures.py` treats `<noscript>`
     content as hidden when it parses figures. The rendered check for the
     note reads it directly.
@@ -511,7 +558,8 @@ not generated from results, so the data rule above does not touch it.
     acceptance check.
 - **Screen reader (manual, recorded in the PR separately):** a VoiceOver
   pass in a headed macOS browser on the rendered page. It listens for the
-  spoken names of the three "Show me" controls, runs the acceptance check
+  spoken names of the three "Show me" controls, activates step 2 and then
+  step 3 and records both announcements, runs the acceptance check
   in "State rules", and records what the status and the summary announce
   about where the surviving fits lie. The implementer cannot drive
   VoiceOver unattended, so this pass is asked of the owner before merging.
