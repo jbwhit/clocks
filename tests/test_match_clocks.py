@@ -2,6 +2,8 @@
 import copy
 import json
 import math
+import re
+from html.parser import HTMLParser
 from pathlib import Path
 
 import numpy as np
@@ -13,6 +15,7 @@ from clocks._match_clocks import (
     classify,
     format_residual,
     m_of,
+    match_clocks_block,
     match_clocks_payload,
     reference_outside,
     reference_residuals,
@@ -21,6 +24,7 @@ from clocks._match_clocks import (
     x_of,
 )
 from clocks._replay import Replay, load_replay
+from clocks._style import palette
 from clocks.physics import (
     WEAK_FIELD_LIMIT,
     MassConfig,
@@ -284,3 +288,208 @@ def test_clock_on_the_guess_is_outside_not_a_crash(p):
     flat["grid"]["m"]["offset"] = 0
     assert m_of(0, flat) == 0.0
     assert reference_outside(i, 0, flat) is False
+
+
+# --- The widget's HTML block and styles ---------------------------------------
+
+_FORBIDDEN_CLASSES = {"light-content", "dark-content", "figure-light", "figure-dark"}
+_DATA_OPEN = '<script type="application/json" id="match-clocks-data">'
+
+
+class _Node:
+    def __init__(self, tag: str, attrs: dict[str, str | None], parent):
+        self.tag, self.attrs, self.parent = tag, attrs, parent
+        self.children: list["_Node | str"] = []
+
+    def text(self) -> str:
+        return "".join(c if isinstance(c, str) else c.text() for c in self.children)
+
+    def walk(self):
+        yield self
+        for child in self.children:
+            if isinstance(child, _Node):
+                yield from child.walk()
+
+    def inside(self, other: "_Node") -> bool:
+        node = self.parent
+        while node is not None:
+            if node is other:
+                return True
+            node = node.parent
+        return False
+
+
+class _TreeBuilder(HTMLParser):
+    _VOID = {"input", "br", "img", "hr", "meta", "link", "source"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.root = _Node("#root", {}, None)
+        self.current = self.root
+
+    def handle_starttag(self, tag, attrs):
+        node = _Node(tag, dict(attrs), self.current)
+        self.current.children.append(node)
+        if tag not in self._VOID:
+            self.current = node
+
+    def handle_startendtag(self, tag, attrs):
+        self.current.children.append(_Node(tag, dict(attrs), self.current))
+
+    def handle_endtag(self, tag):
+        node = self.current
+        while node is not self.root and node.tag != tag:
+            node = node.parent
+        assert node is not self.root, f"stray </{tag}>"
+        self.current = node.parent
+
+    def handle_data(self, data):
+        self.current.children.append(data)
+
+
+def _tree(block: str) -> _Node:
+    builder = _TreeBuilder()
+    builder.feed(block)
+    builder.close()
+    assert builder.current is builder.root, "unclosed element"
+    return builder.root
+
+
+def _find(tree: _Node, **attrs) -> list[_Node]:
+    tag = attrs.pop("tag", None)
+    return [
+        node
+        for node in tree.walk()
+        if (tag is None or node.tag == tag)
+        and all(_attr(node, k) == v for k, v in attrs.items())
+    ]
+
+
+def _attr(node: _Node, name: str) -> str | None:
+    """Keyword spelling of an attribute: for_ is "for", aria_label "aria-label"."""
+    return node.attrs.get(name.rstrip("_").replace("_", "-"))
+
+
+def _label_for(tree: _Node, control_id: str) -> str:
+    labels = _find(tree, tag="label", for_=control_id)
+    assert len(labels) == 1, control_id
+    return labels[0].text()
+
+
+def test_block_shape(replay, p):
+    block = match_clocks_block(replay)
+    lines = block.split("\n")
+    assert lines[0] == "```{=html}"
+    assert lines[-1] == "```"
+    tree = _tree("\n".join(lines[1:-1]))
+
+    roots = _find(tree, id="match-clocks")
+    assert len(roots) == 1
+    root = roots[0]
+    assert root.tag == "div" and "hidden" in root.attrs
+
+    data = _find(tree, tag="script", id="match-clocks-data")
+    assert len(data) == 1
+    assert data[0].attrs.get("type") == "application/json"
+    assert data[0].inside(root)
+    assert json.loads(data[0].text()) == p
+
+    root_text = root.text()
+    for key in ("heading", "step1", "step2", "step3"):
+        assert WIDGET_TEXT[key] in root_text, key
+    for n in (1, 2, 3):
+        buttons = _find(root, tag="button", aria_label=f"Show me step {n}")
+        assert len(buttons) == 1, n
+
+    inputs = [node for node in root.walk() if node.tag == "input"]
+    sliders = [node for node in inputs if node.attrs.get("type") == "range"]
+    assert len(sliders) == 2
+    x_slider, m_slider = sliders
+    for slider, top in ((x_slider, "320"), (m_slider, "290")):
+        assert (slider.attrs["min"], slider.attrs["max"], slider.attrs["step"]) == (
+            "0",
+            top,
+            "1",
+        )
+        outputs = _find(root, tag="output", for_=slider.attrs["id"])
+        assert len(outputs) == 1
+        assert outputs[0].attrs.get("aria-live") == "off"
+    assert _label_for(root, x_slider.attrs["id"]) == WIDGET_TEXT["x_label"]
+    assert _label_for(root, m_slider.attrs["id"]) == WIDGET_TEXT["m_label"]
+
+    boxes = [node for node in inputs if node.attrs.get("type") == "checkbox"]
+    assert len(boxes) == 3
+    for box, c in zip(boxes, p["clocks"], strict=True):
+        assert _label_for(root, box.attrs["id"]) == WIDGET_TEXT["clock_label"].format(
+            c=f"{c:g}"
+        )
+
+    clear = [b for b in _find(root, tag="button") if "aria-label" not in b.attrs]
+    assert [b.text() for b in clear] == [WIDGET_TEXT["clear"]]
+    status = _find(tree, role="status")
+    assert len(status) == 1
+    assert status[0].inside(root) and status[0].attrs.get("aria-live") == "polite"
+
+    notes = _find(tree, tag="p", id="match-clocks-note")
+    assert len(notes) == 1
+    assert notes[0].text() == WIDGET_TEXT["noscript"]
+    assert notes[0].parent.tag == "noscript"
+    assert not notes[0].inside(root)
+
+    scripts = _find(tree, tag="script", src="../match-clocks.js")
+    assert len(scripts) == 1 and "defer" in scripts[0].attrs
+    assert block.count("match-clocks.js") == 1
+
+    for node in tree.walk():
+        assert not set(node.attrs.get("class", "").split()) & _FORBIDDEN_CLASSES
+        assert node.tag != "figure"
+
+
+def test_block_escapes_script_end(replay, monkeypatch):
+    monkeypatch.setitem(WIDGET_TEXT, "cleared", "</script><b>")
+    block = match_clocks_block(replay)
+    start = block.index(_DATA_OPEN) + len(_DATA_OPEN)
+    body = block[start : block.index("</script>", start)]
+    assert "\\u003c/script>\\u003cb>" in body
+    assert "<" not in body
+    assert json.loads(body)["text"]["cleared"] == "</script><b>"
+
+
+_PALETTE_ROLES = (
+    "background",
+    "ink",
+    "muted",
+    "rule",
+    "grid",
+    "belief",
+    "belief_alt",
+    "threshold",
+)
+
+
+def _css_blocks(css: str) -> dict[frozenset[str], dict[str, str]]:
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    blocks: dict[frozenset[str], dict[str, str]] = {}
+    for selectors, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
+        key = frozenset(" ".join(s.split()) for s in selectors.split(","))
+        declarations = dict(
+            (name.strip(), value.strip())
+            for name, value in re.findall(r"([\w-]+)\s*:\s*([^;]+);", body)
+        )
+        blocks.setdefault(key, {}).update(declarations)
+    return blocks
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_styles_pin_the_palette(theme):
+    css = (Path(__file__).resolve().parents[1] / "site/styles.css").read_text()
+    selectors = frozenset(
+        {f".quarto-{theme} #match-clocks", f'[data-bs-theme="{theme}"] #match-clocks'}
+    )
+    blocks = _css_blocks(css)
+    assert selectors in blocks, sorted(map(sorted, blocks))
+    declared = blocks[selectors]
+    colours = palette(theme)
+    for role in _PALETTE_ROLES:
+        name = f"--mc-{role.replace('_', '-')}"
+        assert declared.get(name) == getattr(colours, role), (theme, role)

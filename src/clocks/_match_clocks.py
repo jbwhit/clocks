@@ -6,6 +6,8 @@ module constants, so a JavaScript core can be compared against them on any
 payload.
 """
 
+import html
+import json
 import math
 from typing import cast
 
@@ -100,6 +102,48 @@ def match_clocks_payload(replay: Replay) -> dict[str, object]:
         "examples": _examples(grid, truth, clocks),
         "text": WIDGET_TEXT,
     }
+
+
+def match_clocks_block(replay: Replay) -> str:
+    """The page cell's Markdown: a raw HTML block holding the whole widget.
+
+    The root stays hidden until the script has built it, so a reader without
+    JavaScript sees only the note in the ``<noscript>``.
+    """
+    payload = match_clocks_payload(replay)
+    text = WIDGET_TEXT
+    # "<" is escaped inside the JSON so no value can close the script element.
+    data = json.dumps(payload, ensure_ascii=False).replace("<", "\\u003c")
+    start = cast(list[dict[str, int]], payload["examples"])[0]
+    grid = cast(dict[str, dict[str, int]], payload["grid"])
+    clocks = cast(list[float], payload["clocks"])
+    parts = [
+        '<div id="match-clocks" class="mc" hidden>',
+        f'<script type="application/json" id="match-clocks-data">{data}</script>',
+        _example_html(),
+        '<svg class="mc-strip" viewBox="0 0 640 170" aria-hidden="true"'
+        ' focusable="false"></svg>',
+        '<div class="mc-sliders">',
+        _slider_html("x", text["x_label"], grid["x"]["count"] - 1, start["i"]),
+        _slider_html("m", text["m_label"], grid["m"]["count"] - 1, start["j"]),
+        "</div>",
+        f'<h4 class="mc-subheading">{_e(text["rows_heading"])}</h4>',
+        '<div class="mc-rows">',
+        *(_row_html(k, c, k == payload["centre"]) for k, c in enumerate(clocks)),
+        "</div>",
+        f'<p class="mc-note">{_e(text["band_note"])}</p>',
+        f'<h4 class="mc-subheading">{_e(text["map_heading"])}</h4>',
+        '<svg class="mc-map" viewBox="0 0 640 300" aria-hidden="true"'
+        ' focusable="false"></svg>',
+        '<div class="mc-summary"><p class="mc-saved"></p>'
+        '<p class="mc-surviving"></p></div>',
+        f'<button type="button" class="mc-clear">{_e(text["clear"])}</button>',
+        '<p class="mc-status" role="status" aria-live="polite"></p>',
+        "</div>",
+        f'<noscript><p id="match-clocks-note">{_e(text["noscript"])}</p></noscript>',
+        '<script src="../match-clocks.js" defer></script>',
+    ]
+    return "\n".join(["```{=html}", *parts, "```"])
 
 
 def x_of(i: int, payload: dict[str, object]) -> float:
@@ -227,3 +271,50 @@ def _examples(
     step2 = fit_mass(_EXAMPLE_XS[1])
     masses = [step2 / 2, step2, fit_mass(_EXAMPLE_XS[2])]
     return [{"i": int(i), "j": int(j_of(m))} for i, m in zip(i_values, masses)]
+
+
+def _e(value: str) -> str:
+    return html.escape(value, quote=True)
+
+
+def _example_html() -> str:
+    steps = [
+        f'<li class="mc-step" data-step="{n}"><p>{_e(WIDGET_TEXT[f"step{n}"])}</p>'
+        f'<button type="button" class="mc-show" data-step="{n}" aria-label='
+        f'"{_e(WIDGET_TEXT["show_me_label"].format(n=n))}">'
+        f"{_e(WIDGET_TEXT['show_me'])}</button></li>"
+        for n in (1, 2, 3)
+    ]
+    return "\n".join(
+        [
+            f'<h3 class="mc-heading">{_e(WIDGET_TEXT["heading"])}</h3>',
+            '<ol class="mc-steps">',
+            *steps,
+            "</ol>",
+            f'<p class="mc-invite">{_e(WIDGET_TEXT["invite"])}</p>',
+        ]
+    )
+
+
+def _slider_html(axis: str, label: str, top: int, value: int) -> str:
+    slider_id = f"match-clocks-{axis}"
+    return (
+        f'<label for="{slider_id}">{_e(label)}</label>'
+        f'<input type="range" id="{slider_id}" class="mc-slider" data-axis="{axis}"'
+        f' min="0" max="{top}" step="1" value="{value}" autocomplete="off">'
+        f'<output id="{slider_id}-value" for="{slider_id}" aria-live="off"></output>'
+    )
+
+
+def _row_html(k: int, c: float, in_use: bool) -> str:
+    box_id = f"match-clocks-use-{k}"
+    checked = " checked" if in_use else ""
+    label = WIDGET_TEXT["clock_label"].format(c=f"{c:g}")
+    return (
+        f'<div class="mc-row" data-clock="{k}">'
+        f'<span class="mc-use"><input type="checkbox" id="{box_id}"'
+        f' autocomplete="off"{checked}><label for="{box_id}">{_e(label)}</label></span>'
+        '<svg class="mc-bar" viewBox="0 0 200 24" preserveAspectRatio="none"'
+        ' aria-hidden="true" focusable="false"></svg>'
+        '<span class="mc-row-text"></span></div>'
+    )
