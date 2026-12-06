@@ -146,6 +146,10 @@ mjx-container[display="true"] {
   touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
+  cursor: pointer;
+}
+#match-clocks .mc-hit {
+  cursor: grab;
 }
 #match-clocks .mc-sliders {
   display: grid;

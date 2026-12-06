@@ -169,3 +169,433 @@ const MatchClocksCore = (function () {
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = MatchClocksCore;
+
+// The page layer: reads the payload, draws the widget and binds its events.
+// It runs only in a browser; Node loads this file for the core alone.
+if (typeof document !== "undefined") {
+  (function () {
+    "use strict";
+
+    const core = MatchClocksCore;
+    const SVG = "http://www.w3.org/2000/svg";
+    // Layout in viewBox units; the viewBoxes themselves come from the HTML.
+    const STRIP = { pad: 64, line: 108, clock: 46, clockR: 13, massMin: 5, massMax: 20 };
+    const MAP = { left: 72, right: 16, top: 12, bottom: 52 };
+    const BAR_CLIP = 8; // bars are drawn out to ±8σ
+    const HIT_CSS_RADIUS = 22; // the drag target spans at least 44 CSS px
+    const INTENT_PX = 8; // horizontal travel that makes a touch a drag
+    const FONT = 17;
+
+    function start() {
+      const root = document.getElementById("match-clocks");
+      if (root === null) return;
+      const data = document.getElementById("match-clocks-data");
+      if (data === null) throw new Error("match-clocks: #match-clocks-data is missing");
+      const p = JSON.parse(data.textContent);
+      const first = p.examples[0];
+      const w = {
+        p,
+        el: elementsOf(root),
+        state: { i: first.i, j: first.j, inUse: centreOnly(p), dots: [], step: 1 },
+        hitRadius: STRIP.massMax,
+        pending: null,
+      };
+      bindEvents(w);
+      draw(w); // the start state; it writes no status
+      root.hidden = false;
+      drawStrip(w); // now the strip has a width for the hit radius
+      if (typeof ResizeObserver !== "undefined") {
+        new ResizeObserver(() => drawStrip(w)).observe(w.el.strip);
+      }
+    }
+
+    function elementsOf(root) {
+      const one = (selector) => root.querySelector(selector);
+      return {
+        strip: one(".mc-strip"),
+        map: one(".mc-map"),
+        x: one("#match-clocks-x"),
+        m: one("#match-clocks-m"),
+        xOut: one("#match-clocks-x-value"),
+        mOut: one("#match-clocks-m-value"),
+        rows: Array.from(root.querySelectorAll(".mc-row"), (row) => ({
+          box: row.querySelector('input[type="checkbox"]'),
+          bar: row.querySelector(".mc-bar"),
+          text: row.querySelector(".mc-row-text"),
+        })),
+        steps: one(".mc-steps"),
+        stepItems: Array.from(root.querySelectorAll(".mc-step")),
+        shows: Array.from(root.querySelectorAll(".mc-show")),
+        saved: one(".mc-saved"),
+        surviving: one(".mc-surviving"),
+        clear: one(".mc-clear"),
+        status: one(".mc-status"),
+      };
+    }
+
+    function centreOnly(p) {
+      return p.clocks.map((_, k) => k === p.centre);
+    }
+
+    // --- Events -----------------------------------------------------------
+
+    function bindEvents(w) {
+      w.el.x.addEventListener("input", () => onSlider(w, "i", w.el.x));
+      w.el.m.addEventListener("input", () => onSlider(w, "j", w.el.m));
+      w.el.rows.forEach((row, k) => {
+        row.box.addEventListener("change", () => onCheckbox(w, k, row.box.checked));
+      });
+      w.el.shows.forEach((button) => {
+        const n = Number.parseInt(button.dataset.step, 10);
+        button.addEventListener("click", () => onShow(w, n));
+      });
+      w.el.clear.addEventListener("click", () => onClear(w));
+      bindDrag(w);
+    }
+
+    // Sliders carry integer indices; no decimal is ever read back.
+    function onSlider(w, key, input) {
+      w.state[key] = Number.parseInt(input.value, 10);
+      w.state.step = 0;
+      guessChanged(w);
+    }
+
+    function guessChanged(w) {
+      saveIfFits(w);
+      draw(w);
+      announce(w, stateSentence(w));
+    }
+
+    function onShow(w, n) {
+      const { i, j } = w.p.examples[n - 1];
+      Object.assign(w.state, { i, j, inUse: centreOnly(w.p), step: n });
+      saveIfFits(w);
+      draw(w);
+      announce(w, core.exampleAnnounce(n, w.state.dots, w.state.inUse, w.p));
+    }
+
+    // Changing the clocks re-evaluates the dots; it never saves one.
+    function onCheckbox(w, k, checked) {
+      w.state.inUse = w.state.inUse.map((flag, m) => (m === k ? checked : flag));
+      w.state.step = 0;
+      draw(w);
+      const { surviving } = core.summaryText(w.state.dots, w.state.inUse, w.p);
+      announce(w, joinParts([stateSentence(w), surviving]));
+    }
+
+    function onClear(w) {
+      w.state.dots = [];
+      draw(w);
+      announce(w, w.p.text.cleared);
+    }
+
+    // Mouse and pen move the guess on press; touch only once the pointer has
+    // travelled INTENT_PX sideways, and farther sideways than up or down, so a
+    // vertical swipe (touch-action: pan-y) scrolls the page instead.
+    function bindDrag(w) {
+      const strip = w.el.strip;
+      let drag = null;
+      strip.addEventListener("pointerdown", (event) => {
+        if (drag !== null || event.button !== 0) return;
+        strip.setPointerCapture(event.pointerId);
+        const touch = event.pointerType === "touch";
+        const id = event.pointerId;
+        drag = { id, x0: event.clientX, y0: event.clientY, sideways: !touch };
+        if (!touch) dragTo(w, event.clientX, true);
+      });
+      strip.addEventListener("pointermove", (event) => {
+        if (drag === null || event.pointerId !== drag.id) return;
+        if (!drag.sideways) {
+          const dx = Math.abs(event.clientX - drag.x0);
+          const dy = Math.abs(event.clientY - drag.y0);
+          if (dx < INTENT_PX || dx <= dy) return;
+          drag.sideways = true;
+        }
+        dragTo(w, event.clientX, false);
+      });
+      const end = (event) => {
+        if (drag !== null && event.pointerId === drag.id) drag = null;
+      };
+      ["pointerup", "pointercancel", "lostpointercapture"].forEach((type) =>
+        strip.addEventListener(type, end),
+      );
+    }
+
+    // A move that stays on the same grid point changes nothing, so it is not
+    // re-evaluated or re-announced; a press always is.
+    function dragTo(w, clientX, isPress) {
+      const rect = w.el.strip.getBoundingClientRect();
+      if (rect.width === 0) return;
+      const width = w.el.strip.viewBox.baseVal.width;
+      const svgX = ((clientX - rect.left) / rect.width) * width;
+      const f = (svgX - STRIP.pad) / (width - 2 * STRIP.pad);
+      const i = core.indexFromFraction(f, w.p.grid.x.count);
+      if (!isPress && i === w.state.i) return;
+      w.state.i = i;
+      w.state.step = 0;
+      guessChanged(w);
+    }
+
+    function saveIfFits(w) {
+      const { i, j, inUse } = w.state;
+      if (core.guessState(i, j, inUse, w.p) !== "fits") return;
+      w.state.dots = core.saveDot(w.state.dots, i, j);
+    }
+
+    // --- Status -----------------------------------------------------------
+
+    // Empty first, write on the next frame: a repeated message is spoken
+    // again, and a newer write cancels a pending one.
+    function announce(w, message) {
+      if (w.pending !== null) cancelAnimationFrame(w.pending);
+      w.el.status.textContent = "";
+      w.pending = requestAnimationFrame(() => {
+        w.pending = null;
+        w.el.status.textContent = message;
+      });
+    }
+
+    function stateSentence(w) {
+      const { i, j, inUse } = w.state;
+      return core.stateSentence(i, j, inUse, w.p);
+    }
+
+    function joinParts(parts) {
+      return parts.filter((part) => part !== "").join(" ");
+    }
+
+    // --- Drawing ----------------------------------------------------------
+
+    function draw(w) {
+      drawSliders(w);
+      drawSteps(w);
+      drawRows(w);
+      drawStrip(w);
+      drawMap(w);
+      drawSummary(w);
+    }
+
+    function xText(i, p) {
+      return core.xOf(i, p).toFixed(2);
+    }
+
+    function mText(j, p) {
+      return core.mOf(j, p).toFixed(4);
+    }
+
+    function drawSliders(w) {
+      const { p, el, state } = w;
+      setSlider(el.x, el.xOut, state.i, core.fill(p.text.x_value, { x: xText(state.i, p) }));
+      setSlider(el.m, el.mOut, state.j, core.fill(p.text.m_value, { m: mText(state.j, p) }));
+    }
+
+    function setSlider(input, output, index, text) {
+      input.value = String(index);
+      input.setAttribute("aria-valuetext", text);
+      output.textContent = text;
+    }
+
+    function drawSteps(w) {
+      w.el.steps.classList.toggle("mc-has-current", w.state.step > 0);
+      w.el.stepItems.forEach((item, k) => {
+        item.classList.toggle("mc-current", k + 1 === w.state.step);
+      });
+    }
+
+    function drawRows(w) {
+      const { p, state } = w;
+      const outside = core.isOutside(state.i, state.j, p);
+      const z = outside ? null : core.residuals(state.i, state.j, p);
+      w.el.rows.forEach((row, k) => {
+        row.box.checked = state.inUse[k];
+        row.text.textContent = rowText(p, z, k, state.inUse[k]);
+        drawBar(row.bar, z === null ? null : z[k], barColour(z, k, state.inUse[k]));
+      });
+    }
+
+    function rowText(p, z, k, inUse) {
+      if (z === null) return p.text.row_outside;
+      const values = { z: core.formatResidual(z[k]) };
+      if (!inUse) return core.fill(p.text.row_off, values);
+      return core.fill(core.classify(z[k]) ? p.text.row_fits : p.text.row_misses, values);
+    }
+
+    function barColour(z, k, inUse) {
+      if (z === null || !inUse) return "var(--mc-muted)";
+      return core.classify(z[k]) ? "var(--mc-belief)" : "var(--mc-belief-alt)";
+    }
+
+    // The bar's viewBox is stretched to the row (preserveAspectRatio="none").
+    function drawBar(svg, z, colour) {
+      clear(svg);
+      const { width, height } = svg.viewBox.baseVal;
+      const clip = (v) => Math.max(-BAR_CLIP, Math.min(BAR_CLIP, v));
+      const u = (v) => width / 2 + (clip(v) / BAR_CLIP) * (width / 2);
+      const band = { x: u(-1), y: 0, width: u(1) - u(-1), height };
+      const track = { stroke: "var(--mc-rule)", "vector-effect": "non-scaling-stroke" };
+      segment(svg, [0, height / 2, width, height / 2], track);
+      node(svg, "rect", { ...band, fill: "var(--mc-grid)" });
+      [-1, 1].forEach((edge) => rule(svg, u(edge), 1));
+      if (z !== null) {
+        const x = Math.min(u(0), u(z));
+        const size = Math.max(Math.abs(u(z) - u(0)), 0.5);
+        const bar = { x, y: height / 4, width: size, height: height / 2 };
+        node(svg, "rect", { ...bar, fill: colour });
+      }
+      rule(svg, u(0), 2);
+    }
+
+    function rule(svg, x, strokeWidth) {
+      const { height } = svg.viewBox.baseVal;
+      segment(svg, [x, 0, x, height], {
+        stroke: "var(--mc-threshold)",
+        "stroke-width": strokeWidth,
+        "vector-effect": "non-scaling-stroke",
+      });
+    }
+
+    // Maps the x grid onto [from, to] in viewBox units.
+    function xScale(p, from, to) {
+      const x0 = core.xOf(0, p);
+      const x1 = core.xOf(p.grid.x.count - 1, p);
+      return (x) => from + ((x - x0) / (x1 - x0)) * (to - from);
+    }
+
+    function drawStrip(w) {
+      const { p, el, state } = w;
+      const svg = el.strip;
+      const { width } = svg.viewBox.baseVal;
+      const toX = xScale(p, STRIP.pad, width - STRIP.pad);
+      const y = STRIP.line;
+      clear(svg);
+      const axis = { stroke: "var(--mc-rule)", "stroke-width": 2 };
+      segment(svg, [STRIP.pad, y, width - STRIP.pad, y], axis);
+      tickValues(p).forEach((x) => {
+        segment(svg, [toX(x), y - 5, toX(x), y + 5], { stroke: "var(--mc-rule)" });
+        label(svg, toX(x), y + 32, String(x));
+      });
+      p.clocks.forEach((c, k) => drawClock(svg, toX(c), state.inUse[k]));
+      drawMass(w, toX(core.xOf(state.i, p)));
+    }
+
+    function drawClock(svg, cx, inUse) {
+      const y = STRIP.clock;
+      const ink = { stroke: inUse ? "var(--mc-ink)" : "var(--mc-muted)", "stroke-width": 2 };
+      const tether = { stroke: "var(--mc-rule)", "stroke-dasharray": "3 4" };
+      segment(svg, [cx, y + STRIP.clockR, cx, STRIP.line], tether);
+      const face = { cx, cy: y, r: STRIP.clockR, fill: "var(--mc-background)" };
+      node(svg, "circle", { ...face, ...ink });
+      segment(svg, [cx, y, cx, y - 8], ink);
+      segment(svg, [cx, y, cx + 6, y + 3], ink);
+    }
+
+    // The mass grows linearly with M. The hit circle around it spans at least
+    // 44 CSS px, and keeps its last radius while the strip has no width.
+    function drawMass(w, cx) {
+      const { p, el, state } = w;
+      const fraction = state.j / (p.grid.m.count - 1);
+      const r = STRIP.massMin + fraction * (STRIP.massMax - STRIP.massMin);
+      const cssWidth = el.strip.getBoundingClientRect().width;
+      if (cssWidth > 0) {
+        const unitsPerPx = el.strip.viewBox.baseVal.width / cssWidth;
+        w.hitRadius = Math.max(r, HIT_CSS_RADIUS * unitsPerPx);
+      }
+      const outside = core.isOutside(state.i, state.j, p);
+      const centre = { cx, cy: STRIP.line };
+      const look = { fill: outside ? "none" : "var(--mc-belief)", "stroke-width": 2.5 };
+      node(el.strip, "circle", { ...centre, r, stroke: "var(--mc-belief)", ...look });
+      const hit = { class: "mc-hit", fill: "none", "pointer-events": "all" };
+      node(el.strip, "circle", { ...centre, r: w.hitRadius, ...hit });
+    }
+
+    function drawMap(w) {
+      const { p, el, state } = w;
+      const svg = el.map;
+      const { width, height } = svg.viewBox.baseVal;
+      const bottom = height - MAP.bottom;
+      const toX = xScale(p, MAP.left, width - MAP.right);
+      const toY = (j) => bottom - (j / (p.grid.m.count - 1)) * (bottom - MAP.top);
+      clear(svg);
+      const frame = { x: MAP.left, y: MAP.top, width: width - MAP.left - MAP.right };
+      const outline = { height: bottom - MAP.top, fill: "none", stroke: "var(--mc-rule)" };
+      node(svg, "rect", { ...frame, ...outline });
+      tickValues(p).forEach((x) => label(svg, toX(x), bottom + 24, String(x)));
+      [0, p.grid.m.count - 1].forEach((j) => {
+        label(svg, MAP.left - 8, toY(j) + 6, core.mOf(j, p).toFixed(3), "end");
+      });
+      label(svg, (MAP.left + width - MAP.right) / 2, height - 6, p.text.x_label);
+      const title = label(svg, 0, 0, p.text.m_label);
+      title.setAttribute("transform", `translate(24 ${(MAP.top + bottom) / 2}) rotate(-90)`);
+      drawDots(svg, w, toX, toY);
+      drawGuessMarker(svg, toX(core.xOf(state.i, p)), toY(state.j));
+    }
+
+    function drawDots(svg, w, toX, toY) {
+      const { p, state } = w;
+      const states = core.dotStates(state.dots, state.inUse, p);
+      state.dots.forEach((dot, k) => {
+        const filled = states[k] === "filled";
+        node(svg, "circle", {
+          cx: toX(core.xOf(dot.i, p)),
+          cy: toY(dot.j),
+          r: 4.5,
+          fill: filled ? "var(--mc-belief)" : "none",
+          stroke: "var(--mc-belief)",
+          "stroke-width": 1.5,
+          "data-i": dot.i,
+          "data-j": dot.j,
+          "data-state": states[k],
+        });
+      });
+    }
+
+    // The current guess, drawn apart from the saved dots and never one of them.
+    function drawGuessMarker(svg, cx, cy) {
+      const stroke = { stroke: "var(--mc-belief)" };
+      const ring = { class: "mc-guess", cx, cy, r: 9, fill: "none", "stroke-width": 2.5 };
+      node(svg, "circle", { ...ring, ...stroke });
+      segment(svg, [cx - 14, cy, cx + 14, cy], stroke);
+      segment(svg, [cx, cy - 14, cx, cy + 14], stroke);
+    }
+
+    function drawSummary(w) {
+      const { saved, surviving } = core.summaryText(w.state.dots, w.state.inUse, w.p);
+      w.el.saved.textContent = saved;
+      w.el.surviving.textContent = surviving;
+    }
+
+    // The ends of the x range and the clock positions.
+    function tickValues(p) {
+      const ends = [core.xOf(0, p), core.xOf(p.grid.x.count - 1, p)];
+      return Array.from(new Set([...ends, ...p.clocks])).sort((a, b) => a - b);
+    }
+
+    function label(svg, x, y, text, anchor = "middle") {
+      const look = { "font-size": FONT, "text-anchor": anchor, fill: "var(--mc-muted)" };
+      const el = node(svg, "text", { x, y, ...look });
+      el.textContent = text;
+      return el;
+    }
+
+    function segment(svg, [x1, y1, x2, y2], attrs) {
+      return node(svg, "line", { x1, y1, x2, y2, ...attrs });
+    }
+
+    function node(parent, tag, attrs) {
+      const el = document.createElementNS(SVG, tag);
+      Object.entries(attrs).forEach(([name, value]) => el.setAttribute(name, String(value)));
+      parent.appendChild(el);
+      return el;
+    }
+
+    function clear(el) {
+      while (el.firstChild) el.removeChild(el.firstChild);
+    }
+
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", start);
+    } else {
+      start();
+    }
+  })();
+}
