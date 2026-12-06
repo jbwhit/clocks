@@ -105,6 +105,9 @@ which by protocol is for one run and was run under those frozen settings. Its
 fixed-seed outcomes are deterministic
 regression evidence, never population reliability estimates.
 
+The Node-based tests of `site/match-clocks.js` run when `node` 18 or later is
+on the path and are skipped otherwise; CI requires them.
+
 ```bash
 uv run pytest
 uv run ruff format --check .

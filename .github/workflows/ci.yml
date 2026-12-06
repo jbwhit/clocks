@@ -31,6 +31,10 @@ jobs:
 
       - uses: astral-sh/setup-uv@v4
 
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: "22"
+
       - name: Install dependencies
         run: uv sync --locked
 
@@ -40,6 +44,8 @@ jobs:
           uv run ruff check .
 
       - name: Test
+        env:
+          CLOCKS_REQUIRE_NODE: "1"
         run: uv run pytest --tb=short
 
       # pyproject sets `addopts = "-m 'not slow'"`, so the step above skips the
@@ -47,6 +53,8 @@ jobs:
       # regressions there are; leaving them out of CI meant nothing here noticed
       # if certified behaviour drifted.
       - name: Test (slow acceptance replays)
+        env:
+          CLOCKS_REQUIRE_NODE: "1"
         run: uv run pytest -m slow --tb=short
 
       - name: Build wheel

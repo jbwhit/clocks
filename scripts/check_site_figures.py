@@ -107,6 +107,21 @@ a clip, the encoder is looked up once (its absence is one failure; the other
 checks still run), the output's `replay.css` must be exactly `REPLAY_CSS`, and
 each page with a clip must link it; a plot-only manifest needs neither.
 
+Page 2 also holds the Match the clocks interactive (`_match_clocks_failures`).
+Its section must be headed "Match the clocks" and hold the one widget root,
+a hidden `div`; inside the root, the three "Show me" buttons, both sliders,
+the status region, the worked example's text, the rows' heading, the band's
+note and the map's heading must be shown once the script removes the root's
+`hidden`; the one `script#match-clocks-data`, inside the
+root and outside any `template` or `noscript`, must parse as JSON equal, value
+for value, to the payload Python builds from the demo's archive; exactly one
+classic script on the page must load `../match-clocks.js`, which the output
+must hold byte for byte; the one no-JavaScript note must be a
+`p` in a `noscript` in the section, outside the root, shown when scripts are
+off and reading `WIDGET_TEXT["noscript"]`; and `MATCH_CLOCKS_PROSE` must read,
+in order, in the shown paragraphs of the section before the root, its last
+sentence in "Which worlds survive" before the figure that section must hold.
+
 The limit. The check refuses only the markers above; it does not compute
 visibility: a stylesheet rule, a script, an ancestor's opacity, an ancestor
 that clips it (`clip-path`, or `overflow: hidden` on a box too small to hold
@@ -132,6 +147,7 @@ Run from the repo root, after rendering the site:
 from __future__ import annotations
 
 import hashlib
+import json
 import posixpath
 import re
 import sys
@@ -147,6 +163,7 @@ from urllib.parse import unquote, urlsplit
 
 from PIL import Image, UnidentifiedImageError
 
+from clocks._match_clocks import WIDGET_TEXT, match_clocks_payload
 from clocks._replay import load_replay
 from clocks._video import FPS, EncoderNotFound, dwell_frames, find_encoder, probe
 from clocks._worlds_figures import region_mass
@@ -769,6 +786,36 @@ EXPECTED_CLAIMS: dict[str, tuple[Claim, ...]] = {
     ),
 }
 
+# Page 2's interactive (`_match_clocks_failures`), and the script the output
+# must ship byte for byte.
+MATCH_CLOCKS_PAGE = "story/one-clock-is-not-enough.html"
+MATCH_CLOCKS_SCRIPT = ROOT / "site" / "match-clocks.js"
+_ASCII_WHITESPACE = " \t\n\f\r"
+_ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+# The eight sentences of its introduction, then the one that bridges to the
+# figure under "Which worlds survive", as the rendered page reads them:
+# whitespace-folded, a link as its text and an apostrophe typographic.
+MATCH_CLOCKS_PROSE: tuple[str, ...] = (
+    "Before reading on, try it.",
+    "Here the clocks sit at x = -5, 0 and 5, each one unit to the side of the "
+    "line the mass lies on.",
+    "Each clock has a target rate: the rate the hidden mass gives it, without noise.",
+    "A real reading is that rate plus random noise whose standard deviation is "
+    "the observation noise σ, a typical size rather than a bound: a single "
+    "reading can land farther than σ from the rate.",
+    "Below, you place a candidate mass on the line.",
+    "For each clock, the interactive draws a bar: the rate your guess predicts "
+    "minus that clock’s target, in units of σ.",
+    "A shaded band of ±1σ marks what counts as close, and a guess fits when at "
+    "least one clock is in use and the bar of every clock in use lies inside "
+    "the band.",
+    "Some guesses are outside the model: a mass too heavy for its distance from "
+    "any of the three clocks would push that clock past the weak-field limit, "
+    "and the model refuses such a world even when that clock is not in use.",
+    "It is the question the interactive above asked, now put to that noisy "
+    "reading rather than to the noise-free target rates.",
+)
+
 # Dropped text (inline code, hidden elements, scripts) leaves this in the prose
 # stream, so a sentence interrupted by excluded content cannot match across it.
 _PROSE_GAP = "\x00"
@@ -1335,6 +1382,7 @@ def _page_failures(
     failures.extend(_alt_failures(page, parser, figures))
     failures.extend(_prose_failures(page, parser))
     failures.extend(_claim_failures(page, path))
+    failures.extend(_match_clocks_failures(page, path, output_dir))
     return failures
 
 
@@ -1919,6 +1967,416 @@ def _read_poster(path: Path) -> tuple[tuple[int, int] | None, str | None]:
             return image.size, None
     except _POSTER_ERRORS as error:
         return None, f"does not decode: {type(error).__name__}"
+
+
+class _Node:
+    """One element of a page, with its parent, for `_MatchClocksParser`."""
+
+    def __init__(
+        self,
+        tag: str,
+        attributes: dict[str, str | None],
+        parent: _Node | None,
+        serial: int,
+    ) -> None:
+        self.tag = tag
+        self.attributes = attributes
+        self.parent = parent
+        self.serial = serial  # its place among the page's start tags
+
+    def lineage(self) -> Iterator[_Node]:
+        """The element, then each of its ancestors up to ``<html>``."""
+        node: _Node | None = self
+        while node is not None:
+            yield node
+            node = node.parent
+
+    def is_within(self, other: _Node) -> bool:
+        return any(node is other for node in self.lineage())
+
+
+class _MatchClocksParser(HTMLParser):
+    """Every element of a page with its ancestors, and every piece of text
+    with the element holding it and the number of start tags before it.
+
+    The body of ``script#match-clocks-data`` is kept apart, in ``data``; any
+    other ``<script>`` or ``<style>`` body is code and kept nowhere.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.elements: list[_Node] = []
+        self.chunks: list[tuple[int, _Node, str]] = []
+        self.data: dict[int, str] = {}  # a data script's serial -> its body
+        self._stack: list[_Node] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        parent = self._stack[-1] if self._stack else None
+        node = _Node(tag, dict(attrs), parent, len(self.elements))
+        self.elements.append(node)
+        if tag not in _VOID_TAGS:
+            self._stack.append(node)
+
+    def handle_endtag(self, tag: str) -> None:
+        for index in reversed(range(len(self._stack))):
+            if self._stack[index].tag == tag:
+                del self._stack[index:]
+                return
+
+    def handle_data(self, data: str) -> None:
+        if not self._stack:
+            return
+        node = self._stack[-1]
+        if node.tag == "script" and node.attributes.get("id") == "match-clocks-data":
+            self.data[node.serial] = self.data.get(node.serial, "") + data
+        elif node.tag not in _RAW_TEXT_TAGS:
+            self.chunks.append((len(self.elements), node, data))
+
+    def with_id(self, element_id: str) -> list[_Node]:
+        return [e for e in self.elements if e.attributes.get("id") == element_id]
+
+    def only(self, element_id: str, tag: str | None = None) -> _Node | None:
+        """The one element with this ``id`` (and tag), or ``None``."""
+        found = [e for e in self.with_id(element_id) if tag in (None, e.tag)]
+        return found[0] if len(found) == 1 else None
+
+
+def _match_clocks_failures(page: str, path: Path, output_dir: Path) -> list[str]:
+    """Page 2's interactive, rule by rule (see the module doc); ``[]`` for
+    every other page."""
+    if page != MATCH_CLOCKS_PAGE:
+        return []
+    parser = _MatchClocksParser()
+    parser.feed(path.read_text(encoding="utf-8"))
+    rules = {
+        "section": _mc_section_problems(parser),
+        "root": _mc_root_problems(parser),
+        "controls": _mc_control_problems(parser),
+        "data": _mc_data_problems(parser),
+        "payload": _mc_payload_problems(parser),
+        "script": _mc_script_problems(parser, output_dir),
+        "note": _mc_note_problems(parser),
+        "prose": _mc_prose_problems(parser),
+    }
+    return [
+        f"{page}: match-clocks {rule}: {problem}"
+        for rule, problems in rules.items()
+        for problem in problems
+    ]
+
+
+def _is_shown(node: _Node, exempt: _Node | None = None) -> bool:
+    """Whether neither the element nor any ancestor is marked hidden
+    (`_is_marked_hidden`).
+
+    ``exempt`` is read without the one marker its reader never meets: the
+    widget root's ``hidden`` attribute, which the script removes, or a
+    ``<noscript>``'s own tag, whose contents show when scripts are off.
+    """
+    for each in node.lineage():
+        tag, attributes = each.tag, each.attributes
+        if each is exempt and tag == "noscript":
+            tag = "div"
+        elif each is exempt:
+            attributes = {k: v for k, v in attributes.items() if k != "hidden"}
+        if _is_marked_hidden(tag, attributes, (attributes.get("class") or "").split()):
+            return False
+    return True
+
+
+def _shown_text(
+    parser: _MatchClocksParser, element: _Node, exempt: _Node | None
+) -> str:
+    """The element's shown text (`_is_shown`), whitespace-folded."""
+    text = "".join(
+        data
+        for _, node, data in parser.chunks
+        if node.is_within(element) and _is_shown(node, exempt)
+    )
+    return " ".join(text.split())
+
+
+def _mc_section_problems(parser: _MatchClocksParser) -> list[str]:
+    section = parser.only("match-the-clocks", "section")
+    if section is None:
+        return ["no single section#match-the-clocks"]
+    heading = next(
+        (e for e in parser.elements if e.tag == "h2" and e.parent is section), None
+    )
+    text = "" if heading is None else _shown_text(parser, heading, None)
+    if text != "Match the clocks":
+        return [f"the section's h2 reads {text!r}, not 'Match the clocks'"]
+    return []
+
+
+def _mc_root_problems(parser: _MatchClocksParser) -> list[str]:
+    roots = parser.with_id("match-clocks")
+    if len(roots) != 1:
+        return [f"{len(roots)} elements with id match-clocks, expected one"]
+    root, problems = roots[0], []
+    if root.tag != "div":
+        problems.append(f"the root is a <{root.tag}>, not a <div>")
+    if "hidden" not in root.attributes:
+        problems.append("the root lacks the hidden attribute")
+    section = parser.only("match-the-clocks", "section")
+    if section is None or not root.is_within(section):
+        problems.append("the root is not inside section#match-the-clocks")
+    return problems
+
+
+def _mc_control_problems(parser: _MatchClocksParser) -> list[str]:
+    root = parser.only("match-clocks")
+    if root is None:
+        return []  # the root rule reports it
+    inside = [e for e in parser.elements if e.is_within(root) and e is not root]
+    labels = [WIDGET_TEXT["show_me_label"].format(n=n) for n in (1, 2, 3)]
+    controls = {
+        **{
+            f"button {label!r}": [
+                e
+                for e in inside
+                if e.tag == "button" and e.attributes.get("aria-label") == label
+            ]
+            for label in labels
+        },
+        **{
+            f"range input #match-clocks-{axis}": [
+                e
+                for e in inside
+                if e.tag == "input"
+                and e.attributes.get("type") == "range"
+                and e.attributes.get("id") == f"match-clocks-{axis}"
+            ]
+            for axis in ("x", "m")
+        },
+        'role="status" element': [
+            e for e in inside if e.attributes.get("role") == "status"
+        ],
+    }
+    problems = [
+        f"no {name} in the root" if not found else f"the {name} is hidden"
+        for name, found in controls.items()
+        if not found or not all(_is_shown(e, root) for e in found)
+    ]
+    text = _shown_text(parser, root, root)
+    problems += [
+        f"the root's shown text lacks WIDGET_TEXT[{key!r}]"
+        for key in _MC_SHOWN_TEXT
+        if WIDGET_TEXT[key] not in text
+    ]
+    return problems
+
+
+# The WIDGET_TEXT the root must show before the script runs: the worked
+# example, the rows' heading, the band's note and the map's heading.
+_MC_SHOWN_TEXT = (
+    "heading",
+    "step1",
+    "step2",
+    "step3",
+    "invite",
+    "rows_heading",
+    "band_note",
+    "map_heading",
+)
+
+
+def _mc_data_problems(parser: _MatchClocksParser) -> list[str]:
+    found = parser.with_id("match-clocks-data")
+    if len(found) != 1:
+        return [f"{len(found)} elements with id match-clocks-data, expected one"]
+    data, problems = found[0], []
+    if data.tag != "script" or data.attributes.get("type") != "application/json":
+        problems.append('#match-clocks-data is not a script of type "application/json"')
+    root = parser.only("match-clocks")
+    if root is not None and not data.is_within(root):
+        problems.append("#match-clocks-data is not inside the root")
+    inert = _inert_wrapper(data)
+    if inert is not None:
+        # document.getElementById, which the widget starts from, sees nothing
+        # in a template's contents or, with scripts on, in a noscript.
+        problems.append(f"#match-clocks-data lies inside a <{inert}>")
+    return problems
+
+
+def _mc_payload_problems(parser: _MatchClocksParser) -> list[str]:
+    data = parser.only("match-clocks-data", "script")
+    if data is None:
+        return []  # the data rule reports it
+    try:
+        payload = json.loads(parser.data.get(data.serial, ""))
+    except (ValueError, RecursionError) as error:  # JSONDecodeError is a ValueError
+        return [f"the JSON does not parse: {error}"]
+    expected = match_clocks_payload(load_replay(ARCHIVES / "demo_1d.npz"))
+    if not _same_json(payload, expected):
+        return ["the JSON is not the payload of demo_1d.npz"]
+    return []
+
+
+def _same_json(found: object, expected: object) -> bool:
+    """Whether two decoded JSON values are the same value to the widget.
+
+    A boolean equals only a boolean (Python has ``True == 1``); any other
+    number equals a number of the same value, however it is spelled (``1``
+    and ``1.0`` are one number in JavaScript); lists match in order and
+    objects key by key.
+    """
+    if isinstance(found, bool) or isinstance(expected, bool):
+        return type(found) is type(expected) and found == expected
+    if isinstance(found, int | float) and isinstance(expected, int | float):
+        return found == expected
+    if isinstance(found, list) and isinstance(expected, list):
+        return len(found) == len(expected) and all(map(_same_json, found, expected))
+    if isinstance(found, dict) and isinstance(expected, dict):
+        return found.keys() == expected.keys() and all(
+            _same_json(found[key], expected[key]) for key in expected
+        )
+    return type(found) is type(expected) and found == expected
+
+
+def _mc_script_problems(parser: _MatchClocksParser, output_dir: Path) -> list[str]:
+    problems = []
+    shipped = output_dir / "match-clocks.js"
+    if not shipped.is_file():
+        problems.append("match-clocks.js is missing from the output")
+    elif shipped.read_bytes() != MATCH_CLOCKS_SCRIPT.read_bytes():
+        problems.append("the output's match-clocks.js is not site/match-clocks.js")
+    tags = [
+        e
+        for e in parser.elements
+        if e.tag == "script" and "src" in e.attributes and _loads_the_widget(e)
+    ]
+    if len(tags) != 1:
+        return [*problems, f"{len(tags)} scripts load match-clocks.js, expected one"]
+    attributes = tags[0].attributes
+    if not _is_classic_type(attributes):
+        kind = attributes["type"]
+        problems.append(f"its type {kind!r} does not run it as a classic script")
+    if "nomodule" in attributes:
+        problems.append("it carries nomodule")
+    inert = _inert_wrapper(tags[0])
+    if inert is not None:
+        problems.append(f"it lies inside a <{inert}>")
+    if attributes["src"] != "../match-clocks.js":
+        problems.append(f"its src is {attributes['src']!r}, not '../match-clocks.js'")
+    return problems
+
+
+def _is_classic_type(attributes: dict[str, str | None]) -> bool:
+    """Whether a script's ``type`` makes it a classic script, as HTML reads
+    it: absent or exactly empty, or ``text/javascript`` once leading and
+    trailing ASCII whitespace is stripped, in any ASCII case. A value of
+    whitespace alone is neither, and the script does not run."""
+    kind = attributes.get("type")
+    if not kind:
+        return True
+    return kind.strip(_ASCII_WHITESPACE).translate(_ASCII_LOWER) == "text/javascript"
+
+
+def _inert_wrapper(node: _Node) -> str | None:
+    """The tag of the first ancestor that keeps the element from the live
+    document, a ``<template>`` or (with scripts on) a ``<noscript>``."""
+    return next(
+        (e.tag for e in list(node.lineage())[1:] if e.tag in ("template", "noscript")),
+        None,
+    )
+
+
+def _loads_the_widget(script: _Node) -> bool:
+    """Whether the script's ``src`` names ``match-clocks.js``."""
+    try:
+        path = urlsplit(script.attributes.get("src") or "").path
+    except ValueError:
+        return False
+    return posixpath.basename(unquote(path)) == "match-clocks.js"
+
+
+def _mc_note_problems(parser: _MatchClocksParser) -> list[str]:
+    found = parser.with_id("match-clocks-note")
+    if len(found) != 1:
+        return [f"{len(found)} elements with id match-clocks-note, expected one"]
+    note = found[0]
+    ancestors = list(note.lineage())[1:]
+    wrapper = next((e for e in ancestors if e.tag == "noscript"), None)
+    if note.tag != "p" or wrapper is None:
+        return ["#match-clocks-note is not a <p> inside a <noscript>"]
+    problems = []
+    if any(e.attributes.get("id") == "match-clocks" for e in ancestors):
+        problems.append("the note is inside the root")
+    if not _is_shown(note, wrapper):
+        problems.append("the note is hidden when scripts are off")
+    text = _shown_text(parser, note, wrapper)
+    if text != WIDGET_TEXT["noscript"]:
+        problems.append(f"the note reads {text!r}, not WIDGET_TEXT['noscript']")
+    section = parser.only("match-the-clocks", "section")
+    if section is None or not wrapper.is_within(section):
+        problems.append("the note's noscript is not inside section#match-the-clocks")
+    return problems
+
+
+def _mc_prose_problems(parser: _MatchClocksParser) -> list[str]:
+    """The introduction before the root, the bridge before the next figure."""
+    root = parser.only("match-clocks")
+    worlds = parser.only("which-worlds-survive", "section")
+    figure = worlds and next(
+        (e for e in parser.elements if e.tag in ("img", "svg") and e.is_within(worlds)),
+        None,
+    )
+    homes = (
+        ("match-the-clocks", root, "the root", MATCH_CLOCKS_PROSE[:-1]),
+        (
+            "which-worlds-survive",
+            figure,
+            "its first img or svg",
+            MATCH_CLOCKS_PROSE[-1:],
+        ),
+    )
+    problems = []
+    if worlds is not None and figure is None:
+        problems.append("section#which-worlds-survive holds no img or svg")
+    for name, end, before, sentences in homes:
+        section = parser.only(name, "section")
+        text = "" if section is None else _paragraph_text(parser, section, end)
+        missing = _first_missing(text, sentences)
+        if missing is not None:
+            problems.append(
+                f"the shown paragraphs of section#{name} before {before} "
+                f"lack, in order, {missing!r}"
+            )
+    return problems
+
+
+def _paragraph_text(
+    parser: _MatchClocksParser, section: _Node, end: _Node | None
+) -> str:
+    """The shown text of the section's ``<p>``s before ``end`` (all of them
+    when ``None``), whitespace-folded; a hidden piece of text, or the edge of
+    a paragraph, leaves a gap no sentence matches across."""
+    last = len(parser.elements) if end is None else end.serial
+    parts: list[str] = []
+    paragraph: _Node | None = None
+    for position, node, data in parser.chunks:
+        if position > last or not node.is_within(section):
+            continue
+        holder = next((e for e in node.lineage() if e.tag == "p"), None)
+        if holder is None:
+            continue
+        if holder is not paragraph:
+            parts.append(_PROSE_GAP)
+            paragraph = holder
+        parts.append(data if _is_shown(node) else _PROSE_GAP)
+    return " ".join("".join(parts).split())
+
+
+def _first_missing(text: str, sentences: Sequence[str]) -> str | None:
+    """The first sentence not found, in order, in the text, or ``None``."""
+    at = 0
+    for sentence in sentences:
+        found = text.find(sentence, at)
+        if found < 0:
+            return sentence
+        at = found + len(sentence)
+    return None
 
 
 def main() -> int:

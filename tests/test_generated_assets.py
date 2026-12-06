@@ -838,8 +838,8 @@ def _block(lines: list[str], header: str) -> list[str]:
 
 def test_quarto_config_text_names_the_script_the_media_and_the_css() -> None:
     """Pins the text of ``_quarto.yml``: the pre-render line, the two media
-    globs under ``project.resources`` and ``replay.css`` after ``styles.css``
-    in the HTML ``css`` list.
+    globs and the Match the clocks script under ``project.resources``, and
+    ``replay.css`` after ``styles.css`` in the HTML ``css`` list.
 
     The file is read as text (the tests have no YAML reader: decision D45), and
     each pin is anchored to its block, so the same lines under another key do
@@ -853,7 +853,11 @@ def test_quarto_config_text_names_the_script_the_media_and_the_css() -> None:
     project = _block(lines, "project:")
     assert "  pre-render: prerender.py" in project
     resources = _block(project, "  resources:")
-    assert resources == ['    - "media/*.mp4"', '    - "media/*.png"']
+    assert resources == [
+        '    - "media/*.mp4"',
+        '    - "media/*.png"',
+        '    - "match-clocks.js"',
+    ]
 
     html = _block(_block(lines, "format:"), "  html:")
     css = [index for index, line in enumerate(html) if line.startswith("    css:")]

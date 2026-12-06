@@ -3708,8 +3708,9 @@ def test_surviving_pattern_refuses_another_word(index: int) -> None:
 def test_page_2_fixed_geometry_is_the_archives() -> None:
     """Page 2's fixed geometry text, checked against the archive it describes.
 
-    The prose names the clock positions (twice: once for the geometry, once
-    for the order of the printed rates), a track offset of one unit, the
+    The prose names the clock positions (three times: in the Match the clocks
+    introduction, before "Two worlds, one reading"; for the geometry; and for
+    the order of the printed rates), a track offset of one unit, the
     truth, the twin as nearer the centre clock and lighter, and the truth as
     halfway between the centre and right clocks.
     """
@@ -3720,6 +3721,12 @@ def test_page_2_fixed_geometry_is_the_archives() -> None:
     x_twin, m_twin = twin_of_truth(replay)
     positions = f"x = {left:g}, {centre:g} and {right:g}"
     text = " ".join((SITE / "story/one-clock-is-not-enough.qmd").read_text().split())
+    match = (
+        f"Here the clocks sit at {positions}, each one unit to the side of the "
+        "line the mass lies on."
+    )
+    assert match in text
+    assert text.index(match) < text.index("## Two worlds, one reading")
     for sentence in (
         f"Three clocks sit at {positions}, each one unit to the side of the line "
         "the mass lies on.",
@@ -5430,6 +5437,15 @@ for theme in THEMES:
         show(fig)
 """
 
+_PAGE_2_MATCH = """\
+from pathlib import Path
+
+from clocks._match_clocks import match_clocks_block
+from clocks.viz import load_replay
+
+# A cell runs in its page's directory: the archive is two levels up.
+print(match_clocks_block(load_replay(Path("../../assets/replays/demo_1d.npz"))))
+"""
 _PAGE_2_SETUP = """\
 from pathlib import Path
 
@@ -5708,6 +5724,7 @@ PAGE_CELLS: dict[str, tuple[PinnedCell, ...]] = {
         PinnedCell(None, _PAGE_1_CURVES),
     ),
     "story/one-clock-is-not-enough.qmd": (
+        PinnedCell("#| echo: false\n#| output: asis", _PAGE_2_MATCH),
         PinnedCell("#| code-fold: true", _PAGE_2_SETUP),
         PinnedCell(
             "#| code-fold: true", 'print("\\n".join(twin_rate_lines(replay)))\n'

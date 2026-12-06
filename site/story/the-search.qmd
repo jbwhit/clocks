@@ -9,7 +9,10 @@ ratio $M/r$ at the centre clock gives the same rate there. Its panels were
 computed instead, by scoring every world on a fine grid against the reading.
 That is affordable for two unknowns, but the number of grid points, and with
 it the cost, multiplies with every unknown added.
-How does a machine do what the last page did by hand? The setup here is the last page's: the same clocks, the same
+How does a machine do what the last page did by hand? It does what the last
+page's interactive let you do, for many guesses at once: it predicts each
+clock's rate for every guess, compares those predictions with each noisy
+reading in turn, and weighs the guesses by how well they match. The setup here is the last page's: the same clocks, the same
 hidden mass, and the same two unknowns, position $x$ and mass $M$, now with a
 stream of noisy readings rather than one. Here is the machine's search,
 animated:

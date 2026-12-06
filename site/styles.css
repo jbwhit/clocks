@@ -57,3 +57,179 @@ mjx-container[display="true"] {
   overflow-y: hidden;
   padding-block: 0.15em;
 }
+
+/* Match the clocks (page 2). Colours are clocks._style.palette("light") and
+   palette("dark"), pinned by tests/test_match_clocks.py; the widget's script
+   and rules use only these custom properties. */
+[data-bs-theme="light"] #match-clocks,
+.quarto-light #match-clocks {
+  --mc-background: #f9f5d7;
+  --mc-ink: #282828;
+  --mc-muted: #665c54;
+  --mc-rule: #d5c4a1;
+  --mc-grid: #ebe2bd;
+  --mc-belief: #1a6fa3;
+  --mc-belief-alt: #a0306e;
+  --mc-threshold: #665c54;
+}
+[data-bs-theme="dark"] #match-clocks,
+.quarto-dark #match-clocks {
+  --mc-background: #1d2021;
+  --mc-ink: #fbf1c7;
+  --mc-muted: #bdae93;
+  --mc-rule: #504945;
+  --mc-grid: #2b2f30;
+  --mc-belief: #4595cf;
+  --mc-belief-alt: #d05c9c;
+  --mc-threshold: #bdae93;
+}
+/* Bootstrap hides [hidden] too; this keeps the root hidden without it. */
+#match-clocks[hidden] {
+  display: none;
+}
+#match-clocks {
+  border: 1px solid var(--mc-rule);
+  border-radius: 8px;
+  padding: 1rem;
+  margin: 1.5rem 0;
+  color: var(--mc-ink);
+  background: var(--mc-background);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+#match-clocks * {
+  box-sizing: border-box;
+  min-width: 0;
+}
+#match-clocks .mc-heading {
+  margin-top: 0;
+}
+#match-clocks .mc-subheading {
+  font-size: 1rem;
+  color: var(--mc-muted);
+  margin: 1.25rem 0 0.5rem;
+}
+#match-clocks .mc-steps {
+  padding-left: 1.4em;
+}
+#match-clocks .mc-step {
+  margin-bottom: 0.75rem;
+}
+#match-clocks .mc-step p {
+  margin-bottom: 0.35rem;
+}
+#match-clocks .mc-steps.mc-has-current .mc-step:not(.mc-current) p {
+  color: var(--mc-muted);
+}
+#match-clocks button {
+  min-height: 44px;
+  padding: 0 1rem;
+  border: 1px solid var(--mc-rule);
+  border-radius: 6px;
+  background: var(--mc-background);
+  color: var(--mc-ink);
+  font: inherit;
+  cursor: pointer;
+}
+#match-clocks button:focus-visible,
+#match-clocks input:focus-visible {
+  outline: 3px solid var(--mc-belief);
+  outline-offset: 2px;
+}
+#match-clocks svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+#match-clocks .mc-strip {
+  min-height: 44px;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: pointer;
+}
+#match-clocks .mc-hit {
+  cursor: grab;
+}
+#match-clocks .mc-sliders {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 5.5em;
+  gap: 0.25rem 0.75rem;
+  align-items: center;
+  margin-top: 0.5rem;
+}
+#match-clocks input[type="range"] {
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  accent-color: var(--mc-belief);
+}
+#match-clocks output {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+#match-clocks .mc-rows {
+  display: grid;
+  gap: 0.25rem;
+}
+#match-clocks .mc-row {
+  display: grid;
+  grid-template-columns: 10.5em minmax(0, 1fr) 11em;
+  gap: 0.25rem 0.75rem;
+  align-items: center;
+  min-height: 44px;
+}
+#match-clocks .mc-use {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+}
+#match-clocks .mc-use input {
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  flex: none;
+  accent-color: var(--mc-belief);
+}
+#match-clocks .mc-use label {
+  cursor: pointer;
+}
+#match-clocks .mc-bar {
+  height: 24px;
+}
+#match-clocks .mc-row-text {
+  font-size: 0.9em;
+  color: var(--mc-muted);
+  font-variant-numeric: tabular-nums;
+}
+#match-clocks .mc-note,
+#match-clocks .mc-summary p {
+  font-size: 0.9em;
+  color: var(--mc-muted);
+  margin: 0.5rem 0;
+}
+#match-clocks .mc-surviving:empty {
+  display: none;
+}
+#match-clocks .mc-status {
+  font-weight: 600;
+  min-height: 1.5em;
+  margin: 0.75rem 0 0;
+}
+@media (max-width: 600px) {
+  #match-clocks {
+    padding: 0.75rem;
+  }
+  #match-clocks .mc-sliders {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-auto-flow: row dense;
+  }
+  #match-clocks .mc-sliders input[type="range"] {
+    grid-column: 1 / -1;
+  }
+  #match-clocks .mc-row {
+    grid-template-columns: minmax(0, 1fr);
+    margin-bottom: 0.5rem;
+  }
+}
