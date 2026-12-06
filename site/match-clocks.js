@@ -283,9 +283,11 @@ if (typeof document !== "undefined") {
       announce(w, joinParts([stateSentence(w), surviving]));
     }
 
+    // Clearing never evaluates the guess: only the map and summary change.
     function onClear(w) {
       w.state.dots = [];
-      draw(w);
+      drawMap(w);
+      drawSummary(w);
       announce(w, w.p.text.cleared);
     }
 
@@ -300,8 +302,9 @@ if (typeof document !== "undefined") {
         strip.setPointerCapture(event.pointerId);
         const touch = event.pointerType === "touch";
         const id = event.pointerId;
-        drag = { id, x0: event.clientX, y0: event.clientY, sideways: !touch };
-        if (!touch) dragTo(w, event.clientX, true);
+        const start = { x0: event.clientX, y0: event.clientY };
+        drag = { id, ...start, sideways: !touch, updates: 0 };
+        if (!touch) dragTo(w, drag, event.clientX);
       });
       strip.addEventListener("pointermove", (event) => {
         if (drag === null || event.pointerId !== drag.id) return;
@@ -311,7 +314,7 @@ if (typeof document !== "undefined") {
           if (dx < INTENT_PX || dx <= dy) return;
           drag.sideways = true;
         }
-        dragTo(w, event.clientX, false);
+        dragTo(w, drag, event.clientX);
       });
       const end = (event) => {
         if (drag !== null && event.pointerId === drag.id) drag = null;
@@ -321,19 +324,24 @@ if (typeof document !== "undefined") {
       );
     }
 
-    // A move that stays on the same grid point changes nothing, so it is not
-    // re-evaluated or re-announced; a press always is.
-    function dragTo(w, clientX, isPress) {
+    // Every drag update evaluates the guess and saves it if it fits. The status
+    // is written only on a drag's first update or when the guess moves, so a
+    // pixel-by-pixel drag does not flood the live region.
+    function dragTo(w, drag, clientX) {
       const rect = w.el.strip.getBoundingClientRect();
       if (rect.width === 0) return;
       const width = w.el.strip.viewBox.baseVal.width;
       const svgX = ((clientX - rect.left) / rect.width) * width;
       const f = (svgX - STRIP.pad) / (width - 2 * STRIP.pad);
       const i = core.indexFromFraction(f, w.p.grid.x.count);
-      if (!isPress && i === w.state.i) return;
+      const moved = i !== w.state.i;
+      const first = drag.updates === 0;
+      drag.updates += 1;
       w.state.i = i;
       w.state.step = 0;
-      guessChanged(w);
+      saveIfFits(w);
+      draw(w);
+      if (first || moved) announce(w, stateSentence(w));
     }
 
     function saveIfFits(w) {
