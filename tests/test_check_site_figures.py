@@ -2178,6 +2178,14 @@ def _mc_cases() -> list[object]:
             _mc_moved(_MC_DATA_HTML, _MC_TAG),
             {"data"},
         ),
+        "data-in-a-template": (
+            _mc_with(_MC_DATA_HTML, f"<template>{_MC_DATA_HTML}</template>"),
+            {"data"},
+        ),
+        "data-in-a-noscript": (
+            _mc_with(_MC_DATA_HTML, f"<noscript>{_MC_DATA_HTML}</noscript>"),
+            {"data"},
+        ),
         # 5: the payload
         "payload-does-not-parse": (
             _mc_with(_MC_DATA_HTML, _MC_DATA_HTML.replace('"sigma": ', '"sigma" ')),
@@ -2185,6 +2193,14 @@ def _mc_cases() -> list[object]:
         ),
         "payload-differs": (
             _mc_with('"sigma": 0.005', '"sigma": 0.006'),
+            {"payload"},
+        ),
+        "payload-number-made-a-boolean": (
+            _mc_with('"track_offset": 1.0', '"track_offset": true'),
+            {"payload"},
+        ),
+        "payload-integer-too-long-to-convert": (
+            _mc_with('"sigma": 0.005', '"sigma": 1' + "0" * 5000),
             {"payload"},
         ),
         # 6: the script
@@ -2210,8 +2226,19 @@ def _mc_cases() -> list[object]:
             _mc_with(_MC_TAG, _MC_TAG.replace("<script ", '<script type="module" ')),
             {"script"},
         ),
+        "script-type-padded-and-capitalised": (
+            _mc_with(
+                _MC_TAG,
+                _MC_TAG.replace("<script ", '<script type=" Text/JavaScript\t" '),
+            ),
+            set(),
+        ),
         "script-nomodule": (
             _mc_with(_MC_TAG, _MC_TAG.replace(" defer", " defer nomodule")),
+            {"script"},
+        ),
+        "script-type-whitespace-only": (
+            _mc_with(_MC_TAG, _MC_TAG.replace("<script ", '<script type=" " ')),
             {"script"},
         ),
         "script-other-src": (
@@ -2264,6 +2291,10 @@ def _mc_cases() -> list[object]:
         # 8: the prose
         "image-before-the-bridge": (
             _mc_moved(_MC_IMAGE, _MC_BRIDGE),
+            {"prose"},
+        ),
+        "image-outside-the-section": (
+            _mc_moved(_MC_IMAGE, "</main>"),
             {"prose"},
         ),
         "bridge-missing": (

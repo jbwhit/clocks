@@ -112,13 +112,14 @@ Its section must be headed "Match the clocks" and hold the one widget root,
 a hidden `div`; inside the root, the three "Show me" buttons, both sliders,
 the status region and the worked example's text must be shown once the script
 removes the root's `hidden`; the one `script#match-clocks-data`, inside the
-root, must parse as JSON equal to the payload Python builds from the demo's
-archive; exactly one classic script on the page must load `../match-clocks.js`,
-which the output must hold byte for byte; the one no-JavaScript note must be a
+root and outside any `template` or `noscript`, must parse as JSON equal, type
+for type, to the payload Python builds from the demo's archive; exactly one
+classic script on the page must load `../match-clocks.js`, which the output
+must hold byte for byte; the one no-JavaScript note must be a
 `p` in a `noscript` in the section, outside the root, shown when scripts are
 off and reading `WIDGET_TEXT["noscript"]`; and `MATCH_CLOCKS_PROSE` must read,
 in order, in the shown paragraphs of the section before the root, its last
-sentence in "Which worlds survive" before that section's figure.
+sentence in "Which worlds survive" before the figure that section must hold.
 
 The limit. The check refuses only the markers above; it does not compute
 visibility: a stylesheet rule, a script, an ancestor's opacity, an ancestor
@@ -788,6 +789,8 @@ EXPECTED_CLAIMS: dict[str, tuple[Claim, ...]] = {
 # must ship byte for byte.
 MATCH_CLOCKS_PAGE = "story/one-clock-is-not-enough.html"
 MATCH_CLOCKS_SCRIPT = ROOT / "site" / "match-clocks.js"
+_ASCII_WHITESPACE = " \t\n\f\r"
+_ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
 # The eight sentences of its introduction, then the one that bridges to the
 # figure under "Which worlds survive", as the rendered page reads them:
 # whitespace-folded, a link as its text and an apostrophe typographic.
@@ -2173,6 +2176,11 @@ def _mc_data_problems(parser: _MatchClocksParser) -> list[str]:
     root = parser.only("match-clocks")
     if root is not None and not data.is_within(root):
         problems.append("#match-clocks-data is not inside the root")
+    inert = _inert_wrapper(data)
+    if inert is not None:
+        # document.getElementById, which the widget starts from, sees nothing
+        # in a template's contents or, with scripts on, in a noscript.
+        problems.append(f"#match-clocks-data lies inside a <{inert}>")
     return problems
 
 
@@ -2182,12 +2190,18 @@ def _mc_payload_problems(parser: _MatchClocksParser) -> list[str]:
         return []  # the data rule reports it
     try:
         payload = json.loads(parser.data.get(data.serial, ""))
-    except json.JSONDecodeError as error:
+    except (ValueError, RecursionError) as error:  # JSONDecodeError is a ValueError
         return [f"the JSON does not parse: {error}"]
     expected = match_clocks_payload(load_replay(ARCHIVES / "demo_1d.npz"))
-    if payload != expected:
+    # Compared as canonical JSON, so a boolean never equals a number (True == 1
+    # and 1 == 1.0 in Python, but they are different JSON values).
+    if _canonical_json(payload) != _canonical_json(expected):
         return ["the JSON is not the payload of demo_1d.npz"]
     return []
+
+
+def _canonical_json(value: object) -> str:
+    return json.dumps(value, sort_keys=True, ensure_ascii=False)
 
 
 def _mc_script_problems(parser: _MatchClocksParser, output_dir: Path) -> list[str]:
@@ -2205,17 +2219,37 @@ def _mc_script_problems(parser: _MatchClocksParser, output_dir: Path) -> list[st
     if len(tags) != 1:
         return [*problems, f"{len(tags)} scripts load match-clocks.js, expected one"]
     attributes = tags[0].attributes
-    kind = (attributes.get("type") or "").strip().lower()
-    if kind not in ("", "text/javascript"):
+    if not _is_classic_type(attributes):
+        kind = attributes["type"]
         problems.append(f"its type {kind!r} does not run it as a classic script")
     if "nomodule" in attributes:
         problems.append("it carries nomodule")
-    inert = [e.tag for e in tags[0].lineage() if e.tag in ("template", "noscript")]
-    if inert:
-        problems.append(f"it lies inside a <{inert[0]}>")
+    inert = _inert_wrapper(tags[0])
+    if inert is not None:
+        problems.append(f"it lies inside a <{inert}>")
     if attributes["src"] != "../match-clocks.js":
         problems.append(f"its src is {attributes['src']!r}, not '../match-clocks.js'")
     return problems
+
+
+def _is_classic_type(attributes: dict[str, str | None]) -> bool:
+    """Whether a script's ``type`` makes it a classic script, as HTML reads
+    it: absent or exactly empty, or ``text/javascript`` once leading and
+    trailing ASCII whitespace is stripped, in any ASCII case. A value of
+    whitespace alone is neither, and the script does not run."""
+    kind = attributes.get("type")
+    if not kind:
+        return True
+    return kind.strip(_ASCII_WHITESPACE).translate(_ASCII_LOWER) == "text/javascript"
+
+
+def _inert_wrapper(node: _Node) -> str | None:
+    """The tag of the first ancestor that keeps the element from the live
+    document, a ``<template>`` or (with scripts on) a ``<noscript>``."""
+    return next(
+        (e.tag for e in list(node.lineage())[1:] if e.tag in ("template", "noscript")),
+        None,
+    )
 
 
 def _loads_the_widget(script: _Node) -> bool:
@@ -2268,6 +2302,8 @@ def _mc_prose_problems(parser: _MatchClocksParser) -> list[str]:
         ),
     )
     problems = []
+    if worlds is not None and figure is None:
+        problems.append("section#which-worlds-survive holds no img or svg")
     for name, end, before, sentences in homes:
         section = parser.only(name, "section")
         text = "" if section is None else _paragraph_text(parser, section, end)
