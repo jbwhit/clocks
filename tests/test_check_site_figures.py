@@ -2030,7 +2030,7 @@ def _mc_part(pattern: str) -> str:
 
 _MC_DATA_HTML = _mc_part(r'<script type="application/json"[^>]*>.*?</script>')
 _MC_NOTE_HTML = _mc_part(r"<noscript>.*?</noscript>")
-_MC_EXAMPLE = _mc_part(r'<h3 class="mc-heading">.*?mc-invite">[^<]*</p>')
+_MC_EXAMPLE = _mc_part(r'<h3 class="mc-heading[^"]*">.*?mc-invite">[^<]*</p>')
 _MC_SLIDERS = _mc_part(r'<div class="mc-sliders">.*?</div>')
 _MC_WORLDS = '<section id="which-worlds-survive" class="level2">'
 
@@ -2165,6 +2165,20 @@ def _mc_cases() -> list[object]:
             _mc_with('aria-label="Show me step 2"', 'aria-label="Show me"'),
             {"controls"},
         ),
+        "rows-heading-missing": (
+            _mc_with(
+                _mc_part(r'<h4 class="mc-subheading[^"]*">Predicted[^<]*</h4>'), ""
+            ),
+            {"controls"},
+        ),
+        "band-note-hidden": (
+            _mc_with('<p class="mc-note">', '<p class="mc-note" hidden>'),
+            {"controls"},
+        ),
+        "map-heading-missing": (
+            _mc_with(_mc_part(r'<h4 class="mc-subheading[^"]*">Guesses[^<]*</h4>'), ""),
+            {"controls"},
+        ),
         # 4: the data element
         "data-id-twice": (
             _mc_with("<title>", '<meta id="match-clocks-data"><title>'),
@@ -2193,6 +2207,10 @@ def _mc_cases() -> list[object]:
         ),
         "payload-differs": (
             _mc_with('"sigma": 0.005', '"sigma": 0.006'),
+            {"payload"},
+        ),
+        "payload-string-differs": (
+            _mc_with('"cleared": "Dots cleared."', '"cleared": "Dots cleared!"'),
             {"payload"},
         ),
         "payload-float-spelled-as-an-integer": (
@@ -2311,6 +2329,15 @@ def _mc_cases() -> list[object]:
         ),
         "introduction-after-the-root": (
             _mc_moved(_MC_INTRO, "</div>\n</section>"),
+            {"prose"},
+        ),
+        "introduction-sentences-swapped": (
+            _mc_with(
+                "Before reading on, try it. Here the clocks sit at x = -5, 0 and 5, "
+                "each one\nunit to the side of the line the mass lies on.",
+                "Here the clocks sit at x = -5, 0 and 5, each one\nunit to the side "
+                "of the line the mass lies on. Before reading on, try it.",
+            ),
             {"prose"},
         ),
         "introduction-sentence-hidden": (

@@ -164,9 +164,9 @@ The spec implies these failure modes, and they are the ones most likely to bite 
 | key | value |
 |---|---|
 | `heading` | First, an example |
-| `step1` | A light mass right under the centre clock, at x = 0. The centre clock's bar sits right of the band: the guess predicts a faster rate than the target, because a lighter mass slows a clock less. |
-| `step2` | The same position, with the mass raised until the centre clock's bar sits in the band. This guess fits the target within the noise. |
-| `step3` | The mass moved to x = -2 and raised until the bar is back in the band. A heavier mass farther away also fits the centre clock's target within the band: two very different worlds, and both fit the one clock. Worlds that give a clock exactly the same rate come next, under “Two worlds, one reading”. |
+| `step1` | A light mass right under the centre clock, at x = 0. The centre clock’s bar sits right of the band: the guess predicts a faster rate than the target, because a lighter mass slows a clock less. |
+| `step2` | The same position, with the mass raised until the centre clock’s bar sits in the band. This guess fits the target within the noise. |
+| `step3` | The mass moved to x = -2 and raised until the bar is back in the band. A heavier mass farther away also fits the centre clock’s target within the band: two very different worlds, and both fit the one clock. Worlds that give a clock exactly the same rate come next, under “Two worlds, one reading”. |
 | `show_me` | Show me |
 | `show_me_label` | Show me step {n} |
 | `invite` | Now try guesses of your own with the centre clock alone, and watch the dots on the map. Then put the right clock in use. |

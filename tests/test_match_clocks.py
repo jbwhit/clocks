@@ -218,9 +218,9 @@ def test_reference_follows_a_second_payload(p):
 
 _EXPECTED_TEXT = {
     "heading": "First, an example",
-    "step1": "A light mass right under the centre clock, at x = 0. The centre clock's bar sits right of the band: the guess predicts a faster rate than the target, because a lighter mass slows a clock less.",
-    "step2": "The same position, with the mass raised until the centre clock's bar sits in the band. This guess fits the target within the noise.",
-    "step3": "The mass moved to x = -2 and raised until the bar is back in the band. A heavier mass farther away also fits the centre clock's target within the band: two very different worlds, and both fit the one clock. Worlds that give a clock exactly the same rate come next, under “Two worlds, one reading”.",
+    "step1": "A light mass right under the centre clock, at x = 0. The centre clock’s bar sits right of the band: the guess predicts a faster rate than the target, because a lighter mass slows a clock less.",
+    "step2": "The same position, with the mass raised until the centre clock’s bar sits in the band. This guess fits the target within the noise.",
+    "step3": "The mass moved to x = -2 and raised until the bar is back in the band. A heavier mass farther away also fits the centre clock’s target within the band: two very different worlds, and both fit the one clock. Worlds that give a clock exactly the same rate come next, under “Two worlds, one reading”.",
     "show_me": "Show me",
     "show_me_label": "Show me step {n}",
     "invite": "Now try guesses of your own with the centre clock alone, and watch the dots on the map. Then put the right clock in use.",
@@ -266,6 +266,8 @@ def test_widget_text_avoids_banned_words():
             assert "reading" not in value, key
         if key != "step3":
             assert "exact" not in value, key
+        # Typographic apostrophes, as the page prose renders them.
+        assert "'" not in value, key
         for banned in ("%", "outer", "inner"):
             assert banned not in value, (key, banned)
     assert WIDGET_TEXT["step3"].count("reading") == 1
@@ -303,6 +305,14 @@ class _Node:
 
     def text(self) -> str:
         return "".join(c if isinstance(c, str) else c.text() for c in self.children)
+
+    def shown_text(self) -> str:
+        """The text a reader sees: script bodies (the JSON payload) left out."""
+        return "".join(
+            c if isinstance(c, str) else c.shown_text()
+            for c in self.children
+            if not (isinstance(c, _Node) and c.tag == "script")
+        )
 
     def walk(self):
         yield self
@@ -394,9 +404,15 @@ def test_block_shape(replay, p):
     assert data[0].inside(root)
     assert json.loads(data[0].text()) == p
 
-    root_text = root.text()
-    for key in ("heading", "step1", "step2", "step3"):
+    root_text = root.shown_text()
+    shown = ("heading", "step1", "step2", "step3", "invite")
+    for key in (*shown, "rows_heading", "band_note", "map_heading"):
         assert WIDGET_TEXT[key] in root_text, key
+    headings = [node for node in root.walk() if node.tag in {"h3", "h4"}]
+    assert len(headings) == 3
+    for heading in headings:
+        # Quarto gives a heading without it an AnchorJS link, a tab stop.
+        assert "no-anchor" in heading.attrs.get("class", "").split(), heading.text()
     for n in (1, 2, 3):
         buttons = _find(root, tag="button", aria_label=f"Show me step {n}")
         assert len(buttons) == 1, n

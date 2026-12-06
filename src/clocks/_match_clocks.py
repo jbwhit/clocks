@@ -26,17 +26,17 @@ _EXAMPLE_XS = (0.0, 0.0, -2.0)
 WIDGET_TEXT: dict[str, str] = {
     "heading": "First, an example",
     "step1": (
-        "A light mass right under the centre clock, at x = 0. The centre clock's "
+        "A light mass right under the centre clock, at x = 0. The centre clock’s "
         "bar sits right of the band: the guess predicts a faster rate than the "
         "target, because a lighter mass slows a clock less."
     ),
     "step2": (
-        "The same position, with the mass raised until the centre clock's bar "
+        "The same position, with the mass raised until the centre clock’s bar "
         "sits in the band. This guess fits the target within the noise."
     ),
     "step3": (
         "The mass moved to x = -2 and raised until the bar is back in the band. "
-        "A heavier mass farther away also fits the centre clock's target within "
+        "A heavier mass farther away also fits the centre clock’s target within "
         "the band: two very different worlds, and both fit the one clock. Worlds "
         "that give a clock exactly the same rate come next, under “Two worlds, "
         "one reading”."
@@ -127,12 +127,12 @@ def match_clocks_block(replay: Replay) -> str:
         _slider_html("x", text["x_label"], grid["x"]["count"] - 1, start["i"]),
         _slider_html("m", text["m_label"], grid["m"]["count"] - 1, start["j"]),
         "</div>",
-        f'<h4 class="mc-subheading">{_e(text["rows_heading"])}</h4>',
+        f'<h4 class="mc-subheading no-anchor">{_e(text["rows_heading"])}</h4>',
         '<div class="mc-rows">',
         *(_row_html(k, c, k == payload["centre"]) for k, c in enumerate(clocks)),
         "</div>",
         f'<p class="mc-note">{_e(text["band_note"])}</p>',
-        f'<h4 class="mc-subheading">{_e(text["map_heading"])}</h4>',
+        f'<h4 class="mc-subheading no-anchor">{_e(text["map_heading"])}</h4>',
         '<svg class="mc-map" viewBox="0 0 640 300" aria-hidden="true"'
         ' focusable="false"></svg>',
         '<div class="mc-summary"><p class="mc-saved"></p>'
@@ -287,7 +287,7 @@ def _example_html() -> str:
     ]
     return "\n".join(
         [
-            f'<h3 class="mc-heading">{_e(WIDGET_TEXT["heading"])}</h3>',
+            f'<h3 class="mc-heading no-anchor">{_e(WIDGET_TEXT["heading"])}</h3>',
             '<ol class="mc-steps">',
             *steps,
             "</ol>",

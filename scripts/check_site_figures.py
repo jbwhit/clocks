@@ -110,8 +110,9 @@ each page with a clip must link it; a plot-only manifest needs neither.
 Page 2 also holds the Match the clocks interactive (`_match_clocks_failures`).
 Its section must be headed "Match the clocks" and hold the one widget root,
 a hidden `div`; inside the root, the three "Show me" buttons, both sliders,
-the status region and the worked example's text must be shown once the script
-removes the root's `hidden`; the one `script#match-clocks-data`, inside the
+the status region, the worked example's text, the rows' heading, the band's
+note and the map's heading must be shown once the script removes the root's
+`hidden`; the one `script#match-clocks-data`, inside the
 root and outside any `template` or `noscript`, must parse as JSON equal, value
 for value, to the payload Python builds from the demo's archive; exactly one
 classic script on the page must load `../match-clocks.js`, which the output
@@ -2160,10 +2161,24 @@ def _mc_control_problems(parser: _MatchClocksParser) -> list[str]:
     text = _shown_text(parser, root, root)
     problems += [
         f"the root's shown text lacks WIDGET_TEXT[{key!r}]"
-        for key in ("heading", "step1", "step2", "step3", "invite")
+        for key in _MC_SHOWN_TEXT
         if WIDGET_TEXT[key] not in text
     ]
     return problems
+
+
+# The WIDGET_TEXT the root must show before the script runs: the worked
+# example, the rows' heading, the band's note and the map's heading.
+_MC_SHOWN_TEXT = (
+    "heading",
+    "step1",
+    "step2",
+    "step3",
+    "invite",
+    "rows_heading",
+    "band_note",
+    "map_heading",
+)
 
 
 def _mc_data_problems(parser: _MatchClocksParser) -> list[str]:
