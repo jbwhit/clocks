@@ -2195,6 +2195,10 @@ def _mc_cases() -> list[object]:
             _mc_with('"sigma": 0.005', '"sigma": 0.006'),
             {"payload"},
         ),
+        "payload-float-spelled-as-an-integer": (
+            _mc_with('"track_offset": 1.0', '"track_offset": 1'),
+            set(),
+        ),
         "payload-number-made-a-boolean": (
             _mc_with('"track_offset": 1.0', '"track_offset": true'),
             {"payload"},

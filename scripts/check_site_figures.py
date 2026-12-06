@@ -112,8 +112,8 @@ Its section must be headed "Match the clocks" and hold the one widget root,
 a hidden `div`; inside the root, the three "Show me" buttons, both sliders,
 the status region and the worked example's text must be shown once the script
 removes the root's `hidden`; the one `script#match-clocks-data`, inside the
-root and outside any `template` or `noscript`, must parse as JSON equal, type
-for type, to the payload Python builds from the demo's archive; exactly one
+root and outside any `template` or `noscript`, must parse as JSON equal, value
+for value, to the payload Python builds from the demo's archive; exactly one
 classic script on the page must load `../match-clocks.js`, which the output
 must hold byte for byte; the one no-JavaScript note must be a
 `p` in a `noscript` in the section, outside the root, shown when scripts are
@@ -2193,15 +2193,30 @@ def _mc_payload_problems(parser: _MatchClocksParser) -> list[str]:
     except (ValueError, RecursionError) as error:  # JSONDecodeError is a ValueError
         return [f"the JSON does not parse: {error}"]
     expected = match_clocks_payload(load_replay(ARCHIVES / "demo_1d.npz"))
-    # Compared as canonical JSON, so a boolean never equals a number (True == 1
-    # and 1 == 1.0 in Python, but they are different JSON values).
-    if _canonical_json(payload) != _canonical_json(expected):
+    if not _same_json(payload, expected):
         return ["the JSON is not the payload of demo_1d.npz"]
     return []
 
 
-def _canonical_json(value: object) -> str:
-    return json.dumps(value, sort_keys=True, ensure_ascii=False)
+def _same_json(found: object, expected: object) -> bool:
+    """Whether two decoded JSON values are the same value to the widget.
+
+    A boolean equals only a boolean (Python has ``True == 1``); any other
+    number equals a number of the same value, however it is spelled (``1``
+    and ``1.0`` are one number in JavaScript); lists match in order and
+    objects key by key.
+    """
+    if isinstance(found, bool) or isinstance(expected, bool):
+        return type(found) is type(expected) and found == expected
+    if isinstance(found, int | float) and isinstance(expected, int | float):
+        return found == expected
+    if isinstance(found, list) and isinstance(expected, list):
+        return len(found) == len(expected) and all(map(_same_json, found, expected))
+    if isinstance(found, dict) and isinstance(expected, dict):
+        return found.keys() == expected.keys() and all(
+            _same_json(found[key], expected[key]) for key in expected
+        )
+    return type(found) is type(expected) and found == expected
 
 
 def _mc_script_problems(parser: _MatchClocksParser, output_dir: Path) -> list[str]:
