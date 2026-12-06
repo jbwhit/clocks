@@ -180,11 +180,18 @@ if (typeof document !== "undefined") {
     const SVG = "http://www.w3.org/2000/svg";
     // Layout in viewBox units; the viewBoxes themselves come from the HTML.
     const STRIP = { pad: 64, line: 108, clock: 46, clockR: 13, massMin: 5, massMax: 20 };
+    // The map's margins at the label size FONT; they grow with the labels.
     const MAP = { left: 72, right: 16, top: 12, bottom: 52 };
     const BAR_CLIP = 8; // bars are drawn out to ±8σ
     const HIT_CSS_RADIUS = 22; // the drag target spans at least 44 CSS px
     const INTENT_PX = 8; // horizontal travel that makes a touch a drag
-    const FONT = 17;
+    const FONT = 17; // label size in viewBox units on a wide screen
+    const MIN_FONT_PX = 12; // a label never renders smaller, in CSS px
+    // Map marks in CSS px: a survivor is a filled disc; a rejected fit is a
+    // thin ring, smaller and muted, so a dense column of them cannot pass
+    // for survivors.
+    const DOT_PX = { filled: 4, hollow: 3, ring: 1 };
+    const GUESS_PX = { ring: 8, arm: 12 };
 
     function start() {
       const root = document.getElementById("match-clocks");
@@ -203,9 +210,11 @@ if (typeof document !== "undefined") {
       bindEvents(w);
       draw(w); // the start state; it writes no status
       root.hidden = false;
-      drawStrip(w); // now the strip has a width for the hit radius
+      drawFigures(w); // now the SVGs have widths for the label and mark sizes
       if (typeof ResizeObserver !== "undefined") {
-        new ResizeObserver(() => drawStrip(w)).observe(w.el.strip);
+        const observer = new ResizeObserver(() => drawFigures(w));
+        observer.observe(w.el.strip);
+        observer.observe(w.el.map);
       }
     }
 
@@ -378,9 +387,25 @@ if (typeof document !== "undefined") {
       drawSliders(w);
       drawSteps(w);
       drawRows(w);
+      drawFigures(w);
+      drawSummary(w);
+    }
+
+    function drawFigures(w) {
       drawStrip(w);
       drawMap(w);
-      drawSummary(w);
+    }
+
+    // ViewBox units per CSS px, or null while the SVG has no width.
+    function unitsPerPx(svg) {
+      const cssWidth = svg.getBoundingClientRect().width;
+      return cssWidth > 0 ? svg.viewBox.baseVal.width / cssWidth : null;
+    }
+
+    // The label size in viewBox units: FONT, or larger on a narrow screen so
+    // that a label never renders below MIN_FONT_PX.
+    function fontOf(units) {
+      return units === null ? FONT : Math.max(FONT, MIN_FONT_PX * units);
     }
 
     function xText(i, p) {
@@ -475,12 +500,13 @@ if (typeof document !== "undefined") {
       const { width } = svg.viewBox.baseVal;
       const toX = xScale(p, STRIP.pad, width - STRIP.pad);
       const y = STRIP.line;
+      const font = fontOf(unitsPerPx(svg));
       clear(svg);
       const axis = { stroke: "var(--mc-rule)", "stroke-width": 2 };
       segment(svg, [STRIP.pad, y, width - STRIP.pad, y], axis);
       tickValues(p).forEach((x) => {
         segment(svg, [toX(x), y - 5, toX(x), y + 5], { stroke: "var(--mc-rule)" });
-        label(svg, toX(x), y + 32, String(x));
+        label(svg, [toX(x), y + 15 + font], String(x), { font });
       });
       p.clocks.forEach((c, k) => drawClock(svg, toX(c), state.inUse[k]));
       drawMass(w, toX(core.xOf(state.i, p)));
@@ -503,11 +529,8 @@ if (typeof document !== "undefined") {
       const { p, el, state } = w;
       const fraction = state.j / (p.grid.m.count - 1);
       const r = STRIP.massMin + fraction * (STRIP.massMax - STRIP.massMin);
-      const cssWidth = el.strip.getBoundingClientRect().width;
-      if (cssWidth > 0) {
-        const unitsPerPx = el.strip.viewBox.baseVal.width / cssWidth;
-        w.hitRadius = Math.max(r, HIT_CSS_RADIUS * unitsPerPx);
-      }
+      const units = unitsPerPx(el.strip);
+      if (units !== null) w.hitRadius = Math.max(r, HIT_CSS_RADIUS * units);
       const outside = core.isOutside(state.i, state.j, p);
       const centre = { cx, cy: STRIP.line };
       const look = { fill: outside ? "none" : "var(--mc-belief)", "stroke-width": 2.5 };
@@ -520,50 +543,65 @@ if (typeof document !== "undefined") {
       const { p, el, state } = w;
       const svg = el.map;
       const { width, height } = svg.viewBox.baseVal;
-      const bottom = height - MAP.bottom;
-      const toX = xScale(p, MAP.left, width - MAP.right);
-      const toY = (j) => bottom - (j / (p.grid.m.count - 1)) * (bottom - MAP.top);
+      const units = unitsPerPx(svg);
+      const font = fontOf(units);
+      const at = (v) => (v * font) / FONT; // a margin, grown with the labels
+      const [left, right, top] = [at(MAP.left), at(MAP.right), at(MAP.top)];
+      const bottom = height - at(MAP.bottom);
+      const toX = xScale(p, left, width - right);
+      const toY = (j) => bottom - (j / (p.grid.m.count - 1)) * (bottom - top);
       clear(svg);
-      const frame = { x: MAP.left, y: MAP.top, width: width - MAP.left - MAP.right };
-      const outline = { height: bottom - MAP.top, fill: "none", stroke: "var(--mc-rule)" };
-      node(svg, "rect", { ...frame, ...outline });
-      tickValues(p).forEach((x) => label(svg, toX(x), bottom + 24, String(x)));
-      [0, p.grid.m.count - 1].forEach((j) => {
-        label(svg, MAP.left - 8, toY(j) + 6, core.mOf(j, p).toFixed(3), "end");
+      const frame = { x: left, y: top, width: width - left - right, height: bottom - top };
+      node(svg, "rect", { ...frame, fill: "none", stroke: "var(--mc-rule)" });
+      tickValues(p).forEach((x) => {
+        label(svg, [toX(x), bottom + at(24)], String(x), { font });
       });
-      label(svg, (MAP.left + width - MAP.right) / 2, height - 6, p.text.x_label);
-      const title = label(svg, 0, 0, p.text.m_label);
-      title.setAttribute("transform", `translate(24 ${(MAP.top + bottom) / 2}) rotate(-90)`);
-      drawDots(svg, w, toX, toY);
-      drawGuessMarker(svg, toX(core.xOf(state.i, p)), toY(state.j));
+      [0, p.grid.m.count - 1].forEach((j) => {
+        const text = core.mOf(j, p).toFixed(3);
+        label(svg, [left - at(8), toY(j) + at(6)], text, { font, anchor: "end" });
+      });
+      label(svg, [(left + width - right) / 2, height - at(6)], p.text.x_label, { font });
+      const title = label(svg, [0, 0], p.text.m_label, { font });
+      const middle = (top + bottom) / 2;
+      title.setAttribute("transform", `translate(${at(24)} ${middle}) rotate(-90)`);
+      const px = (n) => n * (units === null ? 1 : units);
+      drawDots(svg, w, { toX, toY, px });
+      drawGuessMarker(svg, toX(core.xOf(state.i, p)), toY(state.j), px);
     }
 
-    function drawDots(svg, w, toX, toY) {
+    // Rejected fits first, then survivors, so no ring is ever painted over a
+    // survivor; a ring is muted, thin and smaller than a survivor's disc.
+    function drawDots(svg, w, { toX, toY, px }) {
       const { p, state } = w;
       const states = core.dotStates(state.dots, state.inUse, p);
-      state.dots.forEach((dot, k) => {
-        const filled = states[k] === "filled";
-        node(svg, "circle", {
-          cx: toX(core.xOf(dot.i, p)),
-          cy: toY(dot.j),
-          r: 4.5,
-          fill: filled ? "var(--mc-belief)" : "none",
-          stroke: "var(--mc-belief)",
-          "stroke-width": 1.5,
-          "data-i": dot.i,
-          "data-j": dot.j,
-          "data-state": states[k],
+      const looks = {
+        hollow: {
+          r: px(DOT_PX.hollow),
+          fill: "none",
+          stroke: "var(--mc-muted)",
+          "stroke-width": DOT_PX.ring,
+          "vector-effect": "non-scaling-stroke",
+        },
+        filled: { r: px(DOT_PX.filled), fill: "var(--mc-belief)" },
+      };
+      ["hollow", "filled"].forEach((kind) => {
+        state.dots.forEach((dot, k) => {
+          if (states[k] !== kind) return;
+          const centre = { cx: toX(core.xOf(dot.i, p)), cy: toY(dot.j) };
+          const data = { "data-i": dot.i, "data-j": dot.j, "data-state": kind };
+          node(svg, "circle", { ...centre, ...looks[kind], ...data });
         });
       });
     }
 
     // The current guess, drawn apart from the saved dots and never one of them.
-    function drawGuessMarker(svg, cx, cy) {
+    function drawGuessMarker(svg, cx, cy, px) {
       const stroke = { stroke: "var(--mc-belief)" };
-      const ring = { class: "mc-guess", cx, cy, r: 9, fill: "none", "stroke-width": 2.5 };
-      node(svg, "circle", { ...ring, ...stroke });
-      segment(svg, [cx - 14, cy, cx + 14, cy], stroke);
-      segment(svg, [cx, cy - 14, cx, cy + 14], stroke);
+      const ring = { class: "mc-guess", cx, cy, r: px(GUESS_PX.ring), fill: "none" };
+      node(svg, "circle", { ...ring, "stroke-width": 2.5, ...stroke });
+      const arm = px(GUESS_PX.arm);
+      segment(svg, [cx - arm, cy, cx + arm, cy], stroke);
+      segment(svg, [cx, cy - arm, cx, cy + arm], stroke);
     }
 
     function drawSummary(w) {
@@ -578,8 +616,8 @@ if (typeof document !== "undefined") {
       return Array.from(new Set([...ends, ...p.clocks])).sort((a, b) => a - b);
     }
 
-    function label(svg, x, y, text, anchor = "middle") {
-      const look = { "font-size": FONT, "text-anchor": anchor, fill: "var(--mc-muted)" };
+    function label(svg, [x, y], text, { font, anchor = "middle" }) {
+      const look = { "font-size": font, "text-anchor": anchor, fill: "var(--mc-muted)" };
       const el = node(svg, "text", { x, y, ...look });
       el.textContent = text;
       return el;
