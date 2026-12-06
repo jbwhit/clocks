@@ -276,9 +276,9 @@ def test_conversion_reads_every_grid_field(tmp_path, p):
 
 def test_dots_cap_and_recency(tmp_path, p):
     first = [[k, 0] for k in range(500)]
-    stages = [first, [[250, 0]], [[500, 0]]]
+    stages = [first, [[250, 0]], [[500, 0]], [[250, 1]]]
     out = run_node(tmp_path, {"d": p}, dots=[{"stages": stages}])
-    after_fill, after_resave, after_new = out["dots"][0]
+    after_fill, after_resave, after_new, after_sibling = out["dots"][0]
     keys = lambda dots: [dot["i"] for dot in dots]  # noqa: E731
     assert keys(after_fill) == list(range(500))
     assert keys(after_resave) == [*range(250), *range(251, 500), 250]
@@ -286,6 +286,10 @@ def test_dots_cap_and_recency(tmp_path, p):
     assert keys(after_new) == [*range(1, 250), *range(251, 500), 250, 500]
     assert keys(after_new)[0] == 1 and 0 not in keys(after_new)
     assert all(dot["j"] == 0 for dot in after_new)
+    # A dot is keyed by (i, j): a sibling sharing i is a new dot, not a re-save.
+    pairs = [(dot["i"], dot["j"]) for dot in after_sibling]
+    assert pairs[-3:] == [(250, 0), (500, 0), (250, 1)]
+    assert pairs == [(i, 0) for i in keys(after_new)[1:]] + [(250, 1)]
 
 
 def _dots(pairs: list[tuple[int, int]]) -> list[dict]:
@@ -313,8 +317,8 @@ def test_dot_states_follow_the_clocks(tmp_path, p):
     ]
 
 
-def _saved(text: dict, **values: object) -> str:
-    return text.format(**values)
+def _saved(template: str, **values: object) -> str:
+    return template.format(**values)
 
 
 T = WIDGET_TEXT
