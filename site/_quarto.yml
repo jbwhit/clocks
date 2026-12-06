@@ -5,6 +5,7 @@ project:
   resources:
     - "media/*.mp4"
     - "media/*.png"
+    - "match-clocks.js"
   render:
     - "*.qmd"
     - "story/*.qmd"

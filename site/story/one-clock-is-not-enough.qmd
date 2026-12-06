@@ -10,6 +10,37 @@ then fix the potential where the clock sits. Suppose, then, that
 one clock runs slow by an exactly known amount, and a single hidden mass is
 the cause. Near and light, or far and heavy?
 
+## Match the clocks
+
+Before reading on, try it. Here the clocks sit at x = -5, 0 and 5, each one
+unit to the side of the line the mass lies on. Each clock has a target rate:
+the rate the hidden mass gives it, without noise. A real reading is that rate
+plus random noise whose standard deviation is the
+[observation noise σ](../method/notation-and-glossary.qmd#term-sigma-obs), a
+typical size rather than a bound: a single reading can land farther than σ
+from the rate.
+
+Below, you place a candidate mass on the line. For each clock, the
+interactive draws a bar: the rate your guess predicts minus that clock's
+target, in units of σ. A shaded band of ±1σ marks what counts as close, and
+a guess fits when at least one clock is in use and the bar of every clock in
+use lies inside the band. Some guesses are outside the model: a mass too heavy
+for its distance from any of the three clocks would push that clock past the
+[weak-field limit](../method/notation-and-glossary.qmd#term-weak-field), and
+the model refuses such a world even when that clock is not in use.
+
+```{python}
+#| echo: false
+#| output: asis
+from pathlib import Path
+
+from clocks._match_clocks import match_clocks_block
+from clocks.viz import load_replay
+
+# A cell runs in its page's directory: the archive is two levels up.
+print(match_clocks_block(load_replay(Path("../../assets/replays/demo_1d.npz"))))
+```
+
 ## Two worlds, one reading
 
 In the model, a point mass $M$ at distance $r$ contributes $\Phi = -M/r$ to the
@@ -73,7 +104,8 @@ distance from both, and they share its rate.
 The twin is one example. Every world with the truth's ratio at the centre
 clock predicts the same rate there, so the real question is which worlds the
 clocks leave standing. The figure answers it for the first noisy reading in
-the demo's archive.
+the demo's archive. It is the question the interactive above asked, now put to
+that noisy reading rather than to the noise-free target rates.
 
 Before any reading, the model allows every world in the demo's box of
 positions and masses, except those that would push any of the three clocks

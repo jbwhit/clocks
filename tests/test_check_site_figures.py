@@ -48,6 +48,7 @@ from matplotlib import image as mpimg
 from PIL import Image
 
 from clocks._demos import demo_2d
+from clocks._match_clocks import match_clocks_block
 from clocks._replay import load_replay, save_replay
 from clocks._style import palette
 from clocks._video import EncoderNotFound, find_encoder
@@ -1971,3 +1972,346 @@ def test_main_passes_a_covered_site(
     assert (
         capsys.readouterr().out == "Figure contract OK: 1 pages, 1 figures checked.\n"
     )
+
+
+# --- Match the clocks: page 2's interactive (`_match_clocks_failures`) -------
+
+MC_PAGE = "story/one-clock-is-not-enough.html"
+_MC_ROOT = Path(__file__).resolve().parents[1]
+_MC_SCRIPT = _MC_ROOT / "site" / "match-clocks.js"
+# The introduction as Pandoc renders it: links reduced to anchors, lines
+# broken where the source breaks them, and typographic apostrophes.
+_MC_INTRO = """\
+<p>Before reading on, try it. Here the clocks sit at x = -5, 0 and 5, each one
+unit to the side of the line the mass lies on. Each clock has a target rate:
+the rate the hidden mass gives it, without noise. A real reading is that rate
+plus random noise whose standard deviation is the
+<a href="../method/notation-and-glossary.html#term-sigma-obs">observation noise
+σ</a>, a typical size rather than a bound: a single reading can land farther
+than σ from the rate.</p>
+<p>Below, you place a candidate mass on the line. For each clock, the
+interactive draws a bar: the rate your guess predicts minus that clock’s
+target, in units of σ. A shaded band of ±1σ marks what counts as close, and
+a guess fits when at least one clock is in use and the bar of every clock in
+use lies inside the band. Some guesses are outside the model: a mass too heavy
+for its distance from any of the three clocks would push that clock past the
+<a href="../method/notation-and-glossary.html#term-weak-field">weak-field
+limit</a>, and the model refuses such a world even when that clock is not in
+use.</p>
+"""
+_MC_BRIDGE = """\
+<p>The twin is one example. The figure answers it for the first noisy reading
+in the demo’s archive. It is the question the interactive above asked, now put
+to that noisy reading rather than to the noise-free target rates.</p>
+"""
+_MC_IMAGE = '<p><img src="figure.png" width="750" height="420"></p>\n'
+_MC_NOTE = "<noscript><p id"
+_MC_TAG = '<script src="../match-clocks.js" defer></script>'
+
+
+def _mc_widget() -> str:
+    """The real block's HTML, the ``{=html}`` fence lines dropped."""
+    demo = load_replay(_MC_ROOT / "assets" / "replays" / "demo_1d.npz")
+    lines = match_clocks_block(demo).splitlines()
+    assert lines[0] == "```{=html}" and lines[-1] == "```"
+    return "\n".join(lines[1:-1])
+
+
+_MC_WIDGET = _mc_widget()
+# The root: from its start tag to the end tag before the no-JavaScript note.
+_MC_ROOT_HTML = _MC_WIDGET[: _MC_WIDGET.index(f"\n{_MC_NOTE}")]
+
+
+def _mc_part(pattern: str) -> str:
+    """The one part of the widget's HTML that ``pattern`` matches."""
+    (part,) = re.findall(pattern, _MC_WIDGET, re.S)
+    return part
+
+
+_MC_DATA_HTML = _mc_part(r'<script type="application/json"[^>]*>.*?</script>')
+_MC_NOTE_HTML = _mc_part(r"<noscript>.*?</noscript>")
+_MC_EXAMPLE = _mc_part(r'<h3 class="mc-heading">.*?mc-invite">[^<]*</p>')
+_MC_SLIDERS = _mc_part(r'<div class="mc-sliders">.*?</div>')
+_MC_WORLDS = '<section id="which-worlds-survive" class="level2">'
+
+MC_PASSING_PAGE = (
+    "<!DOCTYPE html>\n<html><head><title>One Clock Is Not Enough</title></head>\n"
+    '<body><main class="content" id="quarto-document-content">\n'
+    "<p>The last page ended with one number per clock.</p>\n"
+    '<section id="match-the-clocks" class="level2">\n'
+    '<h2 class="anchored" data-anchor-id="match-the-clocks">Match the clocks</h2>\n'
+    f'{_MC_INTRO}<div class="cell">\n{_MC_WIDGET}\n</div>\n</section>\n'
+    f"{_MC_WORLDS}\n"
+    '<h2 class="anchored" data-anchor-id="which-worlds-survive">'
+    "Which worlds survive</h2>\n"
+    f"{_MC_BRIDGE}{_MC_IMAGE}</section>\n</main></body></html>\n"
+)
+
+
+def _mc_with(old: str, new: str, page: str = MC_PASSING_PAGE) -> str:
+    """The page with its one copy of ``old`` replaced by ``new``."""
+    assert page.count(old) == 1, old
+    return page.replace(old, new)
+
+
+def _mc_moved(part: str, before: str, page: str = MC_PASSING_PAGE) -> str:
+    """The page with its one copy of ``part`` cut and put before ``before``."""
+    return _mc_with(before, part + before, _mc_with(part, "", page))
+
+
+def _mc_site(tmp_path: Path, page: str, script: bytes | None = None) -> Path:
+    """Write an output directory holding page 2 and the widget's script."""
+    path = tmp_path / MC_PAGE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(page, encoding="utf-8")
+    if script is None:
+        shutil.copyfile(_MC_SCRIPT, tmp_path / "match-clocks.js")
+    else:
+        (tmp_path / "match-clocks.js").write_bytes(script)
+    return path
+
+
+def _mc_rules(failures: list[str]) -> set[str]:
+    """The rules the failures name: each message is "<page>: match-clocks <rule>: …"."""
+    rules = set()
+    for failure in failures:
+        match = re.match(rf"{re.escape(MC_PAGE)}: match-clocks (\w+): ", failure)
+        assert match is not None, failure
+        rules.add(match.group(1))
+    return rules
+
+
+def _mc_failures(tmp_path: Path, page: str, script: bytes | None = None) -> list[str]:
+    path = _mc_site(tmp_path, page, script)
+    return check_site_figures._match_clocks_failures(MC_PAGE, path, tmp_path)
+
+
+def test_match_clocks_passing_page(tmp_path: Path) -> None:
+    assert _mc_failures(tmp_path, MC_PASSING_PAGE) == []
+
+
+def test_match_clocks_prose_is_the_rendered_introduction() -> None:
+    """The pinned sentences are the passing fixture's, in its typography."""
+    prose = check_site_figures.MATCH_CLOCKS_PROSE
+    assert len(prose) == 9
+    assert prose[5] == (
+        "For each clock, the interactive draws a bar: the rate your guess predicts "
+        "minus that clock’s target, in units of σ."
+    )
+    assert prose[8] == (
+        "It is the question the interactive above asked, now put to that noisy "
+        "reading rather than to the noise-free target rates."
+    )
+
+
+def test_match_clocks_checks_only_page_2(tmp_path: Path) -> None:
+    path = _mc_site(tmp_path, "<html><body></body></html>")
+    assert check_site_figures._match_clocks_failures(PAGE, path, tmp_path) == []
+
+
+def _mc_cases() -> list[object]:
+    """(page or (page, script bytes), the rules its failures must name)."""
+    example, sliders = _MC_EXAMPLE, _MC_SLIDERS
+    root_start = '<div id="match-clocks" class="mc" hidden>'
+    cases = {
+        # 1: the section and its heading
+        "section-missing": (
+            _mc_with('<section id="match-the-clocks"', '<section id="match-a-clock"'),
+            {"section", "root", "note", "prose"},
+        ),
+        "section-heading": (
+            _mc_with("Match the clocks</h2>", "Match a clock</h2>"),
+            {"section"},
+        ),
+        # 2: the root
+        "root-twice": (
+            _mc_with(_MC_WORLDS, f'<div id="match-clocks" hidden></div>\n{_MC_WORLDS}'),
+            {"root"},
+        ),
+        "root-not-a-div": (
+            _mc_with(
+                _MC_ROOT_HTML,
+                "<section" + _MC_ROOT_HTML[4:-6] + "</section>",
+            ),
+            {"root"},
+        ),
+        "root-not-hidden": (
+            _mc_with(root_start, '<div id="match-clocks" class="mc">'),
+            {"root"},
+        ),
+        "root-outside-the-section": (
+            _mc_moved(_MC_ROOT_HTML, _MC_WORLDS),
+            {"root"},
+        ),
+        # 3: the controls and the worked example
+        "example-hidden-in-the-root": (
+            _mc_with(example, f"<div hidden>{example}</div>"),
+            {"controls"},
+        ),
+        "example-only-in-the-payload": (_mc_with(example, ""), {"controls"}),
+        "root-in-a-hidden-div": (
+            _mc_with(_MC_ROOT_HTML, f"<div hidden>{_MC_ROOT_HTML}</div>"),
+            {"controls"},
+        ),
+        "sliders-hidden-in-the-root": (
+            _mc_with(sliders, f"<div hidden>{sliders}</div>"),
+            {"controls"},
+        ),
+        "status-missing": (
+            _mc_with(' role="status"', ""),
+            {"controls"},
+        ),
+        "a-show-me-button-missing": (
+            _mc_with('aria-label="Show me step 2"', 'aria-label="Show me"'),
+            {"controls"},
+        ),
+        # 4: the data element
+        "data-id-twice": (
+            _mc_with("<title>", '<meta id="match-clocks-data"><title>'),
+            {"data"},
+        ),
+        "data-not-json-typed": (
+            _mc_with('type="application/json" id', 'type="text/plain" id'),
+            {"data"},
+        ),
+        "data-outside-the-root": (
+            _mc_moved(_MC_DATA_HTML, _MC_TAG),
+            {"data"},
+        ),
+        # 5: the payload
+        "payload-does-not-parse": (
+            _mc_with(_MC_DATA_HTML, _MC_DATA_HTML.replace('"sigma": ', '"sigma" ')),
+            {"payload"},
+        ),
+        "payload-differs": (
+            _mc_with('"sigma": 0.005', '"sigma": 0.006'),
+            {"payload"},
+        ),
+        # 6: the script
+        "script-twice": (
+            _mc_with("<title>", '<script src="../match-clocks.js"></script><title>'),
+            {"script"},
+        ),
+        "script-in-a-template": (
+            _mc_with(_MC_TAG, f"<template>{_MC_TAG}</template>"),
+            {"script"},
+        ),
+        "script-in-a-noscript": (
+            _mc_with(_MC_TAG, f"<noscript>{_MC_TAG}</noscript>"),
+            {"script"},
+        ),
+        "script-json-typed": (
+            _mc_with(
+                _MC_TAG, _MC_TAG.replace("<script ", '<script type="application/json" ')
+            ),
+            {"script"},
+        ),
+        "script-a-module": (
+            _mc_with(_MC_TAG, _MC_TAG.replace("<script ", '<script type="module" ')),
+            {"script"},
+        ),
+        "script-nomodule": (
+            _mc_with(_MC_TAG, _MC_TAG.replace(" defer", " defer nomodule")),
+            {"script"},
+        ),
+        "script-other-src": (
+            _mc_with(
+                _MC_TAG, _MC_TAG.replace("../match-clocks.js", "/match-clocks.js")
+            ),
+            {"script"},
+        ),
+        "script-file-differs": (
+            (MC_PASSING_PAGE, _MC_SCRIPT.read_bytes() + b"\n"),
+            {"script"},
+        ),
+        # 7: the no-JavaScript note
+        "note-in-a-hidden-div": (
+            _mc_with(_MC_NOTE_HTML, f"<div hidden>{_MC_NOTE_HTML}</div>"),
+            {"note"},
+        ),
+        "note-noscript-hidden": (
+            _mc_with("<noscript><p", "<noscript hidden><p"),
+            {"note"},
+        ),
+        "note-text-differs": (
+            _mc_with(
+                _MC_NOTE_HTML, _MC_NOTE_HTML.replace("further down,", "further on,")
+            ),
+            {"note"},
+        ),
+        "note-not-a-paragraph": (
+            _mc_with(
+                _MC_NOTE_HTML,
+                _MC_NOTE_HTML.replace("<p ", "<div ").replace("</p>", "</div>"),
+            ),
+            {"note"},
+        ),
+        "note-in-the-root": (
+            _mc_with(
+                f"{_MC_ROOT_HTML}\n{_MC_NOTE_HTML}",
+                f"{_MC_ROOT_HTML.removesuffix('</div>')}{_MC_NOTE_HTML}</div>",
+            ),
+            {"note"},
+        ),
+        "note-outside-the-section": (
+            _mc_moved(_MC_NOTE_HTML, _MC_WORLDS),
+            {"note"},
+        ),
+        "note-twice": (
+            _mc_with(_MC_WORLDS, f'<p id="match-clocks-note"></p>{_MC_WORLDS}'),
+            {"note"},
+        ),
+        # 8: the prose
+        "image-before-the-bridge": (
+            _mc_moved(_MC_IMAGE, _MC_BRIDGE),
+            {"prose"},
+        ),
+        "bridge-missing": (
+            _mc_with("now put\nto that noisy", "now put\nto the noisy"),
+            {"prose"},
+        ),
+        "straight-apostrophe": (
+            _mc_with("that clock’s", "that clock's"),
+            {"prose"},
+        ),
+        "introduction-after-the-root": (
+            _mc_moved(_MC_INTRO, "</div>\n</section>"),
+            {"prose"},
+        ),
+        "introduction-sentence-hidden": (
+            _mc_with(
+                "Before reading on, try it.",
+                "<span hidden>Before reading on, try it.</span>",
+            ),
+            {"prose"},
+        ),
+    }
+    return [pytest.param(page, rules, id=name) for name, (page, rules) in cases.items()]
+
+
+@pytest.mark.parametrize(("page", "rules"), _mc_cases())
+def test_match_clocks_failure(
+    tmp_path: Path, page: str | tuple[str, bytes], rules: set[str]
+) -> None:
+    """Each fixture alters one thing; its failures name exactly these rules."""
+    text, script = page if isinstance(page, tuple) else (page, None)
+    assert _mc_rules(_mc_failures(tmp_path, text, script)) == rules
+
+
+def test_match_clocks_script_file_missing(tmp_path: Path) -> None:
+    path = _mc_site(tmp_path, MC_PASSING_PAGE)
+    (tmp_path / "match-clocks.js").unlink()
+    failures = check_site_figures._match_clocks_failures(MC_PAGE, path, tmp_path)
+    assert _mc_rules(failures) == {"script"}
+
+
+def test_match_clocks_payload_that_does_not_parse_is_a_message(tmp_path: Path) -> None:
+    page = _mc_with(_MC_DATA_HTML, _MC_DATA_HTML.replace('"sigma": ', '"sigma" '))
+    (failure,) = _mc_failures(tmp_path, page)
+    assert "does not parse" in failure
+
+
+def test_match_clocks_check_is_wired(tmp_path: Path) -> None:
+    path = _mc_site(tmp_path, _mc_with(_MC_ROOT_HTML, ""))
+    failures = check_site_figures._page_failures(MC_PAGE, path, (), tmp_path, None)
+    assert any(f.startswith(f"{MC_PAGE}: match-clocks root: ") for f in failures)
