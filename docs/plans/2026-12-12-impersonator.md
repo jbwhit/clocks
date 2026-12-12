@@ -45,26 +45,35 @@ Revision 5 takes in Codex's plan round 4 on revision 4. Every round-3 finding wa
 
 Revision 6 folds in the two Minor findings of Codex's plan round 5, which approved revision 5 as SOUND ENOUGH TO IMPLEMENT. Task 3's test selection now includes the generic artist check, and Task 2's light-mass cases also pin the printed total.
 
+Revision 7 takes in a Fable review of revision 6, with the coordinator's rulings, and follows spec revision 5. Task numbers in the notes above are the old ones. The changes:
+
+- The remedy paragraph no longer counts equations against unknowns. No number of clocks settles two masses against three, because a near-split matches any clocks as closely as you like (measured at fifteen clocks). The page now says more clocks rule out impersonators whose masses stand far apart, and links to "Occam's razor, automatic" for the near-split. The copy test binds "close to the left mass" and the two left masses' spacing (Task 4).
+- The paragraph comparing the masses now contrasts the world with that near-split, and the copy test binds "together weigh nearly as much" (Task 4).
+- The page-4 sentence says "on a one-dimensional track" (Task 4).
+- The legend moves to the upper right, clear of the left cluster, and the render task checks that cluster by eye (Tasks 3 and 6).
+- The band uses the site's band style, `belief` at alpha 0.2, and the generic opacity check names it as the one translucent artist (Task 3).
+- For simplicity, the rendered section-scoped prose check and its tests are cut (old Task 4); placement is pinned at source. The encoding test no longer pins marker sizes or z-orders. Tasks are renumbered: old Tasks 5, 6 and 7 are now 4, 5 and 6.
+
 **Goal:** Add a section to page 7, "How Many Masses?", showing that a three-mass world reproduces the two-mass truth's noise-free rates at the demo's five clocks, and that a sixth clock at x = -2.25 tells the two apart.
 
 **Architecture:**
 - A new private module, `src/clocks/_impersonator.py`, solves the demo's five equations by Newton's method. The lightest mass is fixed and the start is fixed.
 - The module refuses any world that fails the spec's checks, and returns one `Impersonator` object. That object feeds the figure and every computed sentence.
 - Page 7 gains a section built from that object.
-- The rendered-site checks gain the new figure, its alt text and the computed sentences. A new section-scoped check pins those sentences before and after the new figure.
+- The rendered-site checks gain the new figure, its alt text and the computed sentences, in order. Their placement around the figure is pinned at source, by the page's cell-order test and a pin of the section's six blocks.
 
 **Tech Stack:** Python 3.12+ with numpy and matplotlib (uv only), pytest, Quarto 1.11.9.
 
-**Spec:** `docs/plans/2026-12-12-impersonator-design.md`, revision 3. Read it in full before any task. It binds: where this plan and the spec differ, the spec wins.
+**Spec:** `docs/plans/2026-12-12-impersonator-design.md`, revision 5. Read it in full before any task. It binds: where this plan and the spec differ, the spec wins.
 
 ## Global Constraints
 
-- Every number in the new section comes from code run at build time, through a sentence function that reads the one `Impersonator` object the figure draws. The new section's fixed copy, the caption and the alt text hold no digit. Count words naming the models and clocks (two, three, four masses; five, six clocks) are words, and Task 5's copy test binds them to the setup.
+- Every number in the new section comes from code run at build time, through a sentence function that reads the one `Impersonator` object the figure draws. The new section's fixed copy, the caption and the alt text hold no digit. Count words naming the models and clocks (two and three masses; five and six clocks) are words, and Task 4's copy test binds them to the setup.
 - The page's existing literals and sentences on page 7 are untouched (`tests/test_site_figure_style.py`, the `PROSE_NUMBERS` rows for page 7, `CLOSING_SENTENCE`).
 - Banned claims:
   - The page never calls the three-mass world an exact split.
   - It never says the filter was run with six clocks, or that it would settle two masses against three.
-  - It never says that six clocks rule out every three-mass world.
+  - It never says that more clocks rule out every impersonator. It says the opposite: no number of clocks settles two masses against three, because a near-split matches any clocks as closely as you like.
   - It never presents this world as the reason the runs tie or lean.
 - The phrase "exact posterior" stays read exactly once on page 7 (`test_page_7_new_prose_makes_no_exact_claim`), and `FORBIDDEN_PHRASES` stays unread.
 - Measured values, from spec revision 3 and re-measured for this plan:
@@ -74,6 +83,7 @@ Revision 6 folds in the two Minor findings of Codex's plan round 5, which approv
   - prior box x ∈ [-8, 8], M ∈ [0.005, 0.15];
   - the solved world: masses 0.01000000, 0.03452028 and 0.03007771 at x = -2.67444159, -1.81902173 and 3.01136096;
   - total mass 0.07459799;
+  - the two left masses stand 0.855 apart, and together weigh 0.04452, against the truth's 0.045;
   - separation at -2.25: +5.167714 standard errors;
   - at -3.5: -0.743540;
   - with the first true mass at 0.043: +5.280869;
@@ -81,7 +91,7 @@ Revision 6 folds in the two Minor findings of Codex's plan round 5, which approv
 - The standard error is σ/√n_observations: 5.59e-4 for the demo.
 - "Gap" means the three-mass world's noise-free rate minus the truth's, divided by the standard error. It is signed, never `abs`.
 - Computed sentences use a typographic apostrophe (’) and an ASCII hyphen-minus for negative numbers, like the existing sentence functions.
-- `_impersonator.py` takes no literal colour. Colours come from the `Palette` passed in (`colors.ink`, `truth`, `belief_alt`, `threshold`, `grid`, `muted`). The only string allowed as a colour is `"none"`, for a hollow marker.
+- `_impersonator.py` takes no literal colour. Colours come from the `Palette` passed in: `colors.ink`, `truth`, `belief_alt` and `threshold`, and `belief` for the band, through `clocks._figures._band_style`. The only string allowed as a colour is `"none"`, for a hollow marker.
 - No local absolute paths, names or emails go in any committed file. The repository is public.
 - Use `uv` only: `uv run pytest`, `uv run ruff …`, `uv run --frozen python scripts/…`. Never run bare `python` or `pip`.
 - Commits:
@@ -123,10 +133,10 @@ These are the five input classes the spec implies but its tests do not name, mos
 |---|---|---|
 | `src/clocks/_impersonator.py` (new) | setup, solve, checks, gaps (1); sentences (2); figure (3) | 1-3 |
 | `tests/test_impersonator.py` (new) | unit tests for all of the above | 1-3 |
-| `tests/test_site_figure_style.py` | drawing-module and private-builder registration (3); page-7 pins (5) | 3, 5 |
-| `scripts/check_site_figures.py`, `tests/test_check_site_figures.py`, `tests/_rendered_claims.py` | section-scoped prose check (4); page-7 manifests and fixtures (5) | 4, 5 |
-| `site/story/how-many-masses.qmd`, `tests/_page_7_sentences.py`, `scripts/check_site_links.py`, `tests/test_generated_assets.py` | the section, its fixtures, its link, the plot inventory | 5 |
-| `site/reproduce/reproducibility.qmd`, `tests/test_generated_assets.py` | provenance of the new figure | 6 |
+| `tests/test_site_figure_style.py` | drawing-module and private-builder registration (3); page-7 pins (4) | 3, 4 |
+| `scripts/check_site_figures.py`, `tests/test_check_site_figures.py` | page-7 manifests and fixtures | 4 |
+| `site/story/how-many-masses.qmd`, `tests/_page_7_sentences.py`, `scripts/check_site_links.py`, `tests/test_generated_assets.py` | the section, its fixtures, its link, the plot inventory | 4 |
+| `site/reproduce/reproducibility.qmd`, `tests/test_generated_assets.py` | provenance of the new figure | 5 |
 
 ---
 
@@ -429,7 +439,7 @@ Expected: all pass.
   | `impersonator-stems` | `vlines` from 0 to each solved mass | `linestyles="dashed"`, `belief_alt` |
   | `impersonator-masses` | `Line2D` marks at the stem tops | `"D"`, markersize 9, `markerfacecolor="none"`, markeredgewidth 1.5, `belief_alt`, zorder 4 |
 
-  Its axes: xlim is `prior_ranges[0]` and ylim is (0, 1.15 × the largest mass of either world). The x label is "position along the track" and the y label is "mass". The legend sits in the upper left.
+  Its axes: xlim is `prior_ranges[0]` and ylim is (0, 1.15 × the largest mass of either world). The x label is "position along the track" and the y label is "mass". The legend, one entry for each world's mass marker, sits in the upper right (`loc="upper right"`). The upper left would cross the left cluster: the truth's stem at x = -2 reaches 87% of the panel's height. Measured with that legend at the shipped size, its box spans x 0.49 to 7.67 and mass 0.0447 to 0.0508, clear of the left cluster (x ≤ -1.8) and above the right-hand pair (mass 0.030).
 
   The overlap treatment for the right-hand masses, about 0.011 apart (`_blob_figures.py` is the precedent): the solved world's marker is a hollow diamond drawn above the truth's smaller filled circle, so both stay visible.
 
@@ -437,7 +447,7 @@ Expected: all pass.
 
   | gid | artist | look |
   |---|---|---|
-  | `band` | `fill_between(prior x range, -1, 1)` | `grid`, zorder 0 |
+  | `band` | `fill_between(prior x range, -1, 1, **_band_style(colors))`, `_band_style` imported from `clocks._figures` | the site's band: `belief` at alpha 0.2, linewidth 0; zorder 0 |
   | `zero` | `axhline(0)` | `threshold`, dashed |
   | `gaps` | `Line2D` marks: the five clocks' (x, gap) | filled squares, `ink`, zorder 3 |
   | `gap-sixth` | `Line2D` marks: (sixth, gaps[5]) | open square, edge `ink`, zorder 3 |
@@ -476,11 +486,12 @@ Expected: all pass.
     - Every marks artist has `get_markevery() is None`, so no marker is dropped while its coordinates stay.
     - `clocks` and `gaps`: marker `"s"`, face `colors.ink`.
     - `sixth-clock` and `gap-sixth`: marker `"s"`, face `"none"`, edge `colors.ink`, edge width > 0.
-    - `truth-masses`: marker `"o"`, face `colors.truth`, size 5, zorder 3.
-    - `impersonator-masses`: marker `"D"`, face `"none"`, edge `colors.belief_alt`, edge width 1.5, size 9, zorder 4.
+    - `truth-masses`: marker `"o"`, face `colors.truth`.
+    - `impersonator-masses`: marker `"D"`, face `"none"`, edge `colors.belief_alt`, edge width > 0.
+    - Marker sizes and z-orders are not pinned. The caption names shape, fill, and solid against dashed; those are what the test asserts.
     - `truth-stems` is solid in `colors.truth`. `impersonator-stems` is dashed in `colors.belief_alt`: its linestyle dash pattern is not `None`, and the truth's is.
     - For each stem set, `get_linewidths()` has length 1 or one entry per segment, and every entry is > 0. `set_linewidths([1.8, 1.8, 0])` fails.
-    - `band`: face colour, as hex, equals `colors.grid`. A background-coloured band fails.
+    - `band`: face colour, as hex, equals `colors.belief`, as `_band_style` gives it. Measured: `#1a6fa3` in light, `#4595cf` in dark. A background-coloured band fails.
     - `zero`: colour `colors.threshold`, dashed.
 
     Compare colours with `matplotlib.colors.to_hex`.
@@ -490,12 +501,13 @@ Expected: all pass.
       - For a `Line2D`: `"line"`, from `get_color()`, when its linestyle draws; `"face"`, from `get_markerfacecolor()`, when it has a marker; `"edge"`, from `get_markeredgecolor()`, when it has a marker and an edge width > 0.
       - For a `Collection`: `"face"`, from `to_rgba_array(get_facecolor())`; `"edge"`, from `to_rgba_array(get_edgecolor())`, when any linewidth is > 0.
     - `HOLLOW = {("sixth-clock", "face"), ("gap-sixth", "face"), ("impersonator-masses", "face")}` lists the faces that are hollow by design. Those must have alpha 0. The stems' `LineCollection` draws no face: its face rows are empty.
-    - Every other drawn part of every listed artist has alpha 1.0 in every row. The artist's own `get_alpha()` is `None` or 1.0.
+    - `TRANSLUCENT = {"band": _band_style(colors)["alpha"]}`, which is 0.2, names the one translucent artist, the site's band convention. The band's face rows and its own `get_alpha()` must equal exactly that alpha. Measured: face alpha 0.2, `get_alpha()` 0.2 and linewidth 0, so it draws no edge.
+    - Every other drawn part of every other listed artist has alpha 1.0 in every row, and the artist's own `get_alpha()` is `None` or 1.0.
     - Transform: every listed artist's `get_transform()` is its own axes' `transData`, by identity. `OTHER_TRANSFORMS = {"zero": "yaxis"}` is the one listed exception. `axhline` draws in `get_yaxis_transform()` (measured), and `zero` must be exactly that.
     - This one check kills these mutants, each of which earlier rounds found survived the per-artist tests:
       - `set_alpha(1e-9)` on `clocks`, `sixth-clock`, `gaps`, `gap-sixth`, `truth-masses` or `impersonator-masses` (six mutants; Codex measured zero changed pixels for the five it tried, all but `truth-masses`);
       - a stem colour list with alpha 0 on one segment;
-      - a band with alpha 1e-9;
+      - a band with alpha 1e-9, or with any alpha other than the band style's;
       - `band.set_transform(right.get_xaxis_transform())`, which keeps the band's path, perimeter order, corners, colour and opacity, yet shades the whole panel.
   - `test_the_figure_uses_only_the_palette[light|dark]`: `off_palette(fig, colors) == set()`.
 
@@ -521,89 +533,7 @@ Expected: all pass, including `test_library_drawing_code_has_no_unstyled_colour[
 
 ---
 
-### Task 4: A section-scoped prose check
-
-The spec requires the new sentences' place relative to the new figure to be pinned. `_prose_failures` reads order alone, so moving every sentence above the figure would pass it. This task adds the general mechanism, tested on a synthetic page. Task 5 adds page 7's entry.
-
-**Files:**
-- Modify: `scripts/check_site_figures.py`
-- Modify: `tests/test_check_site_figures.py`
-- Modify: `tests/_rendered_claims.py`
-
-**Interfaces:**
-- Produces, in `check_site_figures`:
-  - `class SectionProse(NamedTuple)`, with these fields:
-    - `section: str`, the id of a `<section>`;
-    - `figure: int`, the 1-based ordinal of the section's plot in the page's `EXPECTED_FIGURES` entry, clips counted;
-    - `before: tuple[re.Pattern[str], ...]`;
-    - `after: tuple[re.Pattern[str], ...]`.
-  - `EXPECTED_SECTION_PROSE: dict[str, SectionProse] = {}`. Task 5 fills it.
-  - `_section_prose_failures(page: str, path: Path) -> list[str]`, called from `_page_failures` after `_prose_failures`. It parses the page with `_MatchClocksParser`:
-    - The page's *wrappers* are its elements whose class list holds `light-content` or `dark-content` and that have no such ancestor, in document order. This differs from `_FigureParser.themed`, which also lists nested wrappers and marks them nested. A nested plot wrapper is already a failure in `_figure_list_failures`, so on a page that passes the figure checks the two lists agree. A clip's two videos count as wrappers here too.
-    - If their number is not twice the number of figures in `EXPECTED_FIGURES[page]`, it returns `[]`, because `_figure_list_failures` already reports the miscount. Otherwise figure n's wrappers are `wrappers[2n − 2]` and `wrappers[2n − 1]`.
-    - It never looks for an `img`. A wrapper without one is still a wrapper, so a missing image is reported only by the existing `_image_failures` ("expected 1 image, found 0"), and nothing here can raise an `IndexError`.
-    - It finds the one `<section>` with the id, and requires both of figure n's wrappers inside it. If either is outside, it returns that one failure and reads no prose.
-    - The *before* text is the shown `<p>` text of the section that comes before figure n's first wrapper.
-    - The *after* text is the shown `<p>` text of the section that comes after figure n's last wrapper: at a later position, and not inside that wrapper.
-    - In both, a text chunk with a themed ancestor (any `light-content` or `dark-content` element, at any depth) leaves a gap. So no sentence counts if a reader of one theme alone would see it. The helper `_section_text(parser, section, *, before=None, after=None) -> str` does this; it whitespace-folds like `_paragraph_text`. `_paragraph_text` is unchanged.
-    - It reads `before` in order in the before text and `after` in order in the after text, and reports only the first missing pattern on each side. Its failures:
-      - `f"{page}: section#{id}: expected one <section> with this id, found {n}"`;
-      - `f"{page}: section#{id}: figure {n} is not inside it"`;
-      - `f"{page}: section#{id}: prose {k} not found in order before its figure"`;
-      - `f"{page}: section#{id}: prose {k} not found in order after its figure"`.
-
-      Here k counts `before` and then `after` from 1.
-  - `_manifest_failures` also lists `("EXPECTED_SECTION_PROSE", EXPECTED_SECTION_PROSE)`.
-  - The module docstring gains a paragraph on the new check, next to the `EXPECTED_PROSE` one: what it reads, where, which figure it is bound to, and that themed text counts for neither side.
-
-- [ ] **Step 1: Write the failing tests** in `tests/test_check_site_figures.py`:
-  - In the autouse fixture `one_expected_page`, also patch `EXPECTED_SECTION_PROSE` to `{}`.
-  - Capture `REAL_SECTION_PROSE = check_site_figures.EXPECTED_SECTION_PROSE`, the whole dictionary, beside `REAL_PROSE`, before any patch. Task 5 indexes it when its fixture runs.
-  - Make `tests/_rendered_claims.py`'s manifest patch, beside the `EXPECTED_PROSE` line, also set `EXPECTED_SECTION_PROSE` to `{}`.
-  - Add `"EXPECTED_SECTION_PROSE"` to the parameters of `test_a_page_missing_from_the_figure_manifest`.
-  - Add a synthetic fixture on `PAGE` with three plots, `_set_manifest(monkeypatch, (Fig("plot", 420),) * 3)`, and the manifest `{PAGE: SectionProse("s", 2, (re.compile(r"Before\."),), (re.compile(r"After one\."), re.compile(r"After two\.")))}`.
-    - Its page is `{plot 1 light}{plot 1 dark}<section id="s"><h2>S</h2><p>Before.</p>{plot 2 light}{plot 2 dark}<p>After one. After two.</p></section>{plot 3 light}{plot 3 dark}`, with the wrappers from `_pair`.
-    - The target is figure 2 of 3, so an implementation that always takes the last pair fails the in-place case.
-
-    Then add these tests:
-    - `test_section_prose_in_place_passes` → `OK`.
-    - `test_section_prose_moved_above_the_figure`: "After one. After two." go into the first paragraph → `[f"{PAGE}: section#s: prose 2 not found in order after its figure"]`.
-    - `test_section_prose_between_the_renderings`: the paragraph goes between plot 2's light and dark wrappers → prose 2, after. The figure checks still pass.
-    - `test_section_prose_inside_the_dark_wrapper`: the paragraph goes inside plot 2's dark wrapper, after its image → prose 2, after.
-    - `test_section_prose_after_an_unthemed_image`: a bare `<p><img src="x.png" alt=""></p>` goes before "After one. After two.", and both go above plot 2 → prose 2, after.
-    - `test_section_prose_around_the_wrong_figure`: the section holds plot 3 with the sentences around it, and plot 2 comes before `<section>` → exactly `[f"{PAGE}: section#s: figure 2 is not inside it"]`.
-    - `test_section_prose_after_sentences_reversed`: the after paragraph reads "After two. After one." → prose 3, after. This kills searching each pattern from the start of the text.
-    - `test_section_prose_before_sentence_in_a_themed_wrapper`:
-      - The section opens before plot 1, and "Before." sits inside plot 1's dark wrapper, after its image, with no other "Before." on the page.
-      - Expect prose 1, before. This kills a before-reader without the themed-ancestor exclusion.
-    - `test_section_prose_before_sentence_between_the_renderings`: "Before." sits between plot 2's light and dark wrappers → prose 1, before. This kills a before cutoff taken at the dark wrapper.
-    - `test_section_prose_after_sentences_in_a_later_wrapper`:
-      - The section also holds plot 3: `</section>` moves after plot 3's dark wrapper.
-      - The after paragraph sits inside plot 3's dark wrapper, after its image. The figure checks accept this arrangement.
-      - Expect prose 2, after. This kills an after-reader that excludes only the target's own wrappers instead of every themed ancestor.
-    - `test_section_prose_moved_below_the_figure`: "Before." goes after the figure → prose 1, before.
-    - `test_section_prose_outside_the_section`: "After two." goes in a `<p>` after `</section>` → prose 3, after.
-    - `test_section_prose_in_a_hidden_paragraph`: `<p hidden>After one. After two.</p>` → prose 2, after.
-    - `test_section_prose_needs_its_section`: the id is renamed → "expected one <section> with this id, found 0".
-    - `test_section_prose_with_a_missing_image`: plot 2's dark wrapper has no image. The failures are exactly the existing image diagnostic, `f"{PAGE}: figure 2 dark-content: expected 1 image, found 0"`, with no exception and no section failure.
-
-- [ ] **Step 2: Run them to see them fail**
-
-Run: `uv run pytest tests/test_check_site_figures.py -q -k "section_prose or missing_from_the_figure_manifest"`
-Expected: `AttributeError: … has no attribute 'SectionProse'` (or `EXPECTED_SECTION_PROSE`).
-
-- [ ] **Step 3: Implement the check**, as the Interfaces block specifies.
-
-- [ ] **Step 4: Run the checker suites**
-
-Run: `uv run pytest tests/test_check_site_figures.py tests/test_check_site_claims.py tests/test_check_site_copies.py -q`
-Expected: all pass.
-
-- [ ] **Step 5: Run the gate, then commit**, with the message "Check computed sentences in place around a section's figure".
-
----
-
-### Task 5: Page 7's new section and its contracts
+### Task 4: Page 7's new section and its contracts
 
 The page and its manifests change together: `test_manifest_matches_the_source`, `test_alt_manifest_is_each_pages_fig_alt` and `test_deploy_source_counts_add_up_to_each_pages_plots` each tie one to the other.
 
@@ -616,18 +546,16 @@ The page and its manifests change together: `test_manifest_matches_the_source`, 
 - Consumes:
   - Task 1's `demo_setup` and `impersonate`;
   - Task 2's four sentence functions;
-  - Task 3's `impersonator_figure`;
-  - Task 4's `SectionProse` and `EXPECTED_SECTION_PROSE`.
+  - Task 3's `impersonator_figure`.
 - Produces:
   - In `tests/_page_7_sentences.py`:
     - `shipped_impersonator() -> Impersonator`, which is `impersonate(demo_setup())`;
-    - `slower_impersonator() -> Impersonator`, which uses `sixth=-3.5`;
+    - `slower_impersonator() -> Impersonator`, which uses `sixth=-3.5`. Its one use is `SENTENCE_LISTS["three_counts"]`, so the sixth-clock pattern is shown to accept "slower" as well as "faster";
     - `sentences(one, two, replay, impersonator) -> list[str]`, which returns eleven sentences in rendered order: the seven as now, then counting, world, match and separation. Its docstring says eleven.
   - In `check_site_figures`, page 7's entries:
     - `EXPECTED_FIGURES` gains a third `Fig("plot", 420)`.
     - `EXPECTED_ALT` gains the alt string below.
-    - `EXPECTED_PROSE` gains `_COUNTING, _WORLD, _MATCH, _SIXTH`, for eleven in all.
-    - `EXPECTED_SECTION_PROSE` becomes `{"story/how-many-masses.html": SectionProse("a-third-world-that-fits-as-well", 4, (_COUNTING,), (_WORLD, _MATCH, _SIXTH))}`. Page 7's figures are plot, clip, plot, plot, so the impersonator is figure 4.
+    - `EXPECTED_PROSE` gains `_COUNTING, _WORLD, _MATCH, _SIXTH`, for eleven in all. Page 7's figures become plot, clip, plot, plot, so the impersonator is figure 4.
 
 The four patterns come next. `_X` is the existing `-?\d+(?:\.\d+)?`, and each pattern is anchored only by its text:
 
@@ -700,10 +628,10 @@ for theme in THEMES:
 
 `{python} world_sentence(impersonator)` `{python} match_sentence(impersonator)` `{python} separation_sentence(impersonator)`
 
-In place of the truth's left mass, the three-mass world has two lighter ones,
-one either side of it, and its right mass barely moves. So it is not the left
-mass cut in two: the masses add up to a different total, and the right one
-shifts too.
+In place of the truth's left mass, the three-mass world has two lighter ones
+that straddle it and together weigh nearly as much, and its right mass barely
+moves. This is not the near-split described above: these two masses stand
+well apart, and still match every reading.
 
 No set of readings from these five clocks can make either world fit better
 than the other: any dataset is as likely under one world as under the other.
@@ -714,14 +642,15 @@ tell us why the runs above lean the way they do; it shows only that, at these
 clocks, the readings cannot choose between these two worlds.
 
 Where the clocks stand decides which worlds they can tell apart. One more
-clock, in the right place, breaks this tie. We have not run the filter with
-it, so this shows only that these two worlds differ there, not that six clocks
-would settle two masses against three: with six readings to match and six
-numbers to choose, other three-mass worlds may still fit, and a four-mass
-world would have numbers to spare.
+clock, close to the left mass, breaks this tie. We have not run the filter
+with it, and no number of clocks could settle two masses against three: split
+a mass into two pieces side by side, and the readings at any clocks match as
+closely as you like. More clocks rule out impersonators whose masses stand far
+apart, like this one; choosing between the truth and a near-split is left to
+the evidence, as in [Occam's razor, automatic](#occams-razor-automatic).
 [Where to Put the Clocks](where-to-put-the-clocks.qmd#two-worlds-a-row-cannot-tell-apart)
 showed a row of clocks that cannot tell a mass from its mirror image; this is
-the same idea along a line.
+the same idea on a one-dimensional track.
 ````
 
 `<CAPTION>` is this text:
@@ -733,6 +662,8 @@ the same idea along a line.
 > Two panels side by side. The left panel has position along the track across and mass up. Five clocks are filled squares on the axis and a candidate sixth clock is an open square. Two solid stems topped with dots mark the two masses of the truth; three dashed stems topped with open diamonds mark the three masses of the other world: two lighter masses either side of the left mass of the truth, and one almost on top of its right mass. The right panel has position along the track across and, up, the rate of the three-mass world minus that of the truth in standard errors, with a shaded band from minus one to plus one. The points at the five clocks sit at zero; the point at the sixth clock lies far above the band.
 
 Neither holds a digit, an apostrophe or a markup character, so the prose-number guard needs no new row.
+
+The `#occams-razor-automatic` link is same-page: `check_site_links.py` skips it (`_resolve_href` returns `None` for a bare fragment), so it needs no `CONTRACT` row, and the link count stays 35. The id is the one Quarto gives the "Occam's razor, automatic" heading (read from a rendered page 7: `id="occams-razor-automatic"`). Task 6 follows the link by eye.
 
 - [ ] **Step 1: Write the fixture helpers, then the failing tests.**
 
@@ -756,18 +687,19 @@ In `tests/test_site_figure_style.py`:
   - `_page_7_section("A third world that fits as well")` equals the list of its six blocks, whitespace-folded. `_body_paragraphs` empties the cells and groups text by blank lines, so the blocks are:
     1. the counting expression;
     2. the three expressions, together;
-    3. the paragraph comparing the masses;
+    3. the paragraph contrasting the world with a near-split;
     4. the evidence paragraph;
-    5. the remedy paragraph with its link;
+    5. the remedy paragraph with its two links;
     6. the closing `The [last page](...)` paragraph.
-  - In `_visible_paragraphs`: `_read_count(everything, "cut in two") == 1`, `_read_count(everything, "exact split") == 0` and `_read_count(everything, "rule out") == 0`.
+  - In `_visible_paragraphs`: `_read_count(everything, "exact split") == 0`, `_read_count(everything, "near-split") == 2`, `_read_count(everything, "rule out") == 1` and `_read_count(everything, "no number of clocks") == 1`. So the one "rule out" is the bounded claim, and no second overclaim joins it. These counts were measured with `_read_count` on the new copy; the page has none of the four phrases today.
   - Pin the plot cell's two captions and two alts to `<CAPTION>` and `<ALT>` with `_option_entries`.
 - New `test_page_7_impersonator_copy_follows_the_solution`. On `impersonate(demo_setup())`, it binds each word claim of the fixed copy, the caption and the alt:
   - "five clocks": five clocks in the setup.
-  - "two lighter ones, one either side of it": both of the world's first two masses are below the truth's first mass, and x₀ < true x₀ < x₁.
+  - "two lighter ones that straddle it": both of the world's first two masses are below the truth's first mass, and x₀ < true x₀ < x₁.
+  - "together weigh nearly as much": |M₀ + M₁ − true M₀| < 0.002. Measured: 0.01 + 0.03452028 = 0.04452, against 0.045, a difference of 0.00048.
+  - "these two masses stand well apart" and "masses stand far apart, like this one": x₁ − x₀ > 0.5. Measured: 0.855.
   - "its right mass barely moves": |x₂ − true x₂| < 0.05 and |M₂ − true M₂| < 0.001.
-  - "the right one shifts too": |x₂ − true x₂| > 1e-3.
-  - "a different total": |ΣM − true ΣM| > 1e-4.
+  - "close to the left mass": |sixth − true x₀| is smaller than the distance from the truth's left mass to every one of the five clocks. Measured: 0.25, against 1 for the nearest clock, at -3.
   - "sit at zero": |gaps[:5]| < 1e-6.
   - "lies far above the band" and "breaks this tie": `gaps[5] > 3`.
 - New `test_impersonator_patterns_refuse_malformed_numbers`, parametrized over (index, old, new) on `SENTENCE_LISTS["unanimous_first"]`:
@@ -781,10 +713,9 @@ In `tests/test_site_figure_style.py`:
 
 In `tests/test_check_site_figures.py`, at the page-7 fixtures:
 - `ALTS` gains a third string, `"The three-mass world, clock by clock."`. `PAGE_7_FIGURES` gains a third `Fig("plot", 420)`.
-- `UNANIMOUS_FIRST` uses `shipped_impersonator()` and `UNANIMOUS_SECOND` uses `slower_impersonator()`, so both direction words are exercised.
+- `UNANIMOUS_FIRST` and `UNANIMOUS_SECOND` both pass `shipped_impersonator()` as the fourth argument of `sentences`.
 - `_paragraphs` returns five groups: `found[:3]`, `found[3:4]`, `found[4:7]`, `found[7:8]` and `found[8:]`.
-- The `page_7` fixture also patches `EXPECTED_SECTION_PROSE` to `{PAGE_7: REAL_SECTION_PROSE[PAGE_7]}`. That is the page's entry, indexed when the fixture runs, like `REAL_PROSE`.
-- The fixture builds the last two groups as `<section id="a-third-world-that-fits-as-well" class="level2"><h2>A third world that fits as well</h2><p>{counting}</p>{plot 3 light}{plot 3 dark}<p>{world match separation}</p></section>`, after the two-mass paragraph and before `extra`.
+- The fixture builds the last two groups as `<p>{counting}</p>{plot 3 light}{plot 3 dark}<p>{world match separation}</p>`, after the two-mass paragraph and before `extra`.
 - The wrapper builder's strict `zip` runs over six entries: indices `(1, 1, 2, 2, 3, 3)`, themes `("light", "dark") * 3` and `alts`. The default `alts` gains `ALTS[2], ALTS[2]`.
 - Each of the five explicit four-entry tuples of `test_page_7_alt_text` gains `ALTS[2], ALTS[2]` at its end. Its expected failures are unchanged: figure 3 is still the second plot, and the new plot is figure 4.
 - Tests that pass paragraph pieces pass all five, taking the last two from `_paragraphs(UNANIMOUS_FIRST)[3:]`. Their expected failures are unchanged.
@@ -792,22 +723,13 @@ In `tests/test_check_site_figures.py`, at the page-7 fixtures:
   - A deletion therefore no longer shifts the counting sentence into the two-mass paragraph, and a swap no longer drops the four new sentences.
   - So `test_page_7_prose_defects` keeps its five expected diagnostics exactly.
 - `test_the_wrong_number_of_alt_strings` is parametrized over `[2, 4]` and expects `f"{PAGE_7}: {count} alt strings for 3 plots"` (Codex's Minor 3).
-- New `test_page_7_impersonator_sentences_above_the_figure`: world, match and separation join the counting paragraph. Expect exactly `[f"{PAGE_7}: section#a-third-world-that-fits-as-well: prose 2 not found in order after its figure"]`. The global order still holds, so only the new check catches this, which is the case the spec names.
-- New `test_page_7_impersonator_sentences_between_the_renderings`: the paragraph sits between plot 3's light and dark wrappers. The same single failure is expected.
-- New `test_page_7_impersonator_sentences_inside_the_dark_wrapper`: the paragraph sits inside plot 3's dark wrapper, after its image. The same single failure is expected.
-- New `test_page_7_section_around_the_wrong_plot`:
-  - The section holds the counting sentence, the two-mass strip chart's pair of wrappers, and then world, match and separation. The impersonator plot's pair follows `</section>`.
-  - Wrapper order and alt text are unchanged, and the global prose order holds.
-  - Expect exactly `[f"{PAGE_7}: section#a-third-world-that-fits-as-well: figure 4 is not inside it"]`.
-- New `test_page_7_counting_sentence_below_the_figure`: expect prose 1, before.
 
 In `tests/test_generated_assets.py`: `DEPLOY_SOURCE_COUNTS["story/how-many-masses.html"]` becomes `(0, 0, 0, 3)`, with the comment `# the two study plots; the impersonator`, and the totals become `(4, 5, 2, 8)`.
 
 - [ ] **Step 2: Run them to see them fail**
 
 Run: `uv run pytest tests/test_site_figure_style.py tests/test_check_site_figures.py tests/test_generated_assets.py -q -k "page_7 or PAGE_7 or prose or alt or manifest or impersonator or deploy"`
-Expected: no collection error, but these failures and errors:
-- every test that uses the `page_7` fixture *errors* at setup with `KeyError: 'story/how-many-masses.html'`, because `REAL_SECTION_PROSE` is still Task 4's empty dictionary;
+Expected: no collection error, but these failures:
 - `test_impersonator_patterns_refuse_malformed_numbers` fails with `IndexError`, since the page's prose manifest holds only seven patterns;
 - the remaining assertion failures name the third plot, the six-block section and the eleven patterns (`len(REAL_PROSE[PAGE_7_HTML]) == 7`, a `zip(..., strict=True)` length mismatch).
 
@@ -824,7 +746,7 @@ Expected: all pass. That includes `test_prose_numbers_are_bound[story/how-many-m
 
 ---
 
-### Task 6: Provenance on the Reproducibility page
+### Task 5: Provenance on the Reproducibility page
 
 **Files:**
 - Modify: `site/reproduce/reproducibility.qmd`, in the "Model-comparison runs." paragraph
@@ -858,7 +780,7 @@ Expected: all pass.
 
 ---
 
-### Task 7: Render the site and run the three checks
+### Task 6: Render the site and run the three checks
 
 This task only verifies. If a check fails, the fix goes to the task that owns the code, as a new commit.
 
@@ -880,12 +802,14 @@ Expected: "Figure contract OK: 11 pages, 26 figures checked."
 Run: `uv run --frozen python scripts/check_site_story.py`
 Expected: "Story contract OK: 8 pages, 7 transitions, 4 hand-offs, 8 questions, 3 redirects."
 
-- [ ] **Step 3: Read the rendered section.** In `site/_output/story/how-many-masses.html`, under `section#a-third-world-that-fits-as-well`, the four computed sentences read as `SHIPPED` in Task 2. Both renderings of the figure show the band, the five zero points and the sixth point above the band. The link reaches page 4's "Two worlds a row cannot tell apart".
+- [ ] **Step 3: Read the rendered section.** In `site/_output/story/how-many-masses.html`, under `section#a-third-world-that-fits-as-well`, the four computed sentences read as `SHIPPED` in Task 2. Both renderings of the figure show the band, the five zero points and the sixth point above the band. The page-4 link reaches "Two worlds a row cannot tell apart", and the in-page link reaches "Occam's razor, automatic".
 
-- [ ] **Step 4: Run the full gate** (`ruff format --check`, `ruff check`, `pytest`). There is nothing to commit unless Step 1-3 found a fix.
+- [ ] **Step 4: Check the left cluster by eye, in both themes.** In the light and the dark rendering, the legend touches none of the left panel's stems or markers. Around x = -2, the truth's solid stem and dot and the three-mass world's two dashed stems and open diamonds can each be told apart, and the right-hand pair shows both the dot and the diamond.
+
+- [ ] **Step 5: Run the full gate** (`ruff format --check`, `ruff check`, `pytest`). There is nothing to commit unless Steps 1-4 found a fix.
 
 ---
 
 ## Order and dependencies
 
-Tasks 1 → 2 → 3 build the module in sequence. Task 4 is independent of 1-3. Task 5 needs Tasks 1-4. Task 6 needs Task 1. Task 7 runs last.
+Tasks 1 → 2 → 3 build the module in sequence. Task 4 needs Tasks 1-3. Task 5 needs Task 1. Task 6 runs last.
