@@ -629,17 +629,18 @@ def test_distinct_counts_whole_rows_that_carry_weight() -> None:
   `_ZeroMoveRng` in `tests/test_smc_rigorous.py`.
 
   The resampling step itself makes the collapse here: eight distinct
-  particles, one at 0 and seven at 40 to 46, observe 0 at unit noise. The
-  seven far particles' weights round to exactly zero (their log weights sit
-  800 or more below the first's), so ESS is exactly 1, which meets the
-  target `1/8 * 8`: one full stage, then resampling (ESS at or below the
-  target) copies the particle at 0 eight times, and the zero MH moves keep
-  the copies. Measured at `da18513`: ESS 8.0 before and after; distinct rows
-  8 before, 1 after; `estimate()["distinct"]` raises `KeyError` today.
+  particles, one at 0 and seven at 10 to 16, observe 0 at unit noise. All
+  eight weights stay positive (the smallest is about `2.6e-56`), so eight
+  distinct rows carry weight entering resampling, but ESS rounds to exactly
+  1, which meets the target `1/8 * 8`: one full stage, then resampling (ESS
+  at or below the target) copies the particle at 0 eight times, and the
+  zero MH moves keep the copies. Measured at `b7ed10d`: positive-weight
+  rows 8 entering resampling; ESS 8.0 before and after; distinct rows 8
+  before, 1 after; `estimate()["distinct"]` raises `KeyError` today.
 
 ```python
 def test_distinct_sees_a_collapse_that_ess_cannot() -> None:
-    initial = np.array([[0.0]] + [[40.0 + k] for k in range(7)])
+    initial = np.array([[0.0]] + [[10.0 + k] for k in range(7)])
     pf = ParticleFilter(
         8,
         lambda rng, n: initial.copy(),
@@ -987,9 +988,12 @@ cloud.
   once in `path`; a `must_redden` entry matches a junit testcase whose name
   equals it or starts with it followed by `[`, and every entry must match a
   failed testcase. Numbers are kept from earlier revisions; 6 (the cap) was
-  dropped because no legal draw depends on the cap.
+  dropped because no legal draw depends on the cap. The table is fenced by
+  `# fmt: off` / `# fmt: on`: formatting it would split mutants 14 and 27
+  into lines over 88 characters.
 
 ```python
+# fmt: off
 INFERENCE = "src/clocks/inference.py"
 LINKS = "scripts/check_site_links.py"
 SHIFT = "        shift = max(value for value in values if math.isfinite(value))\n"
@@ -1128,6 +1132,7 @@ MUTANTS = (
      SYSTEMATIC.replace('side="right"', 'side="left"'),
      (SINGLE, "test_residual_fraction_draw_at_zero_skips_a_zero_fraction")),
 )
+# fmt: on
 ```
 
   The acceptance files, measured at `da18513` before the new tests (the
@@ -1179,11 +1184,12 @@ ACCEPTANCE_FILES = (
      `try`/`finally`: write the mutant, `compile(source, path, "exec")`,
      run; and in the `finally`, write the recorded bytes back, read them,
      compare, and rerun the guards (exit 3 on any mismatch).
-  7. A mutant run is complete only if its exit code is 0 or 1, its junit
-     file exists, its testcase count equals the reference and it has zero
-     errors. Verdict: KILLED if complete and every `must_redden` entry
-     matches a failed test; SURVIVED if complete otherwise; NO RESULT if
-     not complete (naming why).
+  7. A mutant run is complete only if its junit file exists, its testcase
+     count equals the reference, it has zero errors, and its exit code
+     agrees with the junit failures (exit 1 with at least one failed
+     testcase, or exit 0 with none). Verdict: KILLED if complete, exit 1,
+     and every `must_redden` entry matches a failed test; SURVIVED if
+     complete otherwise; NO RESULT if not complete (naming why).
   8. Closing baseline, as the opening one, with the same testcase count.
   9. Write `<out>/mutants-<sha12>-<acceptance|whole-suite>.md`: one row per
      mutant with number, name, verdict, the number of failed tests, and
@@ -1208,6 +1214,10 @@ ACCEPTANCE_FILES = (
   harness fault is fixed in the script. Either way, commit, remove the
   worktree, recreate it at the new head and rerun the whole acceptance:
   it is cheap. Rerun it likewise after any later code or test change.
+  If a run ends abruptly (killed, SIGTERM, the machine sleeping), its tree
+  may still hold a mutant: stop any remaining pytest process, discard the
+  worktree (`git worktree remove --force`), and restart with a fresh
+  worktree and a fresh output directory.
 
 - [ ] **Step 5: Full gate** in the implementation worktree, each in its own
   call, from the repo root: `uv run ruff format --check .` ("… files already
@@ -1243,7 +1253,9 @@ that once, for information; it does not gate the merge.
 
 - [ ] **Step 3: Read and report.** The report lists, per mutant, every test
   across the whole suite that reddened. Any mutant that does not redden its
-  `must_redden` tests here is investigated (a test that passes in the
-  acceptance files and not in the whole suite is a finding). Post the table
+  `must_redden` tests here is investigated (a required test that fails
+  under a mutant in the acceptance run but passes under the same mutant in
+  the whole suite is a finding). An abrupt end is recovered as in Task 8
+  Step 4. Post the table
   on the PR, append it to this plan under "## Whole-suite mutation run",
   and remove the worktree.
