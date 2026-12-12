@@ -54,6 +54,13 @@ Revision 7 takes in a Fable review of revision 6, with the coordinator's rulings
 - The band uses the site's band style, `belief` at alpha 0.2, and the generic opacity check names it as the one translucent artist (Task 3).
 - For simplicity, the rendered section-scoped prose check and its tests are cut (old Task 4); placement is pinned at source. The encoding test no longer pins marker sizes or z-orders. Tasks are renumbered: old Tasks 5, 6 and 7 are now 4, 5 and 6.
 
+Revision 8 takes in Codex's plan round 6 on revision 7 (NOT SOUND: 3 Important, 2 Minor, all accepted), and follows spec revision 6. The changes:
+
+- More clocks do not in general rule out far-apart impersonators. Codex found another ordered, prior-supported world, with left masses 0.86 apart, within one standard error at all six clocks, and the featured world matches the truth again near x = -1.022; both were re-measured. The remedy now claims only the tie between the two worlds shown (Task 4).
+- The near-split is stated as arbitrarily close fits: no number of clocks rules out every near-split by fit alone, and mass counts, not individual worlds, go to the evidence (Task 4).
+- The mass paragraph's last claim now has the whole three-mass world as its subject, at the five original clocks: the two left masses alone miss by up to 0.1411 SE (Task 4).
+- The read counts and banned claims follow the new copy (Task 4). The right-mass bound uses the truth's zero-based index 1 (Task 4). The generic artist test is renamed for opacity and transforms (Task 3).
+
 **Goal:** Add a section to page 7, "How Many Masses?", showing that a three-mass world reproduces the two-mass truth's noise-free rates at the demo's five clocks, and that a sixth clock at x = -2.25 tells the two apart.
 
 **Architecture:**
@@ -64,7 +71,7 @@ Revision 7 takes in a Fable review of revision 6, with the coordinator's rulings
 
 **Tech Stack:** Python 3.12+ with numpy and matplotlib (uv only), pytest, Quarto 1.11.9.
 
-**Spec:** `docs/plans/2026-12-12-impersonator-design.md`, revision 5. Read it in full before any task. It binds: where this plan and the spec differ, the spec wins.
+**Spec:** `docs/plans/2026-12-12-impersonator-design.md`, revision 6. Read it in full before any task. It binds: where this plan and the spec differ, the spec wins.
 
 ## Global Constraints
 
@@ -73,7 +80,9 @@ Revision 7 takes in a Fable review of revision 6, with the coordinator's rulings
 - Banned claims:
   - The page never calls the three-mass world an exact split.
   - It never says the filter was run with six clocks, or that it would settle two masses against three.
-  - It never says that more clocks rule out every impersonator. It says the opposite: no number of clocks settles two masses against three, because a near-split matches any clocks as closely as you like.
+  - It never says that more clocks rule out far-apart impersonators in general, only that one more clock, close to the left mass, breaks the tie between the two worlds shown. Codex found another far-apart world within one standard error at all six clocks.
+  - It never says that a near-split can be ruled out by fit, nor that a particular near-split cannot be told apart: no number of clocks rules out *every* near-split *by fit alone*, because for any finite set of clocks the pieces can be put close enough together to match the readings within any tolerance.
+  - It never sends the comparison of individual worlds to the evidence: the evidence compares mass counts.
   - It never presents this world as the reason the runs tie or lean.
 - The phrase "exact posterior" stays read exactly once on page 7 (`test_page_7_new_prose_makes_no_exact_claim`), and `FORBIDDEN_PHRASES` stays unread.
 - Measured values, from spec revision 3 and re-measured for this plan:
@@ -495,7 +504,7 @@ Expected: all pass.
     - `zero`: colour `colors.threshold`, dashed.
 
     Compare colours with `matplotlib.colors.to_hex`.
-  - `test_every_identified_artist_is_opaque_and_in_data_coordinates[light|dark]`, one generic check over all ten gids the figure tests identify:
+  - `test_every_identified_artist_has_its_opacity_and_transform[light|dark]`, one generic check over all ten gids the figure tests identify:
     - the gids: `clocks`, `sixth-clock`, `truth-stems`, `truth-masses`, `impersonator-stems` and `impersonator-masses`; and `band`, `zero`, `gaps` and `gap-sixth`.
     - A test helper `_drawn_colours(artist) -> dict[str, NDArray]` returns the RGBA rows of each part the artist draws.
       - For a `Line2D`: `"line"`, from `get_color()`, when its linestyle draws; `"face"`, from `get_markerfacecolor()`, when it has a marker; `"edge"`, from `get_markeredgecolor()`, when it has a marker and an edge width > 0.
@@ -630,8 +639,9 @@ for theme in THEMES:
 
 In place of the truth's left mass, the three-mass world has two lighter ones
 that straddle it and together weigh nearly as much, and its right mass barely
-moves. This is not the near-split described above: these two masses stand
-well apart, and still match every reading.
+moves. Unlike the split into nearby pieces described above, these two masses
+stand well apart. Even so, the three-mass world matches the truth's noise-free
+rates at all five original clocks.
 
 No set of readings from these five clocks can make either world fit better
 than the other: any dataset is as likely under one world as under the other.
@@ -641,13 +651,13 @@ still move the odds between two masses and three. This comparison does not
 tell us why the runs above lean the way they do; it shows only that, at these
 clocks, the readings cannot choose between these two worlds.
 
-Where the clocks stand decides which worlds they can tell apart. One more
-clock, close to the left mass, breaks this tie. We have not run the filter
-with it, and no number of clocks could settle two masses against three: split
-a mass into two pieces side by side, and the readings at any clocks match as
-closely as you like. More clocks rule out impersonators whose masses stand far
-apart, like this one; choosing between the truth and a near-split is left to
-the evidence, as in [Occam's razor, automatic](#occams-razor-automatic).
+Where the clocks stand decides which worlds they can tell apart. Here, one
+more clock, close to the left mass, breaks the tie between these two worlds.
+We have not run the filter with it. And no number of clocks can rule out every
+near-split by fit alone: however many clocks we use, the pieces can be put
+close enough together to match the readings as closely as we like. To compare
+mass counts, we use the evidence, as in
+[Occam's razor, automatic](#occams-razor-automatic).
 [Where to Put the Clocks](where-to-put-the-clocks.qmd#two-worlds-a-row-cannot-tell-apart)
 showed a row of clocks that cannot tell a mass from its mirror image; this is
 the same idea on a one-dimensional track.
@@ -687,21 +697,21 @@ In `tests/test_site_figure_style.py`:
   - `_page_7_section("A third world that fits as well")` equals the list of its six blocks, whitespace-folded. `_body_paragraphs` empties the cells and groups text by blank lines, so the blocks are:
     1. the counting expression;
     2. the three expressions, together;
-    3. the paragraph contrasting the world with a near-split;
+    3. the paragraph contrasting the world with the split into nearby pieces;
     4. the evidence paragraph;
     5. the remedy paragraph with its two links;
     6. the closing `The [last page](...)` paragraph.
-  - In `_visible_paragraphs`: `_read_count(everything, "exact split") == 0`, `_read_count(everything, "near-split") == 2`, `_read_count(everything, "rule out") == 1` and `_read_count(everything, "no number of clocks") == 1`. So the one "rule out" is the bounded claim, and no second overclaim joins it. These counts were measured with `_read_count` on the new copy; the page has none of the four phrases today.
+  - In `_visible_paragraphs`: `_read_count(everything, "exact split") == 0`, `_read_count(everything, "near-split") == 1`, `_read_count(everything, "rule out") == 1`, `_read_count(everything, "no number of clocks") == 1` and `_read_count(everything, "by fit alone") == 1`. So the one "rule out" is the bounded claim, it keeps its qualifier, and no second overclaim joins it. These counts were measured with `_read_count` on the new copy; the page has none of these phrases today.
   - Pin the plot cell's two captions and two alts to `<CAPTION>` and `<ALT>` with `_option_entries`.
 - New `test_page_7_impersonator_copy_follows_the_solution`. On `impersonate(demo_setup())`, it binds each word claim of the fixed copy, the caption and the alt:
   - "five clocks": five clocks in the setup.
   - "two lighter ones that straddle it": both of the world's first two masses are below the truth's first mass, and x₀ < true x₀ < x₁.
   - "together weigh nearly as much": |M₀ + M₁ − true M₀| < 0.002. Measured: 0.01 + 0.03452028 = 0.04452, against 0.045, a difference of 0.00048.
-  - "these two masses stand well apart" and "masses stand far apart, like this one": x₁ − x₀ > 0.5. Measured: 0.855.
-  - "its right mass barely moves": |x₂ − true x₂| < 0.05 and |M₂ − true M₂| < 0.001.
+  - "these two masses stand well apart": x₁ − x₀ > 0.5. Measured: 0.855.
+  - "its right mass barely moves": |x₂ − true x₁| < 0.05 and |M₂ − true M₁| < 0.001, with the truth's masses indexed from 0. Measured: 0.0114 and 0.000078.
   - "close to the left mass": |sixth − true x₀| is smaller than the distance from the truth's left mass to every one of the five clocks. Measured: 0.25, against 1 for the nearest clock, at -3.
-  - "sit at zero": |gaps[:5]| < 1e-6.
-  - "lies far above the band" and "breaks this tie": `gaps[5] > 3`.
+  - "sit at zero" and "matches the truth's noise-free rates at all five original clocks": |gaps[:5]| < 1e-6.
+  - "lies far above the band" and "breaks the tie between these two worlds": `gaps[5] > 3`.
 - New `test_impersonator_patterns_refuse_malformed_numbers`, parametrized over (index, old, new) on `SENTENCE_LISTS["unanimous_first"]`:
   - (8, "0.0345", "0.035");
   - (9, "10⁻¹²", "1e-12");
