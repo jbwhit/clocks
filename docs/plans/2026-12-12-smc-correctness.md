@@ -2,7 +2,17 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-Status: revision 2 (2026-12-12). Revision 2 takes in Codex plan round 1 on
+Status: revision 3 (2026-12-12). Revision 3 takes in Codex plan round 2 on
+`c1a12ba` (NOT SOUND ENOUGH TO IMPLEMENT; round-1 findings 1-9 addressed;
+5 Important on the harness and 3 Minor, all verified and accepted): the
+harness runs only in a detached mutation worktree pinned to `--sha`, checks
+HEAD and cleanliness around every run, judges completeness from junit test
+IDs against the baseline, restores each mutant from its recorded bytes in
+one protected operation, self-tests its classifier, and merges retries by
+SHA; the controller has a recovery check; the stable spread test pins
+`distinct == 2`; a zero-draw double and mutant 28 cover the lower endpoint.
+
+Revision 2 took in Codex plan round 1 on
 `3ef41a0` (NOT SOUND ENOUGH TO IMPLEMENT; 5 Important, 5 Minor, all verified
 and accepted): the mutation campaign runs the whole suite, slow tests
 included, in a self-monitoring harness (Tasks 8 and 9); `converged()` and
@@ -134,6 +144,16 @@ class _EndpointMoveRng(_EndpointRng):
         return np.full(size, 0.5)
 ```
 
+  And a zero-draw double, for the lower endpoint:
+
+```python
+class _ZeroUniformRng:
+    """RNG double returning the smallest legal uniform value, zero."""
+
+    def uniform(self, size: int | None = None) -> float | NDArray[np.float64]:
+        return 0.0 if size is None else np.zeros(size)
+```
+
   Tests (parametrize over `RESAMPLERS` unless noted):
 
 ```python
@@ -169,10 +189,20 @@ def test_cumulative_weights_stay_sorted_and_end_at_one():
     assert np.all(cumulative[9:] == 1.0)
     assert np.all(_cumulative_weights(np.array([1 / 7] * 7 + [0.0]))[6:] == 1.0)
 
-@pytest.mark.parametrize("rng_factory", [_EndpointRng, lambda: np.random.default_rng(3)])
+@pytest.mark.parametrize(
+    "rng_factory",
+    [_EndpointRng, _ZeroUniformRng, lambda: np.random.default_rng(3)],
+    ids=["endpoint", "zero", "seeded"],
+)
 def test_single_positive_weight_is_always_selected(helper, rng_factory):
     indices = helper(np.array([0.0, 0.0, 1.0, 0.0]), 5, rng_factory())
     np.testing.assert_array_equal(indices, [2] * 5)
+
+def test_residual_fraction_draw_at_zero_skips_a_zero_fraction():
+    # Not parametrized. Remainders [0, 0.5, 0.5]: a zero draw must land on
+    # index 1, not on index 0, whose remainder is zero (side="left" picks 0).
+    indices = _residual_indices(np.array([0.5, 0.25, 0.25]), 2, _ZeroUniformRng())
+    np.testing.assert_array_equal(indices, [0, 1])
 
 @pytest.mark.parametrize("method", ["systematic", "stratified", "residual"])
 def test_update_never_resamples_a_zero_weight_particle(method):
@@ -200,7 +230,9 @@ def test_update_never_resamples_a_zero_weight_particle(method):
   Run: `uv run pytest tests/test_inference.py -q`
   Expected: the endpoint, interior, residual and filter-level tests fail
   (index 7 or 9 selected; a particle at 40 remains);
-  `test_single_positive_weight_is_always_selected` already passes (a guard).
+  `test_single_positive_weight_is_always_selected` and
+  `test_residual_fraction_draw_at_zero_skips_a_zero_fraction` already pass
+  (guards; Task 9's mutants 7 and 28 show them failing).
   After adding the cumulative test: collection fails with an `ImportError`
   for `_cumulative_weights`.
 
@@ -511,7 +543,8 @@ def test_distinct_counts_whole_rows_that_carry_weight():
 
   (Counting positive weights or all unique rows gives 4; deduplicating on
   either coordinate gives 2; treating any weight up to `1e-15`, or
-  `np.isclose(w, 0)`, as zero gives 2.)
+  `np.isclose(w, 0)`, as zero gives 2. Counting distinct positive weight
+  values gives 3 here too, so the stable spread test pins it: 1, not 2.)
 
   `_StillRng` in the same file: `uniform(size=None)` returns `0.25` (or a
   full array), `normal(size)` zeros, `random(size)` `0.5`, the shape of
@@ -540,6 +573,7 @@ def test_converged_rejects_a_stable_spread_cloud():
     info = _filter_at([[[0.0], [1.0]]] * 10).converged()
     assert info["estimates_stable"] is True
     assert info["converged"] is False
+    assert info["distinct"] == 2  # one distinct weight value, two particles
 
 def test_converged_rejects_a_drifting_collapsed_cloud():
     clouds = [[[1.0 + 0.002 * t], [1.0 + 0.002 * t]] for t in range(10)]
@@ -825,24 +859,27 @@ cloud.
 ### Task 8: The mutation harness
 
 **Files:**
-- Create: `docs/plans/2026-12-12-smc-correctness-mutants.py` (a one-off tool
-  kept with the plan, like `2026-11-28-how-many-masses-probe.py`; stdlib
-  only; outside the prose contract's scan)
+- Create: `docs/plans/2026-12-12-smc-correctness-mutants.py` (a one-off tool kept with the plan, like
+  `2026-11-28-how-many-masses-probe.py`; stdlib only; outside the prose
+  contract's scan)
 
 **Interfaces:**
 - Consumes: the code and test names of Tasks 1-7.
-- Produces, for Task 9:
-  `uv run --frozen python docs/plans/2026-12-12-smc-correctness-mutants.py --tree <worktree> --report <file.md> [--check] [--only N,N,...] [--timeout SECONDS]`.
-  Exit 0: both baselines passed and every mutant was killed; 1: a mutant
-  survived; 2: a run gave no result; 3: the tree could not be restored;
-  130: interrupted.
+- Produces, for Task 9, run from inside a mutation worktree:
+  `uv run --frozen python <harness> --sha <40-char SHA> --tree . --report <absolute .json> [--check | --self-test | --only N,N,...] [--timeout SECONDS]`.
+  Exit codes: 0, the merged report for that SHA is accepted (below); 1, a
+  mutant survived; 2, a run gave NO RESULT; 3, the tree could not be
+  restored; 4, a baseline was not a complete pass (the campaign stops at the
+  first such baseline); 5, refused to start (SHA, cleanliness, import guard
+  or self-test); 130, interrupted after a successful restoration.
 
 - [ ] **Step 1: Write the mutant table.** A frozen dataclass
   `Mutant(number: int, name: str, path: str, old: str, new: str, must_redden: tuple[str, ...])`;
   `path` is repo-relative; `old` is the exact source text, copied from the
   code as Tasks 1-7 left it, and must occur exactly once; `must_redden`
-  holds test function names, or `name[id]` for one parametrized case. The
-  mutants:
+  holds test function names, or `name[id]` for one parametrized case. A
+  bare name matches every parametrized case of that function; the mutant
+  needs one of them failed. The mutants:
 
   | # | Mutant (in `src/clocks/inference.py` unless stated) | Must redden |
   |---|---|---|
@@ -873,50 +910,105 @@ cloud.
   | 25 | `converged()` is `stable` alone | `test_converged_rejects_a_stable_spread_cloud` |
   | 26 | `_update` sets weights below `2.0**-1022` to `0.0` after normalizing | `test_known_limitation_a_weight_rounded_to_zero_never_recovers` |
   | 27 | `scripts/check_site_links.py`: `_prose_claim_failures` without whitespace folding | `test_prose_contract_catches_line_wrapped_stale_claims` |
+  | 28 | `_systematic_indices` uses `side="left"` in `searchsorted` | `test_single_positive_weight_is_always_selected`, `test_residual_fraction_draw_at_zero_skips_a_zero_fraction` |
 
-- [ ] **Step 2: Write the runner.** Behaviour, all of it required:
-  - Refuse to start unless `git -C <tree> status --porcelain` is empty;
-    record the tree's `HEAD` SHA in the report.
-  - Order: baseline, mutants (all, or `--only`), baseline.
-  - Before each run: tree clean; every `__pycache__` under the tree outside
-    `.venv` removed; mutant applied by replacing `old` once (a count other
-    than one is a harness error, exit 2, before any run).
-  - Each run, in the tree, in its own process group (`start_new_session=True`),
-    output to a per-run log beside the report:
-    `CLOCKS_REQUIRE_NODE=1 PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest -q -p no:cacheprovider -rf -m "slow or not slow"`.
-  - Timeout per run: `--timeout`, default 1000 seconds (about twice the
-    measured baseline of 491 s). On timeout: SIGTERM the group, SIGKILL after 30 s.
-  - In a `finally` after every run: `git -C <tree> checkout -- .`, then
-    `status --porcelain` must be empty, or stop with exit 3.
-  - SIGINT or SIGTERM to the harness: kill the running group, restore the
-    tree, mark the run INTERRUPTED, write the report, exit 130.
-  - Classify each run from its exit code and log, in this order: TIMEOUT;
-    COLLECTION_ERROR (the log has "error during collection" or
-    "ERROR collecting"); INTERRUPTED (exit 2, or killed by a signal);
-    INCOMPLETE (no pytest summary line, `\d+ (passed|failed).* in [\d.]+s`,
-    or exit 3, 4 or 5); FAILED (exit 1, with the `FAILED <node id>` lines
-    collected); PASSED (exit 0).
-  - Verdicts: a baseline must be PASSED. A mutant is KILLED if FAILED and
-    every `must_redden` entry matches a failed node id; SURVIVED if PASSED,
-    or FAILED without all of them; NO RESULT for any other status.
-  - Report, rewritten after every run so partial results survive: one row
-    per run with number, name, status, verdict, duration, the failed node
-    ids, and whether a `must_redden` test was the only failure.
-  - Progress on stdout, flushed: `[k/n] start <name>` and
-    `[k/n] <name> <STATUS> <VERDICT> <seconds>s (<failures> failed)`, then a
-    final `CAMPAIGN DONE: <killed> killed, <survived> survived, <none> no result; baselines <status>, <status>`.
-  - `--check`: no pytest; for each mutant, apply it, `py_compile` the
-    mutated file, restore, confirm the tree is clean; print one line per
-    mutant and exit 0 only if all 27 apply.
+- [ ] **Step 2: Write the guards.** Every check, before the first run and
+  again after every run:
+  - `git -C <tree> rev-parse HEAD` equals `--sha`, and
+    `git -C <tree> status --porcelain` is empty; otherwise exit 5 before the
+    first run, exit 3 after one.
+  - Before the first run only, the import guard, after
+    `scripts/check_normalizer_mutations.py:28-48`: in the tree, with the run
+    environment, `uv run --frozen python -c` importing
+    `clocks.inference` and `clocks._weight_normalization` must report
+    `__file__` paths equal to `<tree>/src/clocks/inference.py` and
+    `<tree>/src/clocks/_weight_normalization.py` (resolved); otherwise
+    exit 5.
+  - Run environment: the caller's, minus `PYTEST_ADDOPTS` and
+    `PYTHONPYCACHEPREFIX`, plus `PYTHONDONTWRITEBYTECODE=1` and
+    `CLOCKS_REQUIRE_NODE=1`.
 
-- [ ] **Step 3: Check it against the finished code**
+- [ ] **Step 3: Write the protected operation**, one per mutant, the only
+  code path that writes a source file (the campaign and `--check` both use
+  it):
+  1. Read and keep the target file's original bytes; every `__pycache__`
+     under the tree outside `.venv` is removed.
+  2. Apply: replace `old` once (a count other than one restores nothing,
+     because nothing was written, and is exit 2).
+  3. Check syntax with `compile(source, filename, "exec")` in memory; no
+     `py_compile`, no bytecode written.
+  4. Campaign only: run, in the tree, in a new session
+     (`start_new_session=True`), output to a per-run log beside the report:
+     `uv run --frozen pytest -q -p no:cacheprovider -rf -m "slow or not slow" --junitxml=<scratch>/<sha12>-<run>.xml`,
+     with a timeout of `--timeout` seconds (default 1000, about twice the
+     measured baseline).
+  5. Shut the process group down whether the run ended or not: SIGTERM,
+     wait up to 30 s while `os.killpg(pgid, 0)` succeeds, SIGKILL, wait up
+     to 10 s more; members still present is exit 3.
+  6. Restore the recorded bytes, read them back, compare; then the guards
+     of Step 2. Any mismatch is exit 3.
 
-  Run: `uv run --frozen python docs/plans/2026-12-12-smc-correctness-mutants.py --tree . --report /dev/null --check`
-  (from the implementation worktree, clean). Expected: 27 lines ending
-  `ok`, exit 0, `git status --porcelain` empty afterwards.
-  Also `uv run ruff format --check .` and `uv run ruff check .`.
+  Steps 2-6 sit in one `try`/`finally`, so a failed log open, `Popen`,
+  compile or anything else still restores. On the first SIGINT or SIGTERM
+  the handler only records the signal and kills the group; during steps 5
+  and 6 both signals are ignored, and the harness exits 130 after a
+  successful restoration (3 if it failed). Never `git checkout -- .`.
 
-- [ ] **Step 4: Commit** (the harness). Do not run the campaign; Task 9 does.
+- [ ] **Step 4: Write the classifier, from the junit file, not the console.**
+  - A baseline records the multiset of test IDs (`classname::name` of each
+    `testcase`) of its junit file.
+  - A run is complete only if: its exit code is 0 or 1; its junit file
+    parses; its testsuite `errors` count is 0 and no `testcase` has an
+    `error` element; and its test-ID multiset equals the first baseline's.
+  - Statuses: TIMEOUT, INTERRUPTED (signal), INCOMPLETE (each failed
+    condition named in the report: exit code, unparseable junit, errors,
+    missing or extra IDs), FAILED (complete, failures listed), PASSED
+    (complete, no failures).
+  - A baseline must be PASSED, or exit 4. A mutant is KILLED only if FAILED
+    and every `must_redden` entry matches a failed test; SURVIVED if PASSED,
+    or FAILED without them; every other status is NO RESULT with its reason.
+
+- [ ] **Step 5: Write the self-tests** (`--self-test`, and automatically
+  before any campaign, exit 5 on failure). Synthetic junit files and exit
+  codes against a synthetic baseline of three IDs:
+  - complete, one required test failed, exit 1: KILLED;
+  - complete, all passed, exit 0: SURVIVED;
+  - truncated XML: NO RESULT (unparseable);
+  - one `error` element (exit 1, required test failed): NO RESULT (errors);
+  - one ID missing (exit 1, required test failed; the `-x` case): NO RESULT
+    (missing IDs);
+  - exit 137 with an otherwise complete failing file: NO RESULT (exit code);
+  - baseline with a failure: exit 4.
+
+- [ ] **Step 6: Write the report.** One JSON file per `--sha`. On start, an
+  existing report for the same SHA is loaded and new results replace older
+  ones by mutant number (and baselines by position, first and last); a
+  report for another SHA is refused (exit 5). The file is rewritten after
+  every run, and its `completed_at` field is set only when an invocation
+  finishes. Accepted means: the latest first and last baselines PASSED, and
+  all 28 mutant numbers present and KILLED. A markdown table of the merged
+  rows (number, name, status, verdict, duration, failed tests, and whether
+  a required test was the only failure) is written beside it. Progress on
+  stdout, flushed: `[k/n] start <name>`,
+  `[k/n] <name> <STATUS> <VERDICT> <seconds>s (<failures> failed)`, and
+  last `CAMPAIGN DONE <sha12>: <killed> killed, <survived> survived, <none> no result; accepted=<bool>`.
+  `--only` reruns the named mutants and both baselines at the identical SHA
+  and is for retries only.
+
+- [ ] **Step 7: Check it, from a mutation worktree of the Task 7 commit.**
+  The harness is still uncommitted, so copy it to the session scratchpad
+  and run that copy. From the main checkout's root:
+  `git worktree add --detach .worktrees/claude-smc-mutants-check <Task 7 SHA>`,
+  then from inside that worktree:
+  `uv run --frozen python <scratchpad>/smc-mutants.py --self-test` (all
+  cases as listed, exit 0) and
+  `uv run --frozen python <scratchpad>/smc-mutants.py --sha <Task 7 SHA> --tree . --report <scratchpad>/smc-check.json --check`
+  (28 lines ending `ok`, exit 0; `git status --porcelain` empty and HEAD
+  unchanged afterwards). Remove that worktree. Run
+  `uv run ruff format --check .` and `uv run ruff check .` in the
+  implementation worktree.
+
+- [ ] **Step 8: Commit** the harness. Do not run the campaign; Task 9 does.
 
 ---
 
@@ -925,33 +1017,47 @@ cloud.
 The controller runs this from the main session, not an implementer: the
 campaign outlasts any subagent.
 
-- [ ] **Step 1: Make the mutation worktree** at the branch head, separate
-  from any tree a reviewer reads. From the main checkout's root (where
-  `.worktrees/` is ignored):
-  `git worktree add --detach .worktrees/claude-smc-mutants claude-smc-correctness`.
-  Run the harness's `--check` against it.
+- [ ] **Step 1: Make the mutation worktree** at the branch head
+  (`<head SHA>`, full 40 characters), separate from any tree a reviewer
+  reads. From the main checkout's root (where `.worktrees/` is ignored):
+  `git worktree add --detach .worktrees/claude-smc-mutants <head SHA>`.
+  From inside it, run `--self-test` and `--check` (as in Task 8 Step 7, with
+  `docs/plans/2026-12-12-smc-correctness-mutants.py`).
 
-- [ ] **Step 2: Launch the campaign** in a `run_in_background` Bash call,
-  kept awake for exactly its lifetime:
-  `caffeinate -i uv run --frozen python docs/plans/2026-12-12-smc-correctness-mutants.py --tree .worktrees/claude-smc-mutants --report <scratchpad>/smc-mutants.md > <scratchpad>/smc-mutants.out 2>&1`.
+- [ ] **Step 2: Launch the campaign** from inside the mutation worktree in a
+  `run_in_background` Bash call, kept awake for exactly its lifetime:
+  `caffeinate -i uv run --frozen python docs/plans/2026-12-12-smc-correctness-mutants.py --sha <head SHA> --tree . --report <scratchpad>/smc-mutants.json > <scratchpad>/smc-mutants.out 2>&1`.
   Measured at `3ef41a0`: one full-suite run (slow tests included) takes
-  about 8 minutes (3840 passed in 491 s, 493 s wall), so the 29 runs (27 mutants, two baselines) take about
-  four hours (29 × 8.2 minutes ≈ 238 minutes). Watch `<scratchpad>/smc-mutants.out` with a Monitor whose
-  filter matches every terminal state:
-  `KILLED|SURVIVED|NO RESULT|PASSED|FAILED|TIMEOUT|INTERRUPTED|INCOMPLETE|COLLECTION_ERROR|CAMPAIGN DONE|Traceback|Error`.
+  about 8 minutes (3840 passed in 491 s, 493 s wall), so the 30 runs (28
+  mutants, two baselines) take about four hours (30 × 8.2 minutes ≈ 246
+  minutes). Watch `<scratchpad>/smc-mutants.out` with a Monitor whose filter
+  matches every terminal state:
+  `KILLED|SURVIVED|NO RESULT|PASSED|FAILED|TIMEOUT|INTERRUPTED|INCOMPLETE|CAMPAIGN DONE|Traceback|Error`.
 
-- [ ] **Step 3: Act on the result.** Exit 0 is the only pass. A SURVIVED
-  mutant sends its owning task back for a stronger test; NO RESULT is a
-  harness or machine problem: rerun those mutants with `--only`. The report
-  must show every `must_redden` test red.
+- [ ] **Step 3: Recovery check, first, whenever the background command
+  exits without a `CAMPAIGN DONE` line and a `completed_at` for this
+  invocation** (a crash, a SIGKILL, a machine sleep): stop any process from
+  the campaign still running (`pgrep -fl '[j]unitxml=<scratchpad>'`); in
+  the mutation worktree, check HEAD is `<head SHA>` and
+  `git status --porcelain` is empty. If either fails, remove the worktree
+  (`git worktree remove --force .worktrees/claude-smc-mutants`) and
+  recreate it at `<head SHA>`; it is disposable. Then rerun the unfinished
+  mutants with `--only`.
 
-- [ ] **Step 4: Full gate** in the implementation worktree, each in its own
+- [ ] **Step 4: Act on the result.** Only an accepted report (exit 0) is a
+  pass. A SURVIVED mutant sends its owning task back for a stronger test;
+  after that fix (any code or test change), recreate the mutation worktree
+  at the new head and repeat the whole campaign under the new SHA. NO
+  RESULT at an unchanged SHA is retried with `--only`.
+
+- [ ] **Step 5: Full gate** in the implementation worktree, each in its own
   call, from the repo root: `uv run ruff format --check .` ("… files already
   formatted"), `uv run ruff check .` ("All checks passed!"),
   `CLOCKS_REQUIRE_NODE=1 uv run pytest -m "slow or not slow"` (all pass;
   `git status --porcelain` empty afterwards, so no archive was re-recorded),
   then the site render and three checks exactly as in Task 7 Step 7.
 
-- [ ] **Step 5: Record and clean up.** Append the report's table to this
-  plan under "## Mutation results", commit, push, post it on the PR, and
+- [ ] **Step 6: Record and clean up.** Append the accepted report's
+  markdown table, with its SHA, to this plan under "## Mutation results",
+  commit, push, post it on the PR, and
   `git worktree remove .worktrees/claude-smc-mutants`.
