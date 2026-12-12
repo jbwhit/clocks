@@ -1,11 +1,15 @@
 # A third world that fits as well — design
 
-Status: revision 3, after Codex (GPT-6.3-Astra, xhigh) round 1 on `733a280`
-(5 Important, 3 Minor) and round 2 on `219deaa` (1 round-1 Important and 2
-Minor not addressed; 3 new Important, 2 Minor; all accepted). Source: an outside review of the inference core by
-GPT-6.3-Astra on 2026-12-11 (main at `18c0e0a`), finding 1, whose numbers the
-author recomputed with the library before writing this (marked "measured").
-The owner asked for this track on 2026-12-12.
+Status: revision 4. Revision 3 followed Codex (GPT-6.3-Astra, xhigh) round 1
+on `733a280` (5 Important, 3 Minor) and round 2 on `219deaa` (1 round-1
+Important and 2 Minor not addressed; 3 new Important, 2 Minor; all accepted).
+Revision 4 follows a Fable review of the plan: no number of clocks settles two
+masses against three, because a near-split of one mass matches any clocks as
+closely as you like (measured below), so the remedy and claim discipline no
+longer lean on counting equations against unknowns. Source: an outside
+review of the inference core by GPT-6.3-Astra on 2026-12-11 (main at
+`18c0e0a`), finding 1, whose numbers the author recomputed with the library
+before writing this (marked "measured"). The owner asked for this track on 2026-12-12.
 
 ## Intent
 
@@ -16,10 +20,10 @@ reader is left thinking the method is merely noisy. There is a sharper fact
 behind it: with five clocks, a three-mass world reproduces the two-mass truth's
 noise-free clock readings *exactly*. Every possible dataset from these clocks
 is then exactly as likely under that world as under the truth, so no amount of
-data makes one of the two fit better than the other. One more clock, in the
-right place, breaks the tie. This turns a disappointing result into the page's
-lesson: where the clocks stand limits what the readings can tell apart, and
-placement can fix it.
+data makes one of the two fit better than the other. One more clock, close to
+the left mass, breaks the tie between these two worlds. This turns a
+disappointing result into the page's lesson: where the clocks stand limits
+what the readings can tell apart, and placement can fix it.
 
 Equal fits are not equal evidence. Evidence averages the likelihood over each
 model's prior (the page's "Occam's razor, automatic" section), so data can
@@ -86,7 +90,12 @@ Working title "A third world that fits as well":
 5. **The remedy**, with a backward link to "Where to Put the Clocks" (page 4),
    whose row of clocks cannot tell a mass from its mirror image: the same idea
    in one dimension. Where the clocks stand decides which worlds can be told
-   apart.
+   apart. More clocks rule out impersonators whose masses stand far apart,
+   like this one; no number of clocks settles two masses against three,
+   because splitting a mass into two pieces side by side matches the readings
+   at any clocks as closely as you like. Choosing between the truth and a
+   near-split is left to the evidence ("Occam's razor, automatic", linked in
+   page).
 
 ## Claim discipline
 
@@ -96,11 +105,14 @@ Working title "A third world that fits as well":
   are untouched.)
 - The page does **not** claim that the filter, given the sixth clock, would
   settle two against three: that was not run. It says only what is computed:
-  that these two worlds differ there. Nor does it claim that six clocks rule
-  out every impersonator: with six equations and six unknowns, other isolated
-  three-mass solutions may exist, and a four-mass model (eight unknowns
-  against six equations) would leave two numbers free near any regular
-  solution, if one exists.
+  that these two worlds differ there. Nor does it claim that any number of
+  clocks would settle two masses against three: split a mass into two pieces
+  side by side, and the readings at any clocks match as closely as you like
+  (measured: equal halves 2×10⁻⁶ apart differ by under 10⁻¹⁰ standard
+  errors at fifteen clocks, the five, the sixth and nine more; 0.02 apart,
+  by under 0.004). More clocks rule out impersonators whose masses stand far
+  apart, like this one (its two left masses are 0.86 apart); the near-split
+  is left to the evidence.
 - The impersonator says nothing about integrated evidence, so the page does
   not present it as explaining why the runs tie or lean as they do. It shows
   only that the data cannot make either world fit better.
@@ -108,7 +120,9 @@ Working title "A third world that fits as well":
   three nearby positions … changes the clocks' pull only a little". The new
   section shows a case where the five rates match exactly; the page must not
   call it an exact split (total mass, and the right-hand mass's position and
-  size, change).
+  size, change). It contrasts the impersonator with that near-split: its two
+  left masses straddle the truth's, weigh together nearly as much (0.04452
+  against 0.045), and stand well apart, so it is not the near-split.
 
 ## Build
 
