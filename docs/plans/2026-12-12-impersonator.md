@@ -43,6 +43,8 @@ Revision 5 takes in Codex's plan round 4 on revision 4. Every round-3 finding wa
 - The lightest-mass guard gets a second case (Task 1).
 - The placement check gets two more cases (Task 4).
 
+Revision 6 folds in the two Minor findings of Codex's plan round 5, which approved revision 5 as SOUND ENOUGH TO IMPLEMENT. Task 3's test selection now includes the generic artist check, and Task 2's light-mass cases also pin the printed total.
+
 **Goal:** Add a section to page 7, "How Many Masses?", showing that a three-mass world reproduces the two-mass truth's noise-free rates at the demo's five clocks, and that a sixth clock at x = -2.25 tells the two apart.
 
 **Architecture:**
@@ -375,8 +377,9 @@ Then add these tests:
   - Reconstruct the printed world independently in the test. Parse the six numbers out of `world_sentence(imp)` with a regex, convert them with `float`, and compute the largest five-clock |gap| with `clock_rates`.
   - The value is 0.0339 for the shipped setup, 0.0516 for 0.012 and 0.1544 for 0.01025, each to within 1e-4. All three were measured.
   - The expected bound is carried in the parametrization, 0.04, 0.06 and 0.16, with no formula. The 0.01025 case kills an implementation that prints with `:.4f` but bounds with `np.round`, which would print 0.04. Assert that the match sentence ends "by less than {expected}.", and that the bound is greater than the recomputed value. This kills a bound scaled from the shipped one.
-  - Assert that the counting sentence contains `f"fixing the lightest mass at {setup.light_mass:g}"`, which is "0.01" and "0.012". This kills a printed constant.
+  - Assert that the counting sentence contains `f"fixing the lightest mass at {setup.light_mass:g}"`, which is "0.01", "0.012" and "0.01025". This kills a printed constant.
   - Assert that the world sentence begins `f"The world in the figure has masses {expected_first}, "`, with `expected_first` parametrized as "0.0100", "0.0120" and "0.0103". This kills a world sentence that always prints 0.0100.
+  - Assert that the world sentence contains `f"its masses add up to {expected_total}, "`, with `expected_total` parametrized as "0.0746", "0.0745" and "0.0746" (measured). The total is summed from the unrounded masses, and only the sum is formatted. This kills a total summed from the printed masses, which gives 0.0744 for 0.012 and 0.0747 for 0.01025.
   - The 0.012 world was measured: masses 0.012, 0.0323427 and 0.0301079 at x = -2.7012, -1.7614 and 3.0155, with residual 0 and rank 5.
 - `test_the_rounded_bound_is_strict`, parametrized over (value, expected): (0.0, 0.01), (0.0339, 0.04), (0.04, 0.05), (0.29, 0.30), (0.57, 0.58), (0.58, 0.59), (0.051635868754246785, 0.06) and (`np.float64(0.0339)`, 0.04).
   - The result equals `expected`.
@@ -504,7 +507,7 @@ Expected: all pass.
 
 - [ ] **Step 2: Run them to see them fail**
 
-Run: `uv run pytest tests/test_impersonator.py tests/test_site_figure_style.py -q -k "figure or panel or band or limits or themes or palette or encoding or drawing or private"`
+Run: `uv run pytest tests/test_impersonator.py tests/test_site_figure_style.py -q -k "figure or panel or band or limits or themes or palette or encoding or identified_artist or drawing or private"`
 Expected: `ImportError` for `impersonator_figure`.
 
 - [ ] **Step 3: Implement `impersonator_figure`** as the tables above specify.
