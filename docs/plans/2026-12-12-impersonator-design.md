@@ -1,7 +1,8 @@
 # A third world that fits as well — design
 
-Status: revision 2, after Codex (GPT-6.3-Astra, xhigh) round 1 on `733a280`
-(NOT SOUND ENOUGH TO PLAN; 5 Important, 3 Minor, all accepted). Source: an outside review of the inference core by
+Status: revision 3, after Codex (GPT-6.3-Astra, xhigh) round 1 on `733a280`
+(5 Important, 3 Minor) and round 2 on `219deaa` (1 round-1 Important and 2
+Minor not addressed; 3 new Important, 2 Minor; all accepted). Source: an outside review of the inference core by
 GPT-6.3-Astra on 2026-12-11 (main at `18c0e0a`), finding 1, whose numbers the
 author recomputed with the library before writing this (marked "measured").
 The owner asked for this track on 2026-12-12.
@@ -89,20 +90,25 @@ Working title "A third world that fits as well":
 
 ## Claim discipline
 
-- Every number on the page comes from code run at build time, through
-  sentence functions that read the same object the figure draws (the page's
-  existing rule since #31).
+- Every number in the new section comes from code run at build time, through
+  sentence functions that read the same object the figure draws. (The page's
+  existing literals, pinned by `tests/test_site_figure_style.py` ~6302–6340,
+  are untouched.)
 - The page does **not** claim that the filter, given the sixth clock, would
   settle two against three: that was not run. It says only what is computed:
   that these two worlds differ there. Nor does it claim that six clocks rule
   out every impersonator: with six equations and six unknowns, other isolated
-  three-mass solutions may exist, and a four-mass model would again have a
-  free number.
-- The impersonator explains why the runs *can* tie; it does not claim it is
-  the reason this particular dataset's runs lean the way they do.
+  three-mass solutions may exist, and a four-mass model (eight unknowns
+  against six equations) would leave two numbers free near any regular
+  solution, if one exists.
+- The impersonator says nothing about integrated evidence, so the page does
+  not present it as explaining why the runs tie or lean as they do. It shows
+  only that the data cannot make either world fit better.
 - Keep the existing sentence "In the model, splitting a mass among two or
-  three nearby positions … changes the clocks' pull only a little"; the new
-  section makes it exact.
+  three nearby positions … changes the clocks' pull only a little". The new
+  section shows a case where the five rates match exactly; the page must not
+  call it an exact split (total mass, and the right-hand mass's position and
+  size, change).
 
 ## Build
 
@@ -134,6 +140,9 @@ Working title "A third world that fits as well":
     (~1535–1576): fixtures extended;
   - `scripts/check_site_links.py` (~267–273): register the backward link to
     page 4 as a required content link.
+- Figure inventory: `tests/test_generated_assets.py` ~443 `(0, 0, 0, 2)` →
+  `(0, 0, 0, 3)` and ~466 `(4, 5, 2, 7)` → `(4, 5, 2, 8)` (round 2 measured
+  both failing when the third plot is added).
 - Provenance: `site/reproduce/reproducibility.qmd` (~110–116) says page 7's
   "two figures" come from fixed-data studies, pinned by
   `tests/test_generated_assets.py` (~160–174). It must name those two as the
@@ -158,9 +167,29 @@ Working title "A third world that fits as well":
     plus three) at the solved coordinates; the right panel's six points at
     the recomputed differences and its band at exactly ±1 (kills dropping the
     panel or the band);
-  - each validity check fails loudly when broken: a non-converging start, a
-    world outside the box, an unordered world, and a sixth clock at −2.1
-    (truth outside the weak-field limit, `PhysicsDomainError`).
+  - each validity check fails loudly when broken, each by its own case, so
+    that removing any one guard reddens a test (measured by round 2):
+    a non-converging start; a world outside the box; an unordered world; the
+    residual guard (a solver result with the second solved mass raised by
+    2e−10, residual 1.34e−10, rank still 5); the rank guard (the fourth clock
+    duplicated in place of the fifth: zero residual, rank 4); weak-field
+    validation of the truth (sixth clock at −2.1); and weak-field validation
+    of the impersonator alone (first true mass 0.0625, sixth clock at −0.925:
+    truth |2Φ| = 0.0999514 passes, impersonator 0.1000524 fails).
+  - so that these cases can be built, the solve, the validation and the
+    sentences take the truth, clock positions, sixth clock and observation
+    count as arguments; the page passes the demo's values.
+  - signed differences: at a sixth clock of −3.5 the difference is
+    −0.743540 SE (measured); the test checks the sign of the computed and the
+    plotted value (kills `abs`).
+  - computed sentences: with the first true mass changed to 0.043 the solved
+    coordinates change and the separation at −2.25 is +5.280869 SE (kills a
+    fixed parameter sentence and a scaled constant); the five-clock bound
+    sentence responds to independently perturbed gaps.
+  - visibility: the band and both nearly coincident mass markers are visible
+    in both themes, with the chosen overlap treatment asserted (coordinates
+    alone survive `set_visible(False)` and an opaque covering marker);
+    `tests/_figure_artists.py` ~252–275 has helpers.
 - The rendered page passes the three site checks, with the new figure, alt
   text and sentences required in place and in order.
 - The existing page-7 figures and sentences are unchanged.
