@@ -1,10 +1,14 @@
 # SMC correctness fixes — design
 
-Status: revision 3, after Codex (GPT-6.3-Astra, xhigh) round 1 on `3f2457c`
-(4 Important, 3 Minor) and round 2 on `7151b3b` (all round-1 findings
-addressed; 2 new Important, 5 Minor; all accepted) and round 3 on `6dfe737`
-(all round-2 findings addressed; 1 new Important, a real resampler bug, fixed
-here rather than documented around; 4 Minor; all accepted). Source: an
+Status: revision 4, approved. Codex (GPT-6.3-Astra, xhigh) round 1 on
+`3f2457c` (4 Important, 3 Minor) and round 2 on `7151b3b` (all round-1
+findings addressed; 2 new Important, 5 Minor; all accepted) and round 3 on
+`6dfe737` (all round-2 findings addressed; 1 new Important, a real resampler
+bug, fixed here rather than documented around; 4 Minor; all accepted). Round
+4 on `4f8147d`: all round-3 findings addressed, SOUND ENOUGH TO PLAN, with 5
+Minor. Gemini on `4f8147d`: SOUND ENOUGH TO PLAN, with 4 Important and 8
+Minor. The plan (`docs/plans/2026-12-12-smc-correctness.md`) folds in both
+reviews' findings; this revision corrects only stale references. Source: an
 outside review of the inference core by GPT-6.3-Astra on 2026-12-11 (main at
 `18c0e0a`), whose numerical claims the author recomputed with the library
 ("measured" below; round 1 reproduced them independently). One item, the
@@ -26,8 +30,8 @@ numerically the same (see Acceptance).
 `tests/test_smc_rigorous.py`:
 
 - `test_huge_constant_log_likelihood_preserves_nonuniform_weights` (~984)
-  says the second observation is "equally likely under both particles". It is
-  not: the observation repeats the informative channel (residuals 1.2σ and
+  says the second observation's log likelihood is "constant across
+  particles". It is not: the observation repeats the informative channel (residuals 1.2σ and
   0.8σ), so exact Bayes moves the weights from 0.401/0.599 to 0.310/0.690
   (measured). A common squared residual of about 2.25e16 (1.125e16 in the
   log likelihood) quantizes the difference away, and the test requires that.
@@ -117,7 +121,8 @@ measurement, and is recorded as a follow-up. This PR:
 - adds a "Numerical limits" paragraph to `src/clocks/inference.py`'s module
   docstring stating both limits, with the conditions above;
 - qualifies the README's rounding guarantee (`README.md` ~43–48) as applying
-  to the binary64 log weights handed to the normalizer within one update;
+  to the binary64 log weights handed to the normalizer at each accepted
+  stage;
 - replaces the method page's "All normalization is done in log space"
   (`site/method/the-particle-filter.qmd` ~58), which overstates it, with
   (wording close to round 2's): "Each stage builds centred log weights and
@@ -125,8 +130,8 @@ measurement, and is recorded as a follow-up. This PR:
   shifted exponentials and stores the resulting binary64 weights. A weight
   rounded to zero cannot recover through later reweighting; resampling draws
   from the surviving particles." That last clause is true once finding 2 is
-  fixed, and the module docstring (including its existing claim at ~331–332)
-  uses the same account;
+  fixed, and the module docstring and `_tempered_log_weights`'s docstring
+  (its existing claim at ~331–332) use the same account;
 - adds a test pinning the cumulative-underflow behaviour as documented (the
   six-particle case), named as a known limitation, so a future fix has to
   update it deliberately.
@@ -227,8 +232,9 @@ alive".
 
 ## Site wording guards
 
-The two misleading phrases ("the largest next exponent" and "All normalization
-is done in log space", and the glossary's "meaningfully alive") must not
+The three misleading phrases ("the largest next exponent", "All
+normalization is done in log space", and the glossary's "meaningfully
+alive") must not
 return: add them, whitespace-insensitively, to the site's banned-phrase checks
 (`scripts/check_site_links.py` ~36–103, following its existing entries). Any
 new sentence quoting a number follows the computed-prose convention; none is
@@ -245,7 +251,7 @@ planned.
 
 ## Non-goals
 
-- Carrying log weights in the filter state (follow-up, finding 2).
+- Carrying log weights in the filter state (follow-up, finding 3).
 - The float64 representation of rates near 1, and the site's GR wording:
   separate follow-ups.
 
