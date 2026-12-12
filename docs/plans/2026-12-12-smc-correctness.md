@@ -2,7 +2,14 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-Status: revision 4 (2026-12-12). Revision 4 takes in Codex plan round 3 on
+Status: revision 5 (2026-12-12). Revision 5 takes in Codex plan round 4 on
+`ca49c04` (1 Important, 4 Minor, all verified and accepted): the first
+passing baseline's test and skip sets are fixed for a SHA's campaign and a
+retry's baseline must match them; a self-test needs every required case;
+the distinct test covers last-occurrence deduplication; the equal-evidence
+test passes a NumPy input; the detached check requires exit status 1.
+
+Revision 4 took in Codex plan round 3 on
 `71cec69` (3 Important, 5 Minor, all verified and accepted): each attempt's
 junit file is deleted before launch; exit codes must agree with failures
 and skipped tests must match the baseline; the report path carries the
@@ -401,7 +408,7 @@ def test_update_never_resamples_a_zero_weight_particle(method):
 
   | Test | log evidence | prior | assertions |
   |---|---|---|---|
-  | `test_model_posterior_returns_the_prior_for_equal_enormous_evidences` | `(-1e18, -1e18)` | `(0.25, 0.75)` | posterior approx `{1: 0.25, 2: 0.75}`; sum approx 1; `result["log_evidence"] == {1: -1e18, 2: -1e18}`; `all(type(value) is float for value in result["log_evidence"].values())` |
+  | `test_model_posterior_returns_the_prior_for_equal_enormous_evidences` | `(np.float64(-1e18), -1e18)` (a NumPy input, so the `float` conversion is exercised) | `(0.25, 0.75)` | posterior approx `{1: 0.25, 2: 0.75}`; sum approx 1; `result["log_evidence"] == {1: -1e18, 2: -1e18}`; `all(type(value) is float for value in result["log_evidence"].values())` |
   | `test_model_posterior_depends_only_on_evidence_differences` | `(-1e16 - 2.0, -1e16)` and `(-2.0, 0.0)` | `(0.25, 0.75)` | premise `(-1e16 - 2.0) - (-1e16) == -2.0`; both posteriors approx `{1: 0.043164532979996256, 2: 0.9568354670200038}` `result["log_evidence"] == {1: -1e16 - 2.0, 2: -1e16}` for the first; (today: about `(0.01832, 1.0)`) |
   | `test_model_posterior_gives_an_impossible_model_exactly_zero` | `(-inf, -1e18, -1e18)` | `(0.5, 0.125, 0.375)` | `posterior[1] == 0.0`; `[2]`, `[3]` approx `0.25`, `0.75`; sum approx 1; `result["log_evidence"] == {1: -inf, 2: -1e18, 3: -1e18}` (today `(0, 1, 1)`) |
   | `test_model_posterior_shifts_by_the_largest_evidence` | `(-1e18, 0.0, 0.0)` | `(0.5, 0.125, 0.375)` | `posterior[1] == 0.0`; `[2]`, `[3]` approx `0.25`, `0.75`; `result["log_evidence"] == {1: -1e18, 2: 0.0, 3: 0.0}` (a shift by the smallest finite evidence gives `(0, 1, 1)`) |
@@ -548,16 +555,21 @@ def test_distinct_counts_whole_rows_that_carry_weight():
     assert forwarded == 3 and type(forwarded) is int
     from_comparison = ModelComparison({1: pf}).estimate(1)["distinct"]
     assert from_comparison == 3 and type(from_comparison) is int
-    # The first copy of (1, 2) is weightless, the second is not: deduplicating
-    # first and reading only the first occurrence's weight gives 2.
-    pf._state = ParticleState(particles, np.array([0.0, 0.5, 0.5, 5e-324, 0.0]), 0)
-    assert pf.estimate()["distinct"] == 3
+    # One copy of (1, 2) is weightless, the other is not: deduplicating
+    # first and reading only the first (or last) occurrence's weight gives 2.
+    for duplicated in ([0.0, 0.5], [0.5, 0.0]):
+        weights = np.array([*duplicated, 0.5, 5e-324, 0.0])
+        pf._state = ParticleState(particles, weights, 0)
+        assert pf.estimate()["distinct"] == 3
 ```
 
-  (Counting positive weights or all unique rows gives 4; deduplicating on
-  either coordinate gives 2; treating any weight up to `1e-15`, or
-  `np.isclose(w, 0)`, as zero gives 2. Counting distinct positive weight
-  values gives 3 here too, so the stable spread test pins it: 1, not 2.)
+  (On the original weights `[0.25, 0.25, 0.5, 5e-324, 0]`: counting
+  positive weights or all unique rows gives 4; deduplicating on either
+  coordinate gives 2; treating any weight up to `1e-15`, or
+  `np.isclose(w, 0)`, as zero gives 2; counting distinct positive weight
+  values gives 3, so the stable spread test pins that mutant: 1, not 2. On
+  the two exchanged arrangements, first- and last-occurrence deduplication
+  each give 2 on one of them.)
 
   `_StillRng` in the same file: `uniform(size=None)` returns `0.25` (or a
   full array), `normal(size)` zeros, `random(size)` `0.5`, the shape of
@@ -936,8 +948,9 @@ cloud.
 - [ ] **Step 2: Write the guards.** Every check, before the first run and
   again after every run:
   - `git -C <tree> rev-parse HEAD` equals `--sha`;
-    `git -C <tree> symbolic-ref -q HEAD` exits non-zero (HEAD is detached:
-    the implementation branch, attached, is refused); and
+    `git -C <tree> symbolic-ref -q HEAD` exits exactly 1 (HEAD is detached;
+    0, attached, refuses the implementation branch, and 128, a failed
+    probe, is not evidence of detachment); and
     `git -C <tree> status --porcelain` is empty. Otherwise exit 5 before the
     first run, exit 3 after one.
   - Before the first run only, the import guard, after
@@ -1004,6 +1017,9 @@ cloud.
   codes against a synthetic baseline of three IDs:
   - complete, one required test failed, exit 1: KILLED;
   - complete, all passed, exit 0: SURVIVED;
+  - three IDs `a`, `b[nan-first]`, `b[nan-second]`; required `a` and
+    `b[nan-second]`; `a` and `b[nan-first]` failed, `b[nan-second]` passed,
+    exit 1: SURVIVED (every requirement, matched to the exact case);
   - truncated XML: NO RESULT (unparseable);
   - one `error` element (exit 1, required test failed): NO RESULT (errors);
   - one ID missing (exit 1, required test failed; the `-x` case): NO RESULT
@@ -1022,7 +1038,11 @@ cloud.
   named for the SHA (`smc-mutants-<40-char SHA>.json`). On start, an
   existing report for the same SHA is loaded and new results replace older
   ones by mutant number (and baselines by position, first and last); a
-  report for another SHA is refused (exit 5). The file is rewritten after
+  report for another SHA is refused (exit 5). The first passing baseline's
+  test-ID and skipped-ID multisets are fixed for the lifetime of that SHA's
+  campaign: a retry's opening baseline must match them before any row is
+  replaced, and a mismatch is an incomplete baseline (exit 4, report
+  unchanged). Every later run is classified against those fixed multisets. The file is rewritten after
   every run, and its `completed_at` field is set only when an invocation
   finishes. Accepted means: the latest first and last baselines PASSED, and
   all 28 mutant numbers present and KILLED. A markdown table of the merged
