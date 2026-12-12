@@ -2,7 +2,9 @@
 
 Status: revision 3, after Codex (GPT-6.3-Astra, xhigh) round 1 on `3f2457c`
 (4 Important, 3 Minor) and round 2 on `7151b3b` (all round-1 findings
-addressed; 2 new Important, 5 Minor; all accepted). Source: an
+addressed; 2 new Important, 5 Minor; all accepted) and round 3 on `6dfe737`
+(all round-2 findings addressed; 1 new Important, a real resampler bug, fixed
+here rather than documented around; 4 Minor; all accepted). Source: an
 outside review of the inference core by GPT-6.3-Astra on 2026-12-11 (main at
 `18c0e0a`), whose numerical claims the author recomputed with the library
 ("measured" below; round 1 reproduced them independently). One item, the
@@ -12,7 +14,8 @@ duplicate-blind ESS, was already finding 2 of the 2026-11-17 audit
 ## Intent
 
 Make the particle filter's tests and documentation say only what is true, fix
-the one real arithmetic bug in model probabilities, and give readers a
+the two real bugs (model probabilities, and resampling a zero-weight
+particle), and give readers a
 diagnostic that can see particle impoverishment. The demos' results stay
 numerically the same (see Acceptance).
 
@@ -62,7 +65,30 @@ posterior change). Other inputs (such as 0.2) need not be exact.
 - Each corrected test must still fail under the mutant its docstring names
   (whole-suite mutation run).
 
-### 2. Underflow and precision limits: documented, not fixed
+### 2. Resampling can select a zero-weight particle (real bug, fixed here)
+
+All three resamplers (`src/clocks/inference.py` ~99–139) take the cumulative
+sum of the weights and force only its *last* entry to 1.0. When the trailing
+particles have zero weight, the last positive particle's cumulative value can
+round below 1 (weights `[1/7]*7 + [0.0]`: 0.9999999999999998), and a draw at
+the largest legal uniform value, 0.9999999999999999, then selects the
+zero-weight particle. Round 3 reproduced it in all three resamplers with the
+existing `_EndpointRng`, and through `ParticleFilter.update()` (seven particles
+predicting 0, one predicting 40, unit noise, a zero observation, ESS target
+7/8): the zero-weight particle came out of resampling with weight 0.125. The
+existing endpoint tests (`tests/test_inference.py` ~98–113) pass against the
+defect because their positive weights sum exactly.
+
+**Decision: fix it.** Set every cumulative entry from the last positive-weight
+index onward to 1.0 (the residual resampler inherits the fix through its
+systematic draw of the fractional remainders). With no trailing zeros this is
+the current behaviour, so the demos are unaffected in practice; the replay
+gate confirms it (Acceptance). Tests, for each of the three resamplers: the
+eight-particle case above with `_EndpointRng` selects no zero-weight index;
+and the filter-level case above leaves the zero-weight particle at zero after
+`update()`. Each fails before the fix.
+
+### 3. Underflow and precision limits: documented, not fixed
 
 Two different limits, both real:
 
@@ -98,13 +124,14 @@ measurement, and is recorded as a follow-up. This PR:
   computes its log evidence increment with log-sum-exp. It normalizes the
   shifted exponentials and stores the resulting binary64 weights. A weight
   rounded to zero cannot recover through later reweighting; resampling draws
-  from the surviving particles." The module docstring's paragraph uses the
-  same account;
+  from the surviving particles." That last clause is true once finding 2 is
+  fixed, and the module docstring (including its existing claim at ~331–332)
+  uses the same account;
 - adds a test pinning the cumulative-underflow behaviour as documented (the
   six-particle case), named as a known limitation, so a future fix has to
   update it deliberately.
 
-### 3. Model probabilities can sum to more than one (real bug)
+### 4. Model probabilities can sum to more than one (real bug)
 
 `ModelComparison.evidence()` (`src/clocks/inference.py` ~900–911) adds log
 priors to absolute log evidences before `logsumexp`. With both log evidences
@@ -128,13 +155,15 @@ Tests:
   (0.04316, 0.95684), to 1e−12 (today: about (0.01832, 1.0)); this kills a
   mutant that special-cases equal evidences;
 - mixed: log evidences (−inf, −1e18, −1e18) with priors (0.5, 0.125, 0.375)
-  give the complete posterior (0, 0.25, 0.75), summing to 1 (today: (0, 1, 1),
+  give the complete posterior: exactly 0 for the first model, and 0.25 and
+  0.75, and a sum of 1, each to an absolute 1e−12 (today: (0, 1, 1),
   reachable through ordinary updates, round 2); this kills a mutant that
   keeps the old arithmetic whenever any evidence is −inf;
-- each invalid case raises `ValueError`;
+- each invalid case raises `ValueError` whose message contains the model
+  orders and their log evidences (asserted, so a bare `ValueError()` fails);
 - `log_evidence` in the result equals the filters' absolute values.
 
-### 4. `_next_beta` promises the largest acceptable exponent
+### 5. `_next_beta` promises the largest acceptable exponent
 
 The docstring and `site/method/the-particle-filter.qmd` (~46–49) say the filter
 picks the *largest* next exponent meeting the ESS target. ESS is not monotonic
@@ -153,14 +182,14 @@ companion case pinning the shortcut on non-monotonic ESS: same weights, log
 likelihoods (−15, −6, 0), where ESS is 1.123 at 0.5 and 2.000 at 1, so the
 answer is exactly 1.0 (bisection alone gives 0.12499).
 
-### 5. A test assertion that compares an expression with itself
+### 6. A test assertion that compares an expression with itself
 
 `test_next_beta_hits_target_ess_and_evidence_identity` (~438) asserts that
 `logsumexp(x)` equals `logsumexp(x)` for the same `x`. **Decision:** delete
 that assertion and drop "evidence identity" from the name; the evidence
 identity is covered by the filter-level tests at ~448–470 and ~509–578.
 
-### 6. ESS cannot see duplicate particles (audit finding 2, still open)
+### 7. ESS cannot see duplicate particles (audit finding 2, still open)
 
 ESS is `1/Σw²`; it resets to N at every resampling, so many copies of few
 particles look healthy. The audit measured the three-mass filter at
@@ -183,11 +212,14 @@ alive".
 - The method page's ESS figure (~196–204, "What the diagnostics can and cannot
   show") gains a sentence that its ESS cannot see duplicates.
 - Tests: particles `[(1,2), (1,2), (1,3), (4,2), (4,5)]` with weights
-  `[1/4, 1/4, 1/4, 1/4, 0]` give `distinct == 3` from both `estimate()` and
-  `converged()` (deduplicating on either coordinate gives 2; counting
-  positive weights or all unique rows gives 4); a stable, fully collapsed
-  cloud gives `converged()["converged"] is True`, pinning the docstring's
-  caveat, and a spread cloud gives `False` (kills an unconditional `True`).
+  `[0.25, 0.25, 0.5 − 2⁻⁴⁰, 2⁻⁴⁰, 0]` give `distinct == 3` from both
+  `estimate()` and `converged()` (deduplicating on either coordinate gives 2;
+  counting positive weights or all unique rows gives 4; treating a tiny
+  positive weight as zero gives 2). `converged()["converged"]` is `True` for a
+  stable, fully collapsed cloud (pinning the docstring's caveat), `False` for
+  a spread cloud (kills an unconditional `True`), and `False` for a collapsed
+  cloud whose mean moves 0.002 per observation across the default window
+  (kills dropping the stability term).
 - Not in scope: the demo CLI printout and archive schema (the CLI records a
   fresh run, `demo_model_comparison.py` ~128–177, and prints its weight ESS;
   the site reads the committed archive), the rejuvenation schedule, proposal
