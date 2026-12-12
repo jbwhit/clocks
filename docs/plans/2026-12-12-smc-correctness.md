@@ -2,7 +2,16 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-Status: revision 3 (2026-12-12). Revision 3 takes in Codex plan round 2 on
+Status: revision 4 (2026-12-12). Revision 4 takes in Codex plan round 3 on
+`71cec69` (3 Important, 5 Minor, all verified and accepted): each attempt's
+junit file is deleted before launch; exit codes must agree with failures
+and skipped tests must match the baseline; the report path carries the
+SHA; the standalone `--self-test` form is declared; the harness refuses an
+attached HEAD; Task 5's first run expects four failures; and two
+assertions pin `distinct` against first-occurrence deduplication and the
+evidence mapping's Python `float` values.
+
+Revision 3 took in Codex plan round 2 on
 `c1a12ba` (NOT SOUND ENOUGH TO IMPLEMENT; round-1 findings 1-9 addressed;
 5 Important on the harness and 3 Minor, all verified and accepted): the
 harness runs only in a detached mutation worktree pinned to `--sha`, checks
@@ -392,7 +401,7 @@ def test_update_never_resamples_a_zero_weight_particle(method):
 
   | Test | log evidence | prior | assertions |
   |---|---|---|---|
-  | `test_model_posterior_returns_the_prior_for_equal_enormous_evidences` | `(-1e18, -1e18)` | `(0.25, 0.75)` | posterior approx `{1: 0.25, 2: 0.75}`; sum approx 1; `result["log_evidence"] == {1: -1e18, 2: -1e18}` |
+  | `test_model_posterior_returns_the_prior_for_equal_enormous_evidences` | `(-1e18, -1e18)` | `(0.25, 0.75)` | posterior approx `{1: 0.25, 2: 0.75}`; sum approx 1; `result["log_evidence"] == {1: -1e18, 2: -1e18}`; `all(type(value) is float for value in result["log_evidence"].values())` |
   | `test_model_posterior_depends_only_on_evidence_differences` | `(-1e16 - 2.0, -1e16)` and `(-2.0, 0.0)` | `(0.25, 0.75)` | premise `(-1e16 - 2.0) - (-1e16) == -2.0`; both posteriors approx `{1: 0.043164532979996256, 2: 0.9568354670200038}` `result["log_evidence"] == {1: -1e16 - 2.0, 2: -1e16}` for the first; (today: about `(0.01832, 1.0)`) |
   | `test_model_posterior_gives_an_impossible_model_exactly_zero` | `(-inf, -1e18, -1e18)` | `(0.5, 0.125, 0.375)` | `posterior[1] == 0.0`; `[2]`, `[3]` approx `0.25`, `0.75`; sum approx 1; `result["log_evidence"] == {1: -inf, 2: -1e18, 3: -1e18}` (today `(0, 1, 1)`) |
   | `test_model_posterior_shifts_by_the_largest_evidence` | `(-1e18, 0.0, 0.0)` | `(0.5, 0.125, 0.375)` | `posterior[1] == 0.0`; `[2]`, `[3]` approx `0.25`, `0.75`; `result["log_evidence"] == {1: -1e18, 2: 0.0, 3: 0.0}` (a shift by the smallest finite evidence gives `(0, 1, 1)`) |
@@ -539,6 +548,10 @@ def test_distinct_counts_whole_rows_that_carry_weight():
     assert forwarded == 3 and type(forwarded) is int
     from_comparison = ModelComparison({1: pf}).estimate(1)["distinct"]
     assert from_comparison == 3 and type(from_comparison) is int
+    # The first copy of (1, 2) is weightless, the second is not: deduplicating
+    # first and reading only the first occurrence's weight gives 2.
+    pf._state = ParticleState(particles, np.array([0.0, 0.5, 0.5, 5e-324, 0.0]), 0)
+    assert pf.estimate()["distinct"] == 3
 ```
 
   (Counting positive weights or all unique rows gives 4; deduplicating on
@@ -586,9 +599,9 @@ def test_converged_rejects_a_drifting_collapsed_cloud():
 - [ ] **Step 2: Run them and see them fail**
 
   Run: `uv run pytest tests/test_particle_diagnostics.py -q`
-  Expected: the two distinct tests and the collapsed-cloud test fail with
-  `KeyError: 'distinct'`; the spread and drift tests pass (guards for
-  Task 9's mutants).
+  Expected: four fail with `KeyError: 'distinct'` (the two distinct tests,
+  the collapsed-cloud test, and the stable spread test, which now asserts
+  `distinct`); the drift test passes (a guard for Task 9's mutant 24).
 
 - [ ] **Step 3: Implement.** Add `distinct: int` to both TypedDicts;
   `estimate()` computes
@@ -865,10 +878,18 @@ cloud.
 
 **Interfaces:**
 - Consumes: the code and test names of Tasks 1-7.
-- Produces, for Task 9, run from inside a mutation worktree:
-  `uv run --frozen python <harness> --sha <40-char SHA> --tree . --report <absolute .json> [--check | --self-test | --only N,N,...] [--timeout SECONDS]`.
-  Exit codes: 0, the merged report for that SHA is accepted (below); 1, a
-  mutant survived; 2, a run gave NO RESULT; 3, the tree could not be
+- Produces, for Task 9, two forms:
+  - `uv run --frozen python <harness> --self-test`: runs only the
+    classifier self-tests (Step 5); needs no tree, SHA or report; exit 0
+    if every case gives its listed verdict, 5 otherwise.
+  - Run from inside a mutation worktree:
+    `uv run --frozen python <harness> --sha <40-char SHA> --tree . --report <scratchpad>/smc-mutants-<40-char SHA>.json [--check | --only N,N,...] [--timeout SECONDS]`.
+    The report path carries the SHA, so a campaign at a new head starts a
+    new report and the old one stays as evidence.
+
+  Exit codes, campaign mode: 0, the merged report for that SHA is accepted
+  (Step 6); with `--check`: 0, every mutant applies, compiles and restores.
+  Otherwise: 1, a mutant survived; 2, a run gave NO RESULT; 3, the tree could not be
   restored; 4, a baseline was not a complete pass (the campaign stops at the
   first such baseline); 5, refused to start (SHA, cleanliness, import guard
   or self-test); 130, interrupted after a successful restoration.
@@ -914,8 +935,10 @@ cloud.
 
 - [ ] **Step 2: Write the guards.** Every check, before the first run and
   again after every run:
-  - `git -C <tree> rev-parse HEAD` equals `--sha`, and
-    `git -C <tree> status --porcelain` is empty; otherwise exit 5 before the
+  - `git -C <tree> rev-parse HEAD` equals `--sha`;
+    `git -C <tree> symbolic-ref -q HEAD` exits non-zero (HEAD is detached:
+    the implementation branch, attached, is refused); and
+    `git -C <tree> status --porcelain` is empty. Otherwise exit 5 before the
     first run, exit 3 after one.
   - Before the first run only, the import guard, after
     `scripts/check_normalizer_mutations.py:28-48`: in the tree, with the run
@@ -937,11 +960,14 @@ cloud.
      because nothing was written, and is exit 2).
   3. Check syntax with `compile(source, filename, "exec")` in memory; no
      `py_compile`, no bytecode written.
-  4. Campaign only: run, in the tree, in a new session
-     (`start_new_session=True`), output to a per-run log beside the report:
-     `uv run --frozen pytest -q -p no:cacheprovider -rf -m "slow or not slow" --junitxml=<scratch>/<sha12>-<run>.xml`,
-     with a timeout of `--timeout` seconds (default 1000, about twice the
-     measured baseline).
+  4. Campaign only: delete the attempt's junit path if it exists (a file
+     still present after deletion is exit 3), then run, in the tree, in a
+     new session (`start_new_session=True`), output to a per-run log beside
+     the report:
+     `uv run --frozen pytest -q -p no:cacheprovider -rf -m "slow or not slow" --junitxml=<scratch>/<sha12>-<run>.xml`.
+     The run has a timeout of `--timeout` seconds (default 1000, about
+     twice the measured baseline). A junit file missing after the run is
+     NO RESULT (no junit).
   5. Shut the process group down whether the run ended or not: SIGTERM,
      wait up to 30 s while `os.killpg(pgid, 0)` succeeds, SIGKILL, wait up
      to 10 s more; members still present is exit 3.
@@ -955,15 +981,20 @@ cloud.
   successful restoration (3 if it failed). Never `git checkout -- .`.
 
 - [ ] **Step 4: Write the classifier, from the junit file, not the console.**
-  - A baseline records the multiset of test IDs (`classname::name` of each
-    `testcase`) of its junit file.
-  - A run is complete only if: its exit code is 0 or 1; its junit file
-    parses; its testsuite `errors` count is 0 and no `testcase` has an
-    `error` element; and its test-ID multiset equals the first baseline's.
+  - A baseline records two multisets from its junit file: all test IDs
+    (`classname::name` of each `testcase`) and the skipped IDs (testcases
+    with a `skipped` element).
+  - A run is complete only if: its junit file exists and parses; its
+    testsuite `errors` count is 0 and no `testcase` has an `error` element;
+    its test-ID multiset equals the first baseline's; its skipped-ID
+    multiset equals the first baseline's (a newly skipped test is not a
+    pass); and its exit code agrees with its failures: exit 0 with zero
+    `failure` elements, or exit 1 with at least one.
   - Statuses: TIMEOUT, INTERRUPTED (signal), INCOMPLETE (each failed
-    condition named in the report: exit code, unparseable junit, errors,
-    missing or extra IDs), FAILED (complete, failures listed), PASSED
-    (complete, no failures).
+    condition named in the report: no junit, unparseable junit, errors,
+    missing or extra IDs, skipped-ID mismatch, exit code, or exit code
+    contradicting the failures), FAILED (complete, exit 1, failures
+    listed), PASSED (complete, exit 0).
   - A baseline must be PASSED, or exit 4. A mutant is KILLED only if FAILED
     and every `must_redden` entry matches a failed test; SURVIVED if PASSED,
     or FAILED without them; every other status is NO RESULT with its reason.
@@ -978,9 +1009,17 @@ cloud.
   - one ID missing (exit 1, required test failed; the `-x` case): NO RESULT
     (missing IDs);
   - exit 137 with an otherwise complete failing file: NO RESULT (exit code);
+  - exit 0 with the required test failed: NO RESULT (contradiction);
+  - exit 1 with every test passed: NO RESULT (contradiction);
+  - required test failed and a baseline-passing test now skipped, exit 1:
+    NO RESULT (skipped-ID mismatch);
+  - a valid complete failing file left from an earlier attempt, then a
+    launch that fails before pytest writes anything: the stale file is
+    deleted first, so NO RESULT (no junit);
   - baseline with a failure: exit 4.
 
-- [ ] **Step 6: Write the report.** One JSON file per `--sha`. On start, an
+- [ ] **Step 6: Write the report.** One JSON file per `--sha`, its path
+  named for the SHA (`smc-mutants-<40-char SHA>.json`). On start, an
   existing report for the same SHA is loaded and new results replace older
   ones by mutant number (and baselines by position, first and last); a
   report for another SHA is refused (exit 5). The file is rewritten after
@@ -1002,7 +1041,7 @@ cloud.
   then from inside that worktree:
   `uv run --frozen python <scratchpad>/smc-mutants.py --self-test` (all
   cases as listed, exit 0) and
-  `uv run --frozen python <scratchpad>/smc-mutants.py --sha <Task 7 SHA> --tree . --report <scratchpad>/smc-check.json --check`
+  `uv run --frozen python <scratchpad>/smc-mutants.py --sha <Task 7 SHA> --tree . --report <scratchpad>/smc-check-<Task 7 SHA>.json --check`
   (28 lines ending `ok`, exit 0; `git status --porcelain` empty and HEAD
   unchanged afterwards). Remove that worktree. Run
   `uv run ruff format --check .` and `uv run ruff check .` in the
@@ -1026,11 +1065,11 @@ campaign outlasts any subagent.
 
 - [ ] **Step 2: Launch the campaign** from inside the mutation worktree in a
   `run_in_background` Bash call, kept awake for exactly its lifetime:
-  `caffeinate -i uv run --frozen python docs/plans/2026-12-12-smc-correctness-mutants.py --sha <head SHA> --tree . --report <scratchpad>/smc-mutants.json > <scratchpad>/smc-mutants.out 2>&1`.
+  `caffeinate -i uv run --frozen python docs/plans/2026-12-12-smc-correctness-mutants.py --sha <head SHA> --tree . --report <scratchpad>/smc-mutants-<head SHA>.json > <scratchpad>/smc-mutants-<head SHA>.out 2>&1`.
   Measured at `3ef41a0`: one full-suite run (slow tests included) takes
   about 8 minutes (3840 passed in 491 s, 493 s wall), so the 30 runs (28
   mutants, two baselines) take about four hours (30 × 8.2 minutes ≈ 246
-  minutes). Watch `<scratchpad>/smc-mutants.out` with a Monitor whose filter
+  minutes). Watch `<scratchpad>/smc-mutants-<head SHA>.out` with a Monitor whose filter
   matches every terminal state:
   `KILLED|SURVIVED|NO RESULT|PASSED|FAILED|TIMEOUT|INTERRUPTED|INCOMPLETE|CAMPAIGN DONE|Traceback|Error`.
 
