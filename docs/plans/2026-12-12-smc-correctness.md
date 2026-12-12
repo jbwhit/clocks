@@ -2,7 +2,21 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-Status: revision 5 (2026-12-12). Revision 5 takes in Codex plan round 4 on
+Status: revision 6 (2026-12-12). Codex plan round 5 on `da18513`: SOUND
+ENOUGH TO IMPLEMENT, with two Minor findings; an independent Fable reading:
+no Critical or Important, five Minor, and the mutation campaign judged
+over-built. Revision 6 simplifies the campaign on the controller's ruling:
+Task 8 is a fast acceptance run (about 6 minutes, the inference-facing test
+files) that gates the PR, from a script of about 100 lines with an exact
+mutant table; Task 9 runs the same mutants once against the whole suite,
+for information. Also: the low-evidence model moves last in the shift test
+(Codex Minor 1; Minor 2 lapses with `--only`); the cap is called defensive
+and mutant 6 is dropped; the collapse test starts from a spread cloud that
+resampling collapses; the glossary links the diagnostics section; the
+production lines the mutants edit are pinned; and `estimate()`'s docstring
+notes that it sorts the cloud.
+
+Revision 5 took in Codex plan round 4 on
 `ca49c04` (1 Important, 4 Minor, all verified and accepted): the first
 passing baseline's test and skip sets are fixed for a SHA's campaign and a
 retry's baseline must match them; a self-test needs every required case;
@@ -108,9 +122,9 @@ the spec's example values.
   with `timeout: 600000`; if it needs longer, wait in a bounded foreground
   loop,
   `until ! pgrep -f '[u]v run --frozen pytest' >/dev/null; do sleep 10; done; tail -20 <log>`,
-  and call again; never end a turn on a background job. The Task 9 mutation
-  campaign is not an implementer's run: the controller launches it in the
-  background from the main session.
+  and call again; never end a turn on a background job. The Task 9
+  whole-suite mutation run is not an implementer's run: the controller
+  launches it in the background from the main session.
 
 ## Review Focus
 
@@ -123,8 +137,9 @@ the spec's example values.
 3. A comparison of one model: posterior `{1: 1.0}` when finite, `ValueError`
    when `-inf` (Task 3, `test_model_posterior_of_a_single_model` and the
    rejection parametrization).
-4. The motivating case through the real update path: a resampled cloud of
-   one hypothesis reports `ess == N` and `distinct == 1` (Task 5,
+4. The motivating case through the real update path: a spread cloud with
+   one dominant weight is resampled onto one hypothesis; ESS reports `N`
+   before and after while `distinct` falls from `N` to 1 (Task 5,
    `test_distinct_sees_a_collapse_that_ess_cannot`).
 5. `distinct` is a Python `int`, and `ModelComparison.estimate()` carries it
    (Task 5, `test_distinct_counts_whole_rows_that_carry_weight`).
@@ -146,8 +161,9 @@ the spec's example values.
   unchanged and inherits the fix through `_systematic_indices`.
 
 - [ ] **Step 1: Write the failing tests** in `tests/test_inference.py`.
-  Import `_cumulative_weights` and `ParticleFilter` from `clocks.inference`,
-  `Observation` from `clocks.types`. Add an RNG double beside `_EndpointRng`:
+  Import `ParticleFilter` from `clocks.inference` and `Observation` from
+  `clocks.types`; the `_cumulative_weights` import arrives with its test in
+  Step 2. Add an RNG double beside `_EndpointRng`:
 
 ```python
 class _EndpointMoveRng(_EndpointRng):
@@ -173,13 +189,17 @@ class _ZeroUniformRng:
   Tests (parametrize over `RESAMPLERS` unless noted):
 
 ```python
-def test_trailing_zero_weight_is_never_selected_at_the_endpoint(helper):
+def test_trailing_zero_weight_is_never_selected_at_the_endpoint(
+    helper: Resampler,
+) -> None:
     weights = np.array([1 / 7] * 7 + [0.0])
     assert np.cumsum(weights)[6] < 1.0  # premise: the sum rounds below one
     indices = helper(weights, 8, _EndpointRng())
     np.testing.assert_array_equal(indices, [0, 1, 2, 3, 4, 5, 6, 6])
 
-def test_interior_and_trailing_zero_weights_are_never_selected(helper):
+def test_interior_and_trailing_zero_weights_are_never_selected(
+    helper: Resampler,
+) -> None:
     # Codex round 4: kills "repair only the final two entries" (selects 8),
     # "repair only the last positive index" (selects 9) and
     # "last positive = count_nonzero - 1" (selects 6).
@@ -187,7 +207,7 @@ def test_interior_and_trailing_zero_weights_are_never_selected(helper):
     indices = helper(weights, 8, _EndpointRng())
     np.testing.assert_array_equal(indices, [0, 1, 2, 3, 4, 5, 7, 7])
 
-def test_residual_draws_its_remainder_only_from_positive_fractions():
+def test_residual_draws_its_remainder_only_from_positive_fractions() -> None:
     # Not parametrized. Every weight is positive, but the fractional
     # remainders are [1/7]*7 + [0]; before the fix the eighth draw is a
     # copy of index 7, whose remainder is zero.
@@ -195,7 +215,7 @@ def test_residual_draws_its_remainder_only_from_positive_fractions():
     indices = _residual_indices(weights, 8, _EndpointRng())
     np.testing.assert_array_equal(indices, [7] * 7 + [6])
 
-def test_cumulative_weights_stay_sorted_and_end_at_one():
+def test_cumulative_weights_stay_sorted_and_end_at_one() -> None:
     # Not parametrized.
     weights = np.array([1 / 9] * 9 + [2.0**-60, 0.0, 0.0])
     assert np.cumsum(weights)[8] > 1.0  # premise: the sum overshoots early
@@ -210,24 +230,32 @@ def test_cumulative_weights_stay_sorted_and_end_at_one():
     [_EndpointRng, _ZeroUniformRng, lambda: np.random.default_rng(3)],
     ids=["endpoint", "zero", "seeded"],
 )
-def test_single_positive_weight_is_always_selected(helper, rng_factory):
+def test_single_positive_weight_is_always_selected(
+    helper: Resampler, rng_factory: Callable[[], object]
+) -> None:
     indices = helper(np.array([0.0, 0.0, 1.0, 0.0]), 5, rng_factory())
     np.testing.assert_array_equal(indices, [2] * 5)
 
-def test_residual_fraction_draw_at_zero_skips_a_zero_fraction():
+def test_residual_fraction_draw_at_zero_skips_a_zero_fraction() -> None:
     # Not parametrized. Remainders [0, 0.5, 0.5]: a zero draw must land on
     # index 1, not on index 0, whose remainder is zero (side="left" picks 0).
-    indices = _residual_indices(np.array([0.5, 0.25, 0.25]), 2, _ZeroUniformRng())
+    weights = np.array([0.5, 0.25, 0.25])
+    indices = _residual_indices(weights, 2, _ZeroUniformRng())
     np.testing.assert_array_equal(indices, [0, 1])
 
 @pytest.mark.parametrize("method", ["systematic", "stratified", "residual"])
-def test_update_never_resamples_a_zero_weight_particle(method):
+def test_update_never_resamples_a_zero_weight_particle(method: str) -> None:
     initial = np.array([[0.0]] * 7 + [[40.0]])
     pf = ParticleFilter(
-        8, lambda rng, n: initial.copy(), lambda p: p, 1.0,
+        8,
+        lambda rng, n: initial.copy(),
+        lambda p: p,
+        1.0,
         log_prior_density=lambda p: np.zeros(len(p)),
         forward_model_batch=lambda p: p,
-        resampling=method, ess_target=7 / 8, rng=_EndpointMoveRng(),
+        resampling=method,
+        ess_target=7 / 8,
+        rng=_EndpointMoveRng(),
     )
     pf.update(Observation(np.array([0.0]), 0.0))
     assert pf.last_diagnostics.tempering_stages == 1
@@ -248,27 +276,31 @@ def test_update_never_resamples_a_zero_weight_particle(method):
   (index 7 or 9 selected; a particle at 40 remains);
   `test_single_positive_weight_is_always_selected` and
   `test_residual_fraction_draw_at_zero_skips_a_zero_fraction` already pass
-  (guards; Task 9's mutants 7 and 28 show them failing).
+  (guards; Task 8's mutants 7 and 28 show them failing).
   After adding the cumulative test: collection fails with an `ImportError`
   for `_cumulative_weights`.
 
-- [ ] **Step 3: Implement `_cumulative_weights(weights: NDArray[np.float64]) -> NDArray[np.float64]`**
-
-  `np.minimum(np.cumsum(weights), 1.0)`, then every entry from the last
-  positive-weight index (`np.flatnonzero(weights)[-1]`; validated weights
-  always have one) onward set to `1.0`. Use it in `_systematic_indices` and
-  `_stratified_indices`. Docstring, verbatim:
+- [ ] **Step 3: Implement `_cumulative_weights`**, verbatim (Task 8's mutants
+  edit these exact lines; validated weights always have a positive entry).
+  Use it in `_systematic_indices` and `_stratified_indices` in place of
+  their two `cumulative` lines:
 
 ```python
-    """Cumulative weights capped at one, and exactly one from the last positive.
+def _cumulative_weights(weights: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Cumulative weights, exactly one from the last positive weight onward.
 
     A sum that rounds below one before trailing zero weights leaves a gap
-    through which the largest legal draw selects a zero-weight particle; a
-    sum that rounds above one early would leave the array unsorted for
-    ``searchsorted``. Residual resampling inherits this through its
-    systematic draw of the fractional remainders, which can end in zeros even
-    when every weight is positive.
+    through which the largest legal draw selects a zero-weight particle.
+    Residual resampling inherits this through its systematic draw of the
+    fractional remainders, which can end in zeros even when every weight is
+    positive. The cap at one is defensive: it keeps the array sorted, as
+    ``searchsorted`` requires, when the sum rounds above one early. No legal
+    draw depends on it, since every entry at one or above exceeds every draw.
     """
+    cumulative = np.minimum(np.cumsum(weights), 1.0)
+    last_positive = int(np.flatnonzero(weights)[-1])
+    cumulative[last_positive:] = 1.0
+    return cumulative
 ```
 
 - [ ] **Step 4: Run the tests and see them pass**
@@ -380,7 +412,7 @@ def test_update_never_resamples_a_zero_weight_particle(method):
   Run: `uv run pytest tests/test_smc_rigorous.py -q -k "huge_constant or zero_weight_particle_does_not"`
   Expected: 2 passed.
 
-  Their failure demonstrations are Task 9's mutants 1 and 2 (measured at
+  Their failure demonstrations are Task 8's mutants 1 and 2 (measured at
   `4f8147d`: second weights `[0.5, 0.5]` and `[0, 0.5, 0.5]`); do not
   mutate the source here.
 
@@ -409,10 +441,12 @@ def test_update_never_resamples_a_zero_weight_particle(method):
   | Test | log evidence | prior | assertions |
   |---|---|---|---|
   | `test_model_posterior_returns_the_prior_for_equal_enormous_evidences` | `(np.float64(-1e18), -1e18)` (a NumPy input, so the `float` conversion is exercised) | `(0.25, 0.75)` | posterior approx `{1: 0.25, 2: 0.75}`; sum approx 1; `result["log_evidence"] == {1: -1e18, 2: -1e18}`; `all(type(value) is float for value in result["log_evidence"].values())` |
-  | `test_model_posterior_depends_only_on_evidence_differences` | `(-1e16 - 2.0, -1e16)` and `(-2.0, 0.0)` | `(0.25, 0.75)` | premise `(-1e16 - 2.0) - (-1e16) == -2.0`; both posteriors approx `{1: 0.043164532979996256, 2: 0.9568354670200038}` `result["log_evidence"] == {1: -1e16 - 2.0, 2: -1e16}` for the first; (today: about `(0.01832, 1.0)`) |
+  | `test_model_posterior_depends_only_on_evidence_differences`, first comparison | `(-1e16 - 2.0, -1e16)` | `(0.25, 0.75)` | premise `(-1e16 - 2.0) - (-1e16) == -2.0`; posterior approx `{1: 0.043164532979996256, 2: 0.9568354670200038}`; `result["log_evidence"] == {1: -1e16 - 2.0, 2: -1e16}` (today about `(0.01832, 1.0)`) |
+  | same test, second comparison | `(-2.0, 0.0)` | `(0.25, 0.75)` | posterior approx the same mapping |
   | `test_model_posterior_gives_an_impossible_model_exactly_zero` | `(-inf, -1e18, -1e18)` | `(0.5, 0.125, 0.375)` | `posterior[1] == 0.0`; `[2]`, `[3]` approx `0.25`, `0.75`; sum approx 1; `result["log_evidence"] == {1: -inf, 2: -1e18, 3: -1e18}` (today `(0, 1, 1)`) |
-  | `test_model_posterior_shifts_by_the_largest_evidence` | `(-1e18, 0.0, 0.0)` | `(0.5, 0.125, 0.375)` | `posterior[1] == 0.0`; `[2]`, `[3]` approx `0.25`, `0.75`; `result["log_evidence"] == {1: -1e18, 2: 0.0, 3: 0.0}` (a shift by the smallest finite evidence gives `(0, 1, 1)`) |
-  | `test_model_posterior_normalizes_in_log_space_for_extreme_priors` | `(0.0, -745.0)` and `(0.0, -746.0)` | `(5e-324, 1.0)` | posteriors `pytest.approx(..., rel=1e-9)` `{1: 0.6364358988983844, 2: 0.36356410110155896}` and `{1: 0.8263430324888247, 2: 0.1736569675111634}` (direct `exp`/sum after the shift gives `(0.5, 0.5)` and `(1, 0)`) |
+  | `test_model_posterior_shifts_by_the_largest_evidence` | `(0.0, 0.0, -1e18)` (the low model last) | `(0.125, 0.375, 0.5)` | `posterior[3] == 0.0`; `[1]`, `[2]` approx `0.25`, `0.75`; `result["log_evidence"] == {1: 0.0, 2: 0.0, 3: -1e18}` (a shift by the smallest finite evidence, or by the largest model number's evidence, gives `(1, 1, 0)`) |
+  | `test_model_posterior_normalizes_in_log_space_for_extreme_priors`, first comparison | `(0.0, -745.0)` | `(5e-324, 1.0)` | posterior `pytest.approx(..., rel=1e-9)` `{1: 0.6364358988983844, 2: 0.36356410110155896}` (direct `exp`/sum after the shift gives `(0.5, 0.5)`) |
+  | same test, second comparison | `(0.0, -746.0)` | `(5e-324, 1.0)` | posterior `pytest.approx(..., rel=1e-9)` `{1: 0.8263430324888247, 2: 0.1736569675111634}` (direct `exp`/sum gives `(1, 0)`) |
   | `test_model_posterior_tolerates_evidences_spanning_the_float_range` | `(-1e308, 1e308)` | uniform | under `warnings.simplefilter("error")`: posterior `== {1: 0.0, 2: 1.0}` |
   | `test_model_posterior_of_a_single_model` | `(-5.0,)` | none | posterior `== {1: 1.0}` |
 
@@ -432,24 +466,38 @@ def test_update_never_resamples_a_zero_weight_particle(method):
   tests fail against today's code (the spanning test on NumPy's
   "overflow encountered in subtract" warning, measured); the shift,
   log-space and single-model tests pass already (they guard the new code
-  against Task 9's mutants).
+  against Task 8's mutants).
 
-- [ ] **Step 3: Implement.** Collect `log_evidence = {k: float(pf.log_evidence)}`.
-  If any value is NaN or `+inf`, or every value is `-inf`, raise:
+- [ ] **Step 3: Implement**, verbatim (Task 8's mutants edit these exact
+  lines). NaN is checked elementwise, not through `max`; `value - shift` is
+  a Python-float subtraction, so `-1e308 - 1e308` is `-inf` with no NumPy
+  warning; `-inf` models come out exactly `0.0`, and the returned
+  `log_evidence` keeps every model:
 
 ```python
-raise ValueError(
-    "cannot compare models: every log evidence must be finite or -inf, "
-    f"with at least one finite; got {log_evidence}"
-)
+    def evidence(self) -> ModelComparisonResult:
+        log_evidence = {k: float(pf.log_evidence) for k, pf in self.filters.items()}
+        values = list(log_evidence.values())
+        unusable = any(math.isnan(value) or value == math.inf for value in values)
+        if unusable or all(value == -math.inf for value in values):
+            raise ValueError(
+                "cannot compare models: every log evidence must be finite or -inf, "
+                f"with at least one finite; got {log_evidence}"
+            )
+        shift = max(value for value in values if math.isfinite(value))
+        log_joint = np.array(
+            [
+                (log_evidence[k] - shift) + math.log(self.model_prior[k])
+                for k in log_evidence
+            ]
+        )
+        log_norm = float(logsumexp(log_joint))
+        posterior = {
+            k: float(math.exp(value - log_norm))
+            for k, value in zip(log_evidence, log_joint, strict=True)
+        }
+        return {"log_evidence": log_evidence, "posterior": posterior}
 ```
-
-  Check NaN elementwise (`math.isnan` on each value), not through `max`.
-  Otherwise shift by the largest finite value, computing each
-  `value - shift` in Python floats (so `-1e308 - 1e308` is `-inf` without a
-  NumPy warning), add `math.log(prior)`, and normalize with `logsumexp` over
-  that array. `-inf` models come out exactly `0.0`, and the returned
-  `log_evidence` keeps every model, `-inf` ones included.
 
 - [ ] **Step 4: Run the tests and see them pass**
 
@@ -481,7 +529,7 @@ raise ValueError(
   bound to `w` in each test; target `1.6`, starting exponent `0.0`.
 
 ```python
-def test_next_beta_meets_the_target_where_ess_is_not_monotonic():
+def test_next_beta_meets_the_target_where_ess_is_not_monotonic() -> None:
     log_likelihood = np.array([-20.0, -8.0, 0.0])
     # Premise: ESS 2.005, 1.271, 2.000, 1.266 at 0, 0.5, 0.75, 1.
     assert _reference_ess(w, log_likelihood, 0.5) < 1.6
@@ -491,7 +539,7 @@ def test_next_beta_meets_the_target_where_ess_is_not_monotonic():
     assert 0.0 < beta < 1.0
     assert _reference_ess(w, log_likelihood, beta) == pytest.approx(1.6, abs=1e-9)
 
-def test_next_beta_takes_the_full_step_when_it_meets_the_target():
+def test_next_beta_takes_the_full_step_when_it_meets_the_target() -> None:
     log_likelihood = np.array([-15.0, -6.0, 0.0])
     assert _reference_ess(w, log_likelihood, 0.5) < 1.6  # premise: 1.123
     assert _reference_ess(w, log_likelihood, 1.0) >= 1.6  # premise: 2.000
@@ -502,8 +550,8 @@ def test_next_beta_takes_the_full_step_when_it_meets_the_target():
 - [ ] **Step 3: Run them**
 
   Run: `uv run pytest tests/test_smc_rigorous.py -q -k next_beta`
-  Expected: all pass (the behaviour is already right; Task 9 shows the new
-  tests fail under "always 1.0" and "no full-step shortcut").
+  Expected: all pass (the behaviour is already right; Task 8's mutants 17
+  and 18 show the new tests failing).
 
 - [ ] **Step 4: Replace the docstring**, verbatim:
 
@@ -542,12 +590,17 @@ def test_next_beta_takes_the_full_step_when_it_meets_the_target():
   whose `_state` is the last of them.
 
 ```python
-def test_distinct_counts_whole_rows_that_carry_weight():
+def test_distinct_counts_whole_rows_that_carry_weight() -> None:
     particles = np.array([[1, 2], [1, 2], [1, 3], [4, 2], [4, 5]], dtype=float)
     weights = np.array([0.25, 0.25, 0.5, 5e-324, 0.0])
     assert weights.sum() == 1.0  # premise: a valid ParticleState
-    pf = ParticleFilter(5, lambda rng, n: particles.copy(), lambda p: p, 1.0,
-                        log_prior_density=lambda p: np.zeros(len(p)))
+    pf = ParticleFilter(
+        5,
+        lambda rng, n: particles.copy(),
+        lambda p: p,
+        1.0,
+        log_prior_density=lambda p: np.zeros(len(p)),
+    )
     pf._state = ParticleState(particles, weights, 0)
     distinct = pf.estimate()["distinct"]
     assert distinct == 3 and type(distinct) is int
@@ -575,32 +628,48 @@ def test_distinct_counts_whole_rows_that_carry_weight():
   full array), `normal(size)` zeros, `random(size)` `0.5`, the shape of
   `_ZeroMoveRng` in `tests/test_smc_rigorous.py`.
 
+  The resampling step itself makes the collapse here: eight distinct
+  particles, one at 0 and seven at 40 to 46, observe 0 at unit noise. The
+  seven far particles' weights round to exactly zero (their log weights sit
+  800 or more below the first's), so ESS is exactly 1, which meets the
+  target `1/8 * 8`: one full stage, then resampling (ESS at or below the
+  target) copies the particle at 0 eight times, and the zero MH moves keep
+  the copies. Measured at `da18513`: ESS 8.0 before and after; distinct rows
+  8 before, 1 after; `estimate()["distinct"]` raises `KeyError` today.
+
 ```python
-def test_distinct_sees_a_collapse_that_ess_cannot():
-    initial = np.array([[0.0]] * 7 + [[40.0]])
+def test_distinct_sees_a_collapse_that_ess_cannot() -> None:
+    initial = np.array([[0.0]] + [[40.0 + k] for k in range(7)])
     pf = ParticleFilter(
-        8, lambda rng, n: initial.copy(), lambda p: p, 1.0,
+        8,
+        lambda rng, n: initial.copy(),
+        lambda p: p,
+        1.0,
         log_prior_density=lambda p: np.zeros(len(p)),
-        forward_model_batch=lambda p: p, ess_target=7 / 8, rng=_StillRng(),
+        forward_model_batch=lambda p: p,
+        ess_target=1 / 8,
+        rng=_StillRng(),
     )
+    before = pf.estimate()
+    assert before["ess"] == 8.0 and before["distinct"] == 8
     pf.update(Observation(np.array([0.0]), 0.0))
     assert pf.last_diagnostics.mh_proposals == 16  # premise: it resampled
-    estimate = pf.estimate()
-    assert estimate["ess"] == 8.0
-    assert estimate["distinct"] == 1
+    after = pf.estimate()
+    assert after["ess"] == 8.0  # ESS reports a full, healthy cloud ...
+    assert after["distinct"] == 1  # ... of one hypothesis
 
-def test_converged_accepts_a_stable_collapsed_cloud():
+def test_converged_accepts_a_stable_collapsed_cloud() -> None:
     info = _filter_at([[[1.0], [1.0]]] * 10).converged()
     assert info["converged"] is True and info["estimates_stable"] is True
     assert info["distinct"] == 1
 
-def test_converged_rejects_a_stable_spread_cloud():
+def test_converged_rejects_a_stable_spread_cloud() -> None:
     info = _filter_at([[[0.0], [1.0]]] * 10).converged()
     assert info["estimates_stable"] is True
     assert info["converged"] is False
     assert info["distinct"] == 2  # one distinct weight value, two particles
 
-def test_converged_rejects_a_drifting_collapsed_cloud():
+def test_converged_rejects_a_drifting_collapsed_cloud() -> None:
     clouds = [[[1.0 + 0.002 * t], [1.0 + 0.002 * t]] for t in range(10)]
     info = _filter_at(clouds).converged()
     assert bool(np.all(info["per_param_converged"])) is True
@@ -613,11 +682,14 @@ def test_converged_rejects_a_drifting_collapsed_cloud():
   Run: `uv run pytest tests/test_particle_diagnostics.py -q`
   Expected: four fail with `KeyError: 'distinct'` (the two distinct tests,
   the collapsed-cloud test, and the stable spread test, which now asserts
-  `distinct`); the drift test passes (a guard for Task 9's mutant 24).
+  `distinct`); the drift test passes (a guard for Task 8's mutant 24).
 
-- [ ] **Step 3: Implement.** Add `distinct: int` to both TypedDicts;
-  `estimate()` computes
-  `int(len(np.unique(particles[weights > 0], axis=0)))`. Docstrings, verbatim:
+- [ ] **Step 3: Implement.** Add `distinct: int` to both TypedDicts. Two
+  lines verbatim, which Task 8's mutants edit: in `estimate()`'s returned
+  dict,
+  `            "distinct": len(np.unique(particles[weights > 0], axis=0)),`
+  and in `converged()`'s, `            "distinct": estimate["distinct"],`.
+  Docstrings, verbatim:
 
 ```python
     def estimate(self) -> Estimate:
@@ -626,7 +698,9 @@ def test_converged_rejects_a_drifting_collapsed_cloud():
         ``ess`` is ``1 / sum(w**2)``. Resampling resets it to N and it counts
         every copy of a duplicated particle separately, so it cannot see a
         cloud collapsed onto a few hypotheses. ``distinct`` counts the
-        distinct particle rows, compared whole, that carry positive weight.
+        distinct particle rows, compared whole, that carry positive weight;
+        computing it sorts the weighted rows (``np.unique``), O(N log N) on
+        every call.
         """
 ```
 
@@ -672,13 +746,19 @@ def test_known_limitation_a_weight_rounded_to_zero_never_recovers() -> None:
     log weights in the filter state would fix this and must change this test.
     """
     initial = np.array([[0.0]] * 5 + [[4.0]])
-    pf = ParticleFilter(6, lambda rng, n: initial.copy(), lambda p: p, 1.0,
-                        log_prior_density=lambda p: np.zeros(len(p)),
-                        forward_model_batch=lambda p: p,
-                        rng=np.random.default_rng(0))
-    sixth = []
+    pf = ParticleFilter(
+        6,
+        lambda rng, n: initial.copy(),
+        lambda p: p,
+        1.0,
+        log_prior_density=lambda p: np.zeros(len(p)),
+        forward_model_batch=lambda p: p,
+        rng=np.random.default_rng(0),
+    )
+    sixth: list[float] = []
     for index in range(200):
-        state = pf.update(Observation(np.array([0.0 if index < 100 else 4.0]), float(index)))
+        rate = 0.0 if index < 100 else 4.0
+        state = pf.update(Observation(np.array([rate]), float(index)))
         assert pf.last_diagnostics.mh_proposals == 0  # never resampled
         sixth.append(state.weights[5])
     assert sixth[91] > 0.0  # observation 92 (measured: 4.575e-321)
@@ -756,7 +836,7 @@ that every finite population completes.
 
 **Files:**
 - Modify: `scripts/check_site_links.py:39-103`,
-  `site/method/the-particle-filter.qmd:46-49,58,196-204`,
+  `site/method/the-particle-filter.qmd:46-49,58,127,196-204`,
   `site/method/notation-and-glossary.qmd:115-117`
 - Test: `tests/test_site_prose_contract.py`
 
@@ -806,9 +886,11 @@ def test_prose_contract_catches_line_wrapped_stale_claims(tmp_path: Path) -> Non
     ),
 ```
 
-  In `_prose_claim_failures`, fold whitespace runs in the case-folded text to
-  single spaces (`" ".join(text.split())`) before matching. Claims contain
-  single spaces only.
+  In `_prose_claim_failures`, replace
+  `        text = path.read_text(encoding="utf-8").casefold()` with, verbatim
+  (Task 8's mutant 27 reverts it),
+  `        text = " ".join(path.read_text(encoding="utf-8").casefold().split())`.
+  Claims contain single spaces only.
 
 - [ ] **Step 4: Edit `site/method/the-particle-filter.qmd`.** Replace lines
   46-49 (through "would be too sharp.") with, verbatim:
@@ -838,8 +920,11 @@ surviving particles.
 ```
 
   (the "Completed independent Gaussian observations …" sentences follow
-  unchanged). In the "What the diagnostics can and cannot show" callout,
-  insert after its first paragraph, verbatim:
+  unchanged). Give the section that holds the figure and the diagnostics
+  callout an id: line 127, `## Watch tempering and ESS`, becomes
+  `## Watch tempering and ESS {#sec-diagnostics}`. In the "What the
+  diagnostics can and cannot show" callout, insert after its first
+  paragraph, verbatim:
 
 ```markdown
 The ESS in the figure above is $1/\sum_i w_i^2$. Resampling resets it to
@@ -858,7 +943,7 @@ cloud.
   weight is spread across the particles. Resampling resets it to $N$, and it
   counts every copy of a duplicated particle separately, so it cannot see
   duplicates; the distinct count from `estimate()` can
-  ([The Particle Filter](the-particle-filter.qmd#sec-resampling)).
+  ([The Particle Filter](the-particle-filter.qmd#sec-diagnostics)).
 ```
 
 - [ ] **Step 6: Run the tests and see them pass**
@@ -881,242 +966,284 @@ cloud.
 
 ---
 
-### Task 8: The mutation harness
+### Task 8: Mutation acceptance (the PR's gate)
 
 **Files:**
-- Create: `docs/plans/2026-12-12-smc-correctness-mutants.py` (a one-off tool kept with the plan, like
-  `2026-11-28-how-many-masses-probe.py`; stdlib only; outside the prose
-  contract's scan)
+- Create: `docs/plans/2026-12-12-smc-correctness-mutants.py` (a one-off
+  script kept with the plan, like `2026-11-28-how-many-masses-probe.py`;
+  stdlib only; about 100 lines; outside the prose contract's scan)
 
 **Interfaces:**
-- Consumes: the code and test names of Tasks 1-7.
-- Produces, for Task 9, two forms:
-  - `uv run --frozen python <harness> --self-test`: runs only the
-    classifier self-tests (Step 5); needs no tree, SHA or report; exit 0
-    if every case gives its listed verdict, 5 otherwise.
-  - Run from inside a mutation worktree:
-    `uv run --frozen python <harness> --sha <40-char SHA> --tree . --report <scratchpad>/smc-mutants-<40-char SHA>.json [--check | --only N,N,...] [--timeout SECONDS]`.
-    The report path carries the SHA, so a campaign at a new head starts a
-    new report and the old one stays as evidence.
+- Consumes: the exact lines Tasks 1, 3, 5 and 7 pin, and the test names of
+  Tasks 1-7.
+- Produces, for Task 9, run from inside a mutation worktree:
+  `uv run --frozen python docs/plans/2026-12-12-smc-correctness-mutants.py --sha <40-char SHA> --out <absolute dir> [--whole-suite]`.
+  Exit 0: both baselines passed and every mutant was KILLED; 1: a mutant
+  SURVIVED or gave NO RESULT; 2: refused to start or a baseline failed; 3:
+  a source file could not be restored.
 
-  Exit codes, campaign mode: 0, the merged report for that SHA is accepted
-  (Step 6); with `--check`: 0, every mutant applies, compiles and restores.
-  Otherwise: 1, a mutant survived; 2, a run gave NO RESULT; 3, the tree could not be
-  restored; 4, a baseline was not a complete pass (the campaign stops at the
-  first such baseline); 5, refused to start (SHA, cleanliness, import guard
-  or self-test); 130, interrupted after a successful restoration.
+- [ ] **Step 1: Copy the mutant table into the script**, verbatim. Each entry
+  is `(number, name, path, old, new, must_redden)`; `old` must occur exactly
+  once in `path`; a `must_redden` entry matches a junit testcase whose name
+  equals it or starts with it followed by `[`, and every entry must match a
+  failed testcase. Numbers are kept from earlier revisions; 6 (the cap) was
+  dropped because no legal draw depends on the cap.
 
-- [ ] **Step 1: Write the mutant table.** A frozen dataclass
-  `Mutant(number: int, name: str, path: str, old: str, new: str, must_redden: tuple[str, ...])`;
-  `path` is repo-relative; `old` is the exact source text, copied from the
-  code as Tasks 1-7 left it, and must occur exactly once; `must_redden`
-  holds test function names, or `name[id]` for one parametrized case. A
-  bare name matches every parametrized case of that function; the mutant
-  needs one of them failed. The mutants:
+```python
+INFERENCE = "src/clocks/inference.py"
+LINKS = "scripts/check_site_links.py"
+SHIFT = "        shift = max(value for value in values if math.isfinite(value))\n"
+DISTINCT = '            "distinct": len(np.unique(particles[weights > 0], axis=0)),\n'
+CONVERGED = '            "converged": bool(np.all(per_param_converged)) and stable,\n'
+SHORTCUT = "    if ess_at(1.0) >= target_ess:\n        return 1.0\n"
+CENTER = "    supported = log_likelihood[base_log_weights > -np.inf]\n"
+SYSTEMATIC = (
+    "    positions = (rng.uniform() + np.arange(n_draws)) / n_draws\n"
+    "    positions = np.minimum(positions, _UNIT_INTERVAL_MAX)\n"
+    '    indices = np.searchsorted(cumulative, positions, side="right")\n'
+)
+TRAILING = "test_trailing_zero_weight_is_never_selected_at_the_endpoint"
+INTERIOR = "test_interior_and_trailing_zero_weights_are_never_selected"
+FRACTIONS = "test_residual_draws_its_remainder_only_from_positive_fractions"
+UPDATE = "test_update_never_resamples_a_zero_weight_particle"
+SINGLE = "test_single_positive_weight_is_always_selected"
+EQUAL = "test_model_posterior_returns_the_prior_for_equal_enormous_evidences"
+DIFFERENCES = "test_model_posterior_depends_only_on_evidence_differences"
+IMPOSSIBLE = "test_model_posterior_gives_an_impossible_model_exactly_zero"
+DISTINCT_TEST = "test_distinct_counts_whole_rows_that_carry_weight"
 
-  | # | Mutant (in `src/clocks/inference.py` unless stated) | Must redden |
-  |---|---|---|
-  | 1 | `_centering_shift` returns `0.0` first | `test_huge_constant_log_likelihood_preserves_nonuniform_weights` |
-  | 2 | `_centering_shift` takes the maximum over every particle (mask dropped) | `test_zero_weight_particle_does_not_erase_the_survivors_weights` |
-  | 3 | `_cumulative_weights` is the old `cumsum` with only the last entry set to one | `test_trailing_zero_weight_is_never_selected_at_the_endpoint`, `test_interior_and_trailing_zero_weights_are_never_selected`, `test_residual_draws_its_remainder_only_from_positive_fractions`, `test_update_never_resamples_a_zero_weight_particle` |
-  | 4 | sets only `cumulative[last_positive]` and the last entry to one | `test_interior_and_trailing_zero_weights_are_never_selected` |
-  | 5 | last positive index is `np.count_nonzero(weights) - 1` | `test_interior_and_trailing_zero_weights_are_never_selected` |
-  | 6 | `np.minimum` cap removed | `test_cumulative_weights_stay_sorted_and_end_at_one` |
-  | 7 | `_residual_indices` builds its deterministic copies as `np.repeat(np.arange(np.count_nonzero(counts)), counts[counts > 0])` | `test_single_positive_weight_is_always_selected` |
-  | 8 | `evidence()` shift is `0.0` | `test_model_posterior_returns_the_prior_for_equal_enormous_evidences`, `test_model_posterior_depends_only_on_evidence_differences`, `test_model_posterior_gives_an_impossible_model_exactly_zero` |
-  | 9 | shift applied only when all finite evidences are equal, `0.0` otherwise | `test_model_posterior_depends_only_on_evidence_differences` |
-  | 10 | shift `0.0` whenever any evidence is `-inf` | `test_model_posterior_gives_an_impossible_model_exactly_zero` |
-  | 11 | shift by the smallest finite evidence | `test_model_posterior_shifts_by_the_largest_evidence` |
-  | 12 | normalize by `exp` and division by the sum | `test_model_posterior_normalizes_in_log_space_for_extreme_priors` |
-  | 13 | validation only `math.isfinite(max(values))` | `test_model_comparison_rejects_unusable_evidence[nan-second]` |
-  | 14 | raise `ValueError` when there is one model | `test_model_posterior_of_a_single_model` |
-  | 15 | `value - shift` computed on a NumPy array | `test_model_posterior_tolerates_evidences_spanning_the_float_range` |
-  | 16 | returned `log_evidence` omits `-inf` models | `test_model_posterior_gives_an_impossible_model_exactly_zero` |
-  | 17 | `_next_beta` without the full-step shortcut | `test_next_beta_takes_the_full_step_when_it_meets_the_target` |
-  | 18 | `_next_beta` returns `1.0` | `test_next_beta_meets_the_target_where_ess_is_not_monotonic` |
-  | 19 | `distinct` counts positive weights | `test_distinct_counts_whole_rows_that_carry_weight` |
-  | 20 | `distinct` counts unique rows ignoring weight | same |
-  | 21 | `distinct` deduplicates the first coordinate only | same |
-  | 22 | `distinct` uses `weights > 1e-15` | same |
-  | 23 | `converged()` forwards `np.int64(estimate["distinct"])` | same |
-  | 24 | `converged()` drops the stability term | `test_converged_rejects_a_drifting_collapsed_cloud` |
-  | 25 | `converged()` is `stable` alone | `test_converged_rejects_a_stable_spread_cloud` |
-  | 26 | `_update` sets weights below `2.0**-1022` to `0.0` after normalizing | `test_known_limitation_a_weight_rounded_to_zero_never_recovers` |
-  | 27 | `scripts/check_site_links.py`: `_prose_claim_failures` without whitespace folding | `test_prose_contract_catches_line_wrapped_stale_claims` |
-  | 28 | `_systematic_indices` uses `side="left"` in `searchsorted` | `test_single_positive_weight_is_always_selected`, `test_residual_fraction_draw_at_zero_skips_a_zero_fraction` |
+MUTANTS = (
+    (1, "no centering", INFERENCE, CENTER, "    return 0.0\n" + CENTER,
+     ("test_huge_constant_log_likelihood_preserves_nonuniform_weights",)),
+    (2, "center on every particle", INFERENCE, CENTER,
+     "    supported = log_likelihood\n",
+     ("test_zero_weight_particle_does_not_erase_the_survivors_weights",)),
+    (3, "old cumulative sum", INFERENCE,
+     "    cumulative = np.minimum(np.cumsum(weights), 1.0)\n"
+     "    last_positive = int(np.flatnonzero(weights)[-1])\n"
+     "    cumulative[last_positive:] = 1.0\n",
+     "    cumulative = np.cumsum(weights)\n    cumulative[-1] = 1.0\n",
+     (TRAILING, INTERIOR, FRACTIONS, UPDATE)),
+    (4, "repair one index", INFERENCE, "    cumulative[last_positive:] = 1.0\n",
+     "    cumulative[last_positive] = 1.0\n    cumulative[-1] = 1.0\n",
+     (INTERIOR,)),
+    (5, "last positive by count", INFERENCE,
+     "    last_positive = int(np.flatnonzero(weights)[-1])\n",
+     "    last_positive = int(np.count_nonzero(weights)) - 1\n", (INTERIOR,)),
+    (7, "compressed residual copies", INFERENCE,
+     "    deterministic = np.repeat("
+     "np.arange(len(weights_array), dtype=np.intp), counts)\n",
+     "    positive = counts[counts > 0]\n"
+     "    deterministic = np.repeat("
+     "np.arange(len(positive), dtype=np.intp), positive)\n",
+     (SINGLE,)),
+    (8, "no evidence shift", INFERENCE, SHIFT, "        shift = 0.0\n",
+     (EQUAL, DIFFERENCES, IMPOSSIBLE)),
+    (9, "shift only equal evidences", INFERENCE, SHIFT,
+     "        finite = [value for value in values if math.isfinite(value)]\n"
+     "        shift = finite[0] if len(set(finite)) == 1 else 0.0\n",
+     (DIFFERENCES,)),
+    (10, "no shift beside -inf", INFERENCE, SHIFT,
+     SHIFT + "        if -math.inf in values:\n            shift = 0.0\n",
+     (IMPOSSIBLE,)),
+    (11, "shift by the smallest", INFERENCE, SHIFT, SHIFT.replace("max", "min"),
+     ("test_model_posterior_shifts_by_the_largest_evidence",)),
+    (12, "normalize by exp and sum", INFERENCE,
+     "        log_norm = float(logsumexp(log_joint))\n"
+     "        posterior = {\n"
+     "            k: float(math.exp(value - log_norm))\n"
+     "            for k, value in zip(log_evidence, log_joint, strict=True)\n"
+     "        }\n",
+     "        raw = np.exp(log_joint)\n"
+     "        posterior = {\n"
+     "            k: float(value / raw.sum())\n"
+     "            for k, value in zip(log_evidence, raw, strict=True)\n"
+     "        }\n",
+     ("test_model_posterior_normalizes_in_log_space_for_extreme_priors",)),
+    (13, "validate through max", INFERENCE,
+     "        unusable = any("
+     "math.isnan(value) or value == math.inf for value in values)\n"
+     "        if unusable or all(value == -math.inf for value in values):\n",
+     "        if not math.isfinite(max(values)):\n",
+     ("test_model_comparison_rejects_unusable_evidence[nan-second]",)),
+    (14, "refuse one model", INFERENCE,
+     "        values = list(log_evidence.values())\n",
+     "        values = list(log_evidence.values())\n"
+     "        if len(values) == 1:\n"
+     '            raise ValueError(f"need two or more models; got {log_evidence}")\n',
+     ("test_model_posterior_of_a_single_model",)),
+    (15, "shift in NumPy", INFERENCE,
+     "        log_joint = np.array(\n"
+     "            [\n"
+     "                (log_evidence[k] - shift) + math.log(self.model_prior[k])\n"
+     "                for k in log_evidence\n"
+     "            ]\n"
+     "        )\n",
+     "        log_joint = np.array(values) - shift + np.log(\n"
+     "            [self.model_prior[k] for k in log_evidence]\n"
+     "        )\n",
+     ("test_model_posterior_tolerates_evidences_spanning_the_float_range",)),
+    (16, "drop -inf evidence", INFERENCE,
+     '        return {"log_evidence": log_evidence, "posterior": posterior}\n',
+     "        kept = {k: v for k, v in log_evidence.items() if v > -math.inf}\n"
+     '        return {"log_evidence": kept, "posterior": posterior}\n',
+     (IMPOSSIBLE,)),
+    (17, "no full-step shortcut", INFERENCE, SHORTCUT, "",
+     ("test_next_beta_takes_the_full_step_when_it_meets_the_target",)),
+    (18, "always the full step", INFERENCE, SHORTCUT, "    return 1.0\n",
+     ("test_next_beta_meets_the_target_where_ess_is_not_monotonic",)),
+    (19, "count positive weights", INFERENCE, DISTINCT,
+     '            "distinct": int(np.count_nonzero(weights > 0)),\n',
+     (DISTINCT_TEST,)),
+    (20, "unique rows ignoring weight", INFERENCE, DISTINCT,
+     '            "distinct": len(np.unique(particles, axis=0)),\n',
+     (DISTINCT_TEST,)),
+    (21, "first coordinate only", INFERENCE, DISTINCT,
+     '            "distinct": len(np.unique(particles[weights > 0][:, 0])),\n',
+     (DISTINCT_TEST,)),
+    (22, "weights above 1e-15", INFERENCE, DISTINCT,
+     DISTINCT.replace("weights > 0", "weights > 1e-15"), (DISTINCT_TEST,)),
+    (23, "forward np.int64", INFERENCE,
+     '            "distinct": estimate["distinct"],\n',
+     '            "distinct": np.int64(estimate["distinct"]),\n',
+     (DISTINCT_TEST,)),
+    (24, "no stability term", INFERENCE, CONVERGED,
+     '            "converged": bool(np.all(per_param_converged)),\n',
+     ("test_converged_rejects_a_drifting_collapsed_cloud",)),
+    (25, "stability alone", INFERENCE, CONVERGED,
+     '            "converged": stable,\n',
+     ("test_converged_rejects_a_stable_spread_cloud",)),
+    (26, "flush subnormal weights", INFERENCE,
+     "            weights, log_increment = "
+     "_normalize_log_weights(candidate_log_weights)\n",
+     "            weights, log_increment = "
+     "_normalize_log_weights(candidate_log_weights)\n"
+     "            weights[weights < 2.0**-1022] = 0.0\n",
+     ("test_known_limitation_a_weight_rounded_to_zero_never_recovers",)),
+    (27, "no whitespace folding", LINKS,
+     '        text = " ".join(path.read_text(encoding="utf-8").casefold().split())\n',
+     '        text = path.read_text(encoding="utf-8").casefold()\n',
+     ("test_prose_contract_catches_line_wrapped_stale_claims",)),
+    (28, "searchsorted left", INFERENCE, SYSTEMATIC,
+     SYSTEMATIC.replace('side="right"', 'side="left"'),
+     (SINGLE, "test_residual_fraction_draw_at_zero_skips_a_zero_fraction")),
+)
+```
 
-- [ ] **Step 2: Write the guards.** Every check, before the first run and
-  again after every run:
-  - `git -C <tree> rev-parse HEAD` equals `--sha`;
-    `git -C <tree> symbolic-ref -q HEAD` exits exactly 1 (HEAD is detached;
-    0, attached, refuses the implementation branch, and 128, a failed
-    probe, is not evidence of detachment); and
-    `git -C <tree> status --porcelain` is empty. Otherwise exit 5 before the
-    first run, exit 3 after one.
-  - Before the first run only, the import guard, after
-    `scripts/check_normalizer_mutations.py:28-48`: in the tree, with the run
-    environment, `uv run --frozen python -c` importing
-    `clocks.inference` and `clocks._weight_normalization` must report
-    `__file__` paths equal to `<tree>/src/clocks/inference.py` and
-    `<tree>/src/clocks/_weight_normalization.py` (resolved); otherwise
-    exit 5.
-  - Run environment: the caller's, minus `PYTEST_ADDOPTS` and
-    `PYTHONPYCACHEPREFIX`, plus `PYTHONDONTWRITEBYTECODE=1` and
-    `CLOCKS_REQUIRE_NODE=1`.
+  The acceptance files, measured at `da18513` before the new tests (the
+  twelve existing ones: 768 passed, 10 deselected, in 12.2 s, 12.8 s wall;
+  about 810 with Tasks 1-7's tests), are the inference-facing test files,
+  including the non-slow replay gate:
 
-- [ ] **Step 3: Write the protected operation**, one per mutant, the only
-  code path that writes a source file (the campaign and `--check` both use
-  it):
-  1. Read and keep the target file's original bytes; every `__pycache__`
-     under the tree outside `.venv` is removed.
-  2. Apply: replace `old` once (a count other than one restores nothing,
-     because nothing was written, and is exit 2).
-  3. Check syntax with `compile(source, filename, "exec")` in memory; no
-     `py_compile`, no bytecode written.
-  4. Campaign only: delete the attempt's junit path if it exists (a file
-     still present after deletion is exit 3), then run, in the tree, in a
-     new session (`start_new_session=True`), output to a per-run log beside
-     the report:
-     `uv run --frozen pytest -q -p no:cacheprovider -rf -m "slow or not slow" --junitxml=<scratch>/<sha12>-<run>.xml`.
-     The run has a timeout of `--timeout` seconds (default 1000, about
-     twice the measured baseline). A junit file missing after the run is
-     NO RESULT (no junit).
-  5. Shut the process group down whether the run ended or not: SIGTERM,
-     wait up to 30 s while `os.killpg(pgid, 0)` succeeds, SIGKILL, wait up
-     to 10 s more; members still present is exit 3.
-  6. Restore the recorded bytes, read them back, compare; then the guards
-     of Step 2. Any mismatch is exit 3.
+```python
+ACCEPTANCE_FILES = (
+    "tests/test_inference.py",
+    "tests/test_smc_rigorous.py",
+    "tests/test_particle_diagnostics.py",
+    "tests/test_site_prose_contract.py",
+    "tests/test_smc_api.py",
+    "tests/test_api.py",
+    "tests/test_weight_normalization.py",
+    "tests/test_weight_filter.py",
+    "tests/test_replays.py",
+    "tests/test_replay.py",
+    "tests/test_model_study.py",
+    "tests/test_acceptance_echolocation_3d.py",
+    "tests/test_acceptance_multi_mass_2d.py",
+)
+```
 
-  Steps 2-6 sit in one `try`/`finally`, so a failed log open, `Popen`,
-  compile or anything else still restores. On the first SIGINT or SIGTERM
-  the handler only records the signal and kills the group; during steps 5
-  and 6 both signals are ignored, and the harness exits 130 after a
-  successful restoration (3 if it failed). Never `git checkout -- .`.
+- [ ] **Step 2: Write the runner**, in this order:
+  1. Guards, run before the first run and after every run: `git rev-parse
+     HEAD` equals `--sha`; `git symbolic-ref -q HEAD` exits exactly 1
+     (detached); `git status --porcelain` is empty. Failing before the first
+     run is exit 2, after a run exit 3.
+  2. Environment for every subprocess: the caller's, minus `PYTEST_ADDOPTS`
+     and `PYTHONPYCACHEPREFIX`, plus `PYTHONDONTWRITEBYTECODE=1` and
+     `CLOCKS_REQUIRE_NODE=1`.
+  3. Import guard, after `scripts/check_normalizer_mutations.py:28-48`:
+     `uv run --frozen python -c` printing `clocks.inference.__file__` and
+     `clocks._weight_normalization.__file__`; both must resolve inside the
+     worktree's `src/clocks/`, or exit 2.
+  4. A run: delete `<out>/<label>.xml` if present; `subprocess.run` of
+     `uv run --frozen pytest -q -p no:cacheprovider -rf --junitxml=<out>/<label>.xml`
+     plus `ACCEPTANCE_FILES`, or plus `-m "slow or not slow"` with
+     `--whole-suite`; output to `<out>/<label>.log`; `timeout=900`, or
+     `7200` with `--whole-suite` (a timeout is NO RESULT). From the junit
+     file read the testcase count, the error count (the testsuite's
+     `errors` plus `error` elements) and the failed testcase names.
+  5. Opening baseline: exit 0, a junit file, zero errors and zero failures,
+     or exit 2. Its testcase count is the reference.
+  6. Each mutant: remove every `__pycache__` outside `.venv`; read the
+     target's bytes; `old` must occur once (otherwise exit 2); then in one
+     `try`/`finally`: write the mutant, `compile(source, path, "exec")`,
+     run; and in the `finally`, write the recorded bytes back, read them,
+     compare, and rerun the guards (exit 3 on any mismatch).
+  7. A mutant run is complete only if its exit code is 0 or 1, its junit
+     file exists, its testcase count equals the reference and it has zero
+     errors. Verdict: KILLED if complete and every `must_redden` entry
+     matches a failed test; SURVIVED if complete otherwise; NO RESULT if
+     not complete (naming why).
+  8. Closing baseline, as the opening one, with the same testcase count.
+  9. Write `<out>/mutants-<sha12>-<acceptance|whole-suite>.md`: one row per
+     mutant with number, name, verdict, the number of failed tests, and
+     every failed test's name; print one line per mutant as it finishes.
 
-- [ ] **Step 4: Write the classifier, from the junit file, not the console.**
-  - A baseline records two multisets from its junit file: all test IDs
-    (`classname::name` of each `testcase`) and the skipped IDs (testcases
-    with a `skipped` element).
-  - A run is complete only if: its junit file exists and parses; its
-    testsuite `errors` count is 0 and no `testcase` has an `error` element;
-    its test-ID multiset equals the first baseline's; its skipped-ID
-    multiset equals the first baseline's (a newly skipped test is not a
-    pass); and its exit code agrees with its failures: exit 0 with zero
-    `failure` elements, or exit 1 with at least one.
-  - Statuses: TIMEOUT, INTERRUPTED (signal), INCOMPLETE (each failed
-    condition named in the report: no junit, unparseable junit, errors,
-    missing or extra IDs, skipped-ID mismatch, exit code, or exit code
-    contradicting the failures), FAILED (complete, exit 1, failures
-    listed), PASSED (complete, exit 0).
-  - A baseline must be PASSED, or exit 4. A mutant is KILLED only if FAILED
-    and every `must_redden` entry matches a failed test; SURVIVED if PASSED,
-    or FAILED without them; every other status is NO RESULT with its reason.
+- [ ] **Step 3: Lint and commit the script**: `uv run ruff format --check .`
+  and `uv run ruff check .` in one call, then commit in another.
 
-- [ ] **Step 5: Write the self-tests** (`--self-test`, and automatically
-  before any campaign, exit 5 on failure). Synthetic junit files and exit
-  codes against a synthetic baseline of three IDs:
-  - complete, one required test failed, exit 1: KILLED;
-  - complete, all passed, exit 0: SURVIVED;
-  - three IDs `a`, `b[nan-first]`, `b[nan-second]`; required `a` and
-    `b[nan-second]`; `a` and `b[nan-first]` failed, `b[nan-second]` passed,
-    exit 1: SURVIVED (every requirement, matched to the exact case);
-  - truncated XML: NO RESULT (unparseable);
-  - one `error` element (exit 1, required test failed): NO RESULT (errors);
-  - one ID missing (exit 1, required test failed; the `-x` case): NO RESULT
-    (missing IDs);
-  - exit 137 with an otherwise complete failing file: NO RESULT (exit code);
-  - exit 0 with the required test failed: NO RESULT (contradiction);
-  - exit 1 with every test passed: NO RESULT (contradiction);
-  - required test failed and a baseline-passing test now skipped, exit 1:
-    NO RESULT (skipped-ID mismatch);
-  - a valid complete failing file left from an earlier attempt, then a
-    launch that fails before pytest writes anything: the stale file is
-    deleted first, so NO RESULT (no junit);
-  - baseline with a failure: exit 4.
-
-- [ ] **Step 6: Write the report.** One JSON file per `--sha`, its path
-  named for the SHA (`smc-mutants-<40-char SHA>.json`). On start, an
-  existing report for the same SHA is loaded and new results replace older
-  ones by mutant number (and baselines by position, first and last); a
-  report for another SHA is refused (exit 5). The first passing baseline's
-  test-ID and skipped-ID multisets are fixed for the lifetime of that SHA's
-  campaign: a retry's opening baseline must match them before any row is
-  replaced, and a mismatch is an incomplete baseline (exit 4, report
-  unchanged). Every later run is classified against those fixed multisets. The file is rewritten after
-  every run, and its `completed_at` field is set only when an invocation
-  finishes. Accepted means: the latest first and last baselines PASSED, and
-  all 28 mutant numbers present and KILLED. A markdown table of the merged
-  rows (number, name, status, verdict, duration, failed tests, and whether
-  a required test was the only failure) is written beside it. Progress on
-  stdout, flushed: `[k/n] start <name>`,
-  `[k/n] <name> <STATUS> <VERDICT> <seconds>s (<failures> failed)`, and
-  last `CAMPAIGN DONE <sha12>: <killed> killed, <survived> survived, <none> no result; accepted=<bool>`.
-  `--only` reruns the named mutants and both baselines at the identical SHA
-  and is for retries only.
-
-- [ ] **Step 7: Check it, from a mutation worktree of the Task 7 commit.**
-  The harness is still uncommitted, so copy it to the session scratchpad
-  and run that copy. From the main checkout's root:
-  `git worktree add --detach .worktrees/claude-smc-mutants-check <Task 7 SHA>`,
+- [ ] **Step 4: Run the acceptance** at the head just committed
+  (`<head SHA>`, 40 characters). From the main checkout's root (where
+  `.worktrees/` is ignored):
+  `git worktree add --detach .worktrees/claude-smc-mutants <head SHA>`;
   then from inside that worktree:
-  `uv run --frozen python <scratchpad>/smc-mutants.py --self-test` (all
-  cases as listed, exit 0) and
-  `uv run --frozen python <scratchpad>/smc-mutants.py --sha <Task 7 SHA> --tree . --report <scratchpad>/smc-check-<Task 7 SHA>.json --check`
-  (28 lines ending `ok`, exit 0; `git status --porcelain` empty and HEAD
-  unchanged afterwards). Remove that worktree. Run
-  `uv run ruff format --check .` and `uv run ruff check .` in the
-  implementation worktree.
+  `uv run --frozen python docs/plans/2026-12-12-smc-correctness-mutants.py --sha <head SHA> --out <scratchpad>/smc-mutants`.
+  29 runs of about 13 s: about 6 minutes. Run it in the foreground with
+  `timeout: 600000`, then the bounded wait of the Global Constraints if it
+  is still running.
+  Expected: both baselines pass, 27 KILLED, exit 0, and
+  `git status --porcelain` empty in the worktree afterwards.
 
-- [ ] **Step 8: Commit** the harness. Do not run the campaign; Task 9 does.
-
----
-
-### Task 9: Mutation campaign and full gate (controller)
-
-The controller runs this from the main session, not an implementer: the
-campaign outlasts any subagent.
-
-- [ ] **Step 1: Make the mutation worktree** at the branch head
-  (`<head SHA>`, full 40 characters), separate from any tree a reviewer
-  reads. From the main checkout's root (where `.worktrees/` is ignored):
-  `git worktree add --detach .worktrees/claude-smc-mutants <head SHA>`.
-  From inside it, run `--self-test` and `--check` (as in Task 8 Step 7, with
-  `docs/plans/2026-12-12-smc-correctness-mutants.py`).
-
-- [ ] **Step 2: Launch the campaign** from inside the mutation worktree in a
-  `run_in_background` Bash call, kept awake for exactly its lifetime:
-  `caffeinate -i uv run --frozen python docs/plans/2026-12-12-smc-correctness-mutants.py --sha <head SHA> --tree . --report <scratchpad>/smc-mutants-<head SHA>.json > <scratchpad>/smc-mutants-<head SHA>.out 2>&1`.
-  Measured at `3ef41a0`: one full-suite run (slow tests included) takes
-  about 8 minutes (3840 passed in 491 s, 493 s wall), so the 30 runs (28
-  mutants, two baselines) take about four hours (30 × 8.2 minutes ≈ 246
-  minutes). Watch `<scratchpad>/smc-mutants-<head SHA>.out` with a Monitor whose filter
-  matches every terminal state:
-  `KILLED|SURVIVED|NO RESULT|PASSED|FAILED|TIMEOUT|INTERRUPTED|INCOMPLETE|CAMPAIGN DONE|Traceback|Error`.
-
-- [ ] **Step 3: Recovery check, first, whenever the background command
-  exits without a `CAMPAIGN DONE` line and a `completed_at` for this
-  invocation** (a crash, a SIGKILL, a machine sleep): stop any process from
-  the campaign still running (`pgrep -fl '[j]unitxml=<scratchpad>'`); in
-  the mutation worktree, check HEAD is `<head SHA>` and
-  `git status --porcelain` is empty. If either fails, remove the worktree
-  (`git worktree remove --force .worktrees/claude-smc-mutants`) and
-  recreate it at `<head SHA>`; it is disposable. Then rerun the unfinished
-  mutants with `--only`.
-
-- [ ] **Step 4: Act on the result.** Only an accepted report (exit 0) is a
-  pass. A SURVIVED mutant sends its owning task back for a stronger test;
-  after that fix (any code or test change), recreate the mutation worktree
-  at the new head and repeat the whole campaign under the new SHA. NO
-  RESULT at an unchanged SHA is retried with `--only`.
+  A SURVIVED mutant sends its owning task back for a stronger test; a
+  harness fault is fixed in the script. Either way, commit, remove the
+  worktree, recreate it at the new head and rerun the whole acceptance:
+  it is cheap. Rerun it likewise after any later code or test change.
 
 - [ ] **Step 5: Full gate** in the implementation worktree, each in its own
   call, from the repo root: `uv run ruff format --check .` ("… files already
   formatted"), `uv run ruff check .` ("All checks passed!"),
   `CLOCKS_REQUIRE_NODE=1 uv run pytest -m "slow or not slow"` (all pass;
-  `git status --porcelain` empty afterwards, so no archive was re-recorded),
-  then the site render and three checks exactly as in Task 7 Step 7.
+  `git status --porcelain` empty afterwards, so no archive was
+  re-recorded), then the site render and three checks exactly as in Task 7
+  Step 7.
 
-- [ ] **Step 6: Record and clean up.** Append the accepted report's
-  markdown table, with its SHA, to this plan under "## Mutation results",
-  commit, push, post it on the PR, and
+- [ ] **Step 6: Record.** Append the acceptance report, with its SHA, to this
+  plan under "## Mutation acceptance", commit, push, post it on the PR, and
   `git worktree remove .worktrees/claude-smc-mutants`.
+
+---
+
+### Task 9: Whole-suite mutation run (controller; informational)
+
+The standing rule runs mutations against the whole suite. This run does
+that once, for information; it does not gate the merge.
+
+- [ ] **Step 1: When.** Once, after final review, at the final head (`<final
+  SHA>`). It is not repeated after later changes unless production code
+  changes (`src/` or `scripts/check_site_links.py`).
+
+- [ ] **Step 2: Launch** from a fresh detached worktree at `<final SHA>`
+  (made as in Task 8 Step 4), in a `run_in_background` Bash call, awake for
+  exactly its lifetime:
+  `caffeinate -i uv run --frozen python docs/plans/2026-12-12-smc-correctness-mutants.py --sha <final SHA> --out <scratchpad>/smc-mutants-whole --whole-suite > <scratchpad>/smc-mutants-whole.out 2>&1`.
+  Measured at `3ef41a0`: one full-suite run, slow tests included, is 3840
+  passed in 491 s (493 s wall), so 29 runs take about four hours. Watch the
+  `.out` file with a Monitor filtered on
+  `KILLED|SURVIVED|NO RESULT|baseline|Traceback|Error`.
+
+- [ ] **Step 3: Read and report.** The report lists, per mutant, every test
+  across the whole suite that reddened. Any mutant that does not redden its
+  `must_redden` tests here is investigated (a test that passes in the
+  acceptance files and not in the whole suite is a finding). Post the table
+  on the PR, append it to this plan under "## Whole-suite mutation run",
+  and remove the worktree.
