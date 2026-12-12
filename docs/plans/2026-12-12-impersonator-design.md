@@ -1,15 +1,17 @@
 # A third world that fits as well — design
 
-Status: revision 4. Revision 3 followed Codex (GPT-6.3-Astra, xhigh) round 1
+Status: revision 5. Revision 3 followed Codex (GPT-6.3-Astra, xhigh) round 1
 on `733a280` (5 Important, 3 Minor) and round 2 on `219deaa` (1 round-1
 Important and 2 Minor not addressed; 3 new Important, 2 Minor; all accepted).
 Revision 4 follows a Fable review of the plan: no number of clocks settles two
 masses against three, because a near-split of one mass matches any clocks as
 closely as you like (measured below), so the remedy and claim discipline no
-longer lean on counting equations against unknowns. Source: an outside
-review of the inference core by GPT-6.3-Astra on 2026-12-11 (main at
-`18c0e0a`), finding 1, whose numbers the author recomputed with the library
-before writing this (marked "measured"). The owner asked for this track on 2026-12-12.
+longer lean on counting equations against unknowns. Revision 5, from the same
+review, pins the new sentences' placement at source rather than with a
+rendered section check. Source: an outside review of the inference core by
+GPT-6.3-Astra on 2026-12-11 (main at `18c0e0a`), finding 1, whose numbers the
+author recomputed with the library before writing this (marked "measured").
+The owner asked for this track on 2026-12-12.
 
 ## Intent
 
@@ -144,9 +146,11 @@ Working title "A third world that fits as well":
 - Site: the new section and cells in `site/story/how-many-masses.qmd`. The
   existing contracts that must be extended, not bypassed:
   - `scripts/check_site_figures.py`: the page's `Fig` entry, `EXPECTED_ALT`,
-    `EXPECTED_PROSE` and sentence list; the new sentences' placement relative
-    to the new figure is pinned (prose order alone is checked independently
-    of figures, ~1418–1427, so moving them all above the figure would pass);
+    `EXPECTED_PROSE` and sentence list. Prose order alone is checked
+    independently of figures, ~1418–1427, so moving every new sentence above
+    the figure would pass it; the sentences' placement relative to the new
+    figure is pinned at source instead, by the page's cell-order test and a
+    pin of the section's blocks in `tests/test_site_figure_style.py`;
   - `tests/test_site_figure_style.py` (~2494–2504, 3016–3055, 3106–3109,
     3207–3228): drawing modules, assignments, the page's plot-cell count and
     its prose patterns, extended to require the one shared solution object;
@@ -205,7 +209,7 @@ Working title "A third world that fits as well":
     alone survive `set_visible(False)` and an opaque covering marker);
     `tests/_figure_artists.py` ~252–275 has helpers.
 - The rendered page passes the three site checks, with the new figure, alt
-  text and sentences required in place and in order.
+  text and sentences required in order.
 - The existing page-7 figures and sentences are unchanged.
 
 ## Non-goals
