@@ -96,13 +96,29 @@ def _validated_resampling_inputs(
     return weights_array / total, int(n_draws)
 
 
+def _cumulative_weights(weights: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Cumulative weights, exactly one from the last positive weight onward.
+
+    A sum that rounds below one before trailing zero weights leaves a gap
+    through which the largest legal draw selects a zero-weight particle.
+    Residual resampling inherits this through its systematic draw of the
+    fractional remainders, which can end in zeros even when every weight is
+    positive. The cap at one is defensive: it keeps the array sorted, as
+    ``searchsorted`` requires, when the sum rounds above one early. No legal
+    draw depends on it, since every entry at one or above exceeds every draw.
+    """
+    cumulative = np.minimum(np.cumsum(weights), 1.0)
+    last_positive = int(np.flatnonzero(weights)[-1])
+    cumulative[last_positive:] = 1.0
+    return cumulative
+
+
 def _systematic_indices(
     weights: NDArray[np.floating], n_draws: int, rng: np.random.Generator
 ) -> NDArray[np.intp]:
     """Draw source indices using systematic resampling."""
     weights_array, n_draws = _validated_resampling_inputs(weights, n_draws)
-    cumulative = np.cumsum(weights_array)
-    cumulative[-1] = 1.0
+    cumulative = _cumulative_weights(weights_array)
     positions = (rng.uniform() + np.arange(n_draws)) / n_draws
     positions = np.minimum(positions, _UNIT_INTERVAL_MAX)
     indices = np.searchsorted(cumulative, positions, side="right")
@@ -114,8 +130,7 @@ def _stratified_indices(
 ) -> NDArray[np.intp]:
     """Draw source indices using stratified resampling."""
     weights_array, n_draws = _validated_resampling_inputs(weights, n_draws)
-    cumulative = np.cumsum(weights_array)
-    cumulative[-1] = 1.0
+    cumulative = _cumulative_weights(weights_array)
     positions = (rng.uniform(size=n_draws) + np.arange(n_draws)) / n_draws
     positions = np.minimum(positions, _UNIT_INTERVAL_MAX)
     indices = np.searchsorted(cumulative, positions, side="right")
