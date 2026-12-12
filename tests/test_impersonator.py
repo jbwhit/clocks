@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import warnings
 from dataclasses import replace
 
@@ -9,11 +10,17 @@ import numpy as np
 import pytest
 
 from clocks._impersonator import (
+    Impersonator,
+    _next_hundredth,
     check_world,
+    counting_sentence,
     demo_setup,
     impersonate,
+    match_sentence,
     rate_gaps,
+    separation_sentence,
     solve,
+    world_sentence,
 )
 from clocks.physics import clock_rates
 from clocks.types import ClockArray, MassConfig
@@ -195,3 +202,159 @@ def test_a_fixed_mass_that_is_not_the_lightest_is_refused(setup):
     check_world(setup, solve(setup))  # the world itself is valid
     with pytest.raises(ValueError, match="is not the lightest"):
         impersonate(setup)
+
+
+SENTENCES = (
+    "A three-mass world has six numbers to choose, a position and a mass for each, "
+    "and the five clocks give five readings to match, so there is room for a whole "
+    "family of three-mass worlds whose noise-free readings all match the truth’s. "
+    "The figure shows one member, found by fixing the lightest mass at 0.01 and "
+    "solving for the other five numbers.",
+    "The world in the figure has masses 0.0100, 0.0345 and 0.0301 at x = -2.6744, "
+    "-1.8190 and 3.0114, where the truth has 0.045 at x = -2 and 0.03 at x = 3; its "
+    "masses add up to 0.0746, against the truth’s 0.075.",
+    "As solved, before rounding, its noise-free rates at the five clocks differ from "
+    "the truth’s by less than 10⁻¹² standard errors of the average of 80 readings; "
+    "with the values rounded as printed here, by less than 0.04.",
+    "At a sixth clock at x = -2.25, on the same line, the three-mass world’s clock "
+    "would tick faster than the truth’s by 5.2 standard errors of the same average.",
+)
+
+
+def _sentences(imp):
+    return (
+        counting_sentence(imp),
+        world_sentence(imp),
+        match_sentence(imp),
+        separation_sentence(imp),
+    )
+
+
+def test_the_shipped_sentences_are_the_exact_copy():
+    assert _sentences(impersonate(demo_setup())) == SENTENCES
+
+
+def test_the_separation_follows_the_observation_count():
+    imp = impersonate(replace(SETUP, n_observations=20))
+    assert imp.gaps[5] == pytest.approx(SHIPPED.gaps[5] / 2, rel=1e-12)
+    assert "by 2.6 standard errors" in separation_sentence(imp)
+    assert "the average of 20 readings" in match_sentence(imp)
+    assert match_sentence(imp).endswith("by less than 0.02.")
+
+
+def test_the_sentences_follow_a_changed_truth():
+    truth = MassConfig(SETUP.truth.positions, np.array([0.043, 0.030]))
+    imp = impersonate(replace(SETUP, truth=truth))
+    assert world_sentence(imp) == (
+        "The world in the figure has masses 0.0100, 0.0325 and 0.0301 at x = "
+        "-2.6804, -1.8065 and 3.0117, where the truth has 0.043 at x = -2 and "
+        "0.03 at x = 3; its masses add up to 0.0726, against the truth’s 0.073."
+    )
+    assert "faster than the truth’s by 5.3 standard errors" in (
+        separation_sentence(imp)
+    )
+
+
+def test_a_sixth_clock_where_the_world_ticks_slower():
+    imp = impersonate(replace(SETUP, sixth=-3.5))
+    assert separation_sentence(imp) == (
+        "At a sixth clock at x = -3.5, on the same line, the three-mass world’s "
+        "clock would tick slower than the truth’s by 0.7 standard errors of the "
+        "same average."
+    )
+
+
+@pytest.mark.parametrize(
+    ("index", "value", "power"),
+    [
+        pytest.param(2, 3e-9, "10⁻⁸", id="mid"),
+        pytest.param(4, 4e-7, "10⁻⁶", id="last"),
+        pytest.param(0, 1e-9, "10⁻⁸", id="exact_power"),
+        pytest.param(3, -3e-9, "10⁻⁸", id="negative"),
+    ],
+)
+def test_the_bound_follows_the_five_clock_gaps(index, value, power):
+    gaps = SHIPPED.gaps.copy()
+    gaps[index] = value
+    imp = replace(SHIPPED, gaps=gaps)
+    assert f"by less than {power} standard errors" in match_sentence(imp)
+
+
+def test_the_bound_reads_the_accepted_worlds_negative_gaps():
+    masses = SHIPPED.world.masses.copy()
+    masses[1] += 1.4e-12
+    world = MassConfig(SHIPPED.world.positions, masses)
+    imp = Impersonator(SETUP, world, rate_gaps(SETUP, world))
+    assert np.all(imp.gaps[:5] < 0)
+    assert "less than 10⁻⁸" in match_sentence(imp)
+
+
+@pytest.mark.parametrize(
+    ("setup", "first", "total", "value", "bound"),
+    [
+        (SETUP, "0.0100", "0.0746", 0.0339, "0.04"),
+        (replace(SETUP, light_mass=0.012), "0.0120", "0.0745", 0.0516, "0.06"),
+        (replace(SETUP, light_mass=0.01025), "0.0103", "0.0746", 0.1544, "0.16"),
+    ],
+    ids=["shipped", "0.012", "0.01025"],
+)
+def test_the_rounded_bound_is_the_printed_worlds(setup, first, total, value, bound):
+    imp = impersonate(setup)
+    text = world_sentence(imp)
+    numbers = [
+        float(n) for n in re.findall(r"-?\d+\.\d{4}", text.split("; its masses")[0])
+    ]
+    masses, xs = numbers[:3], numbers[3:]
+    printed = MassConfig(np.array(xs).reshape(-1, 1), np.array(masses))
+    gap = float(
+        np.max(np.abs(clock_rates(printed, FIVE) - clock_rates(setup.truth, FIVE)))
+        / setup.standard_error
+    )
+    assert gap == pytest.approx(value, abs=1e-4)
+    assert match_sentence(imp).endswith(f"by less than {bound}.")
+    assert float(bound) > gap
+    assert f"fixing the lightest mass at {setup.light_mass:g}" in (
+        counting_sentence(imp)
+    )
+    assert text.startswith(f"The world in the figure has masses {first}, ")
+    assert f"its masses add up to {total}, " in text
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (0.0, 0.01),
+        (0.0339, 0.04),
+        (0.04, 0.05),
+        (0.29, 0.30),
+        (0.57, 0.58),
+        (0.58, 0.59),
+        (0.051635868754246785, 0.06),
+        (np.float64(0.0339), 0.04),
+    ],
+)
+def test_the_rounded_bound_is_strict(value, expected):
+    result = _next_hundredth(value)
+    assert result == expected
+    assert value < result <= value + 0.01
+
+
+def test_the_sentence_uses_the_strict_bound():
+    setup = replace(SETUP, n_observations=4, noise_std=0.0009475969226180325)
+    imp = impersonate(setup)
+    printed = MassConfig(
+        np.array([float(f"{v:.4f}") for v in imp.world.positions[:, 0]]).reshape(-1, 1),
+        np.array([float(f"{v:.4f}") for v in imp.world.masses]),
+    )
+    discrepancy = float(
+        np.max(np.abs(clock_rates(printed, FIVE) - clock_rates(setup.truth, FIVE)))
+    )
+    assert discrepancy == pytest.approx(1.895193845236065e-05)
+    assert discrepancy / setup.standard_error == 0.04
+    assert match_sentence(imp).endswith("by less than 0.05.")
+
+
+def test_a_gap_that_prints_as_zero_is_refused():
+    imp = impersonate(replace(SETUP, sixth=-3.001))
+    with pytest.raises(ValueError, match="too small to print"):
+        separation_sentence(imp)

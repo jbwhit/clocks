@@ -17,8 +17,10 @@ so the library's forward model, not the solver's formula, judges it.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
+from decimal import ROUND_FLOOR, Decimal
 
 import numpy as np
 from numpy.typing import NDArray
@@ -33,9 +35,11 @@ SIXTH_CLOCK = -2.25
 GUESS = (-2.7, -1.8, 3.0, 0.035, 0.03)
 MAX_NEWTON_STEPS = 50
 RESIDUAL_TOLERANCE = 1e-12
+DISPLAY_DECIMALS = 4
 
 _SOLVED_COLUMNS = [0, 1, 2, 4, 5]  # all but M0 among (x0, x1, x2, M0, M1, M2)
 _STEP_TOLERANCE = 1e-14
+_SUPERSCRIPTS = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
 
 
 @dataclass(frozen=True, eq=False)
@@ -155,6 +159,87 @@ def rate_gaps(setup: Setup, world: MassConfig) -> NDArray[np.float64]:
     return (clock_rates(world, six) - clock_rates(setup.truth, six)) / (
         setup.standard_error
     )
+
+
+def counting_sentence(imp: Impersonator) -> str:
+    return (
+        "A three-mass world has six numbers to choose, a position and a mass for "
+        "each, and the five clocks give five readings to match, so there is room "
+        "for a whole family of three-mass worlds whose noise-free readings all "
+        "match the truth’s. The figure shows one member, found by fixing the "
+        f"lightest mass at {imp.setup.light_mass:g} and solving for the other five "
+        "numbers."
+    )
+
+
+def world_sentence(imp: Impersonator) -> str:
+    world, truth = imp.world, imp.setup.truth
+    m = [_shown(v) for v in world.masses]
+    x = [_shown(v) for v in world.positions[:, 0]]
+    t_m = [f"{v:g}" for v in truth.masses]
+    t_x = [f"{v:g}" for v in truth.positions[:, 0]]
+    return (
+        f"The world in the figure has masses {m[0]}, {m[1]} and {m[2]} at "
+        f"x = {x[0]}, {x[1]} and {x[2]}, where the truth has {t_m[0]} at "
+        f"x = {t_x[0]} and {t_m[1]} at x = {t_x[1]}; its masses add up to "
+        f"{_shown(float(np.sum(world.masses)))}, against the truth’s "
+        f"{float(np.sum(truth.masses)):g}."
+    )
+
+
+def match_sentence(imp: Impersonator) -> str:
+    setup = imp.setup
+    standard_error = setup.standard_error
+    solved = max(
+        float(np.max(np.abs(imp.gaps[:5]))), float(np.spacing(1.0)) / standard_error
+    )
+    exponent = math.floor(math.log10(solved)) + 1
+    power = f"10{str(exponent).translate(_SUPERSCRIPTS)}"
+    printed = MassConfig(
+        np.array([float(_shown(v)) for v in imp.world.positions[:, 0]]).reshape(-1, 1),
+        np.array([float(_shown(v)) for v in imp.world.masses]),
+    )
+    five = setup.clock_array
+    printed_gap = float(
+        np.max(
+            np.abs(clock_rates(printed, five) - clock_rates(setup.truth, five))
+            / standard_error
+        )
+    )
+    return (
+        "As solved, before rounding, its noise-free rates at the five clocks "
+        f"differ from the truth’s by less than {power} standard errors of the "
+        f"average of {setup.n_observations} readings; with the values rounded as "
+        f"printed here, by less than {_next_hundredth(printed_gap):.2f}."
+    )
+
+
+def separation_sentence(imp: Impersonator) -> str:
+    gap = float(imp.gaps[5])
+    size = f"{abs(gap):.1f}"
+    if float(size) == 0.0:
+        raise ValueError(
+            f"the sixth-clock gap {gap:g} standard errors is too small to print "
+            "with a direction"
+        )
+    direction = "faster" if gap > 0 else "slower"
+    return (
+        f"At a sixth clock at x = {imp.setup.sixth:g}, on the same line, the "
+        f"three-mass world’s clock would tick {direction} than the truth’s by "
+        f"{size} standard errors of the same average."
+    )
+
+
+def _shown(value: float) -> str:
+    return f"{float(value):.{DISPLAY_DECIMALS}f}"
+
+
+def _next_hundredth(value: float) -> float:
+    """The hundredth strictly above ``value``, exact in decimal."""
+    floored = Decimal(repr(float(value))).quantize(
+        Decimal("0.01"), rounding=ROUND_FLOOR
+    )
+    return float(floored + Decimal("0.01"))
 
 
 def _newton(setup: Setup, guess: Sequence[float]) -> NDArray[np.float64] | None:
