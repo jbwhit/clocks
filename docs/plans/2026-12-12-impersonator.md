@@ -36,6 +36,13 @@ Revision 4 takes in Codex's plan round 3 on revision 3, which found the plan not
 - `impersonate` refuses a fixed mass that is not the lightest (Task 1).
 - The gate's log records its exit status.
 
+Revision 5 takes in Codex's plan round 4 on revision 4. Every round-3 finding was addressed; round 4 raised 2 Important and 3 Minor findings, all accepted. Each round had found one more artist that could be made invisible, so this revision closes the whole class instead of the instance. The changes:
+
+- One generic check covers every identified artist in both themes: its alpha, the alpha of every colour it draws, and its transform (Task 3).
+- The rounded world is built from the very strings the world sentence prints (Task 2).
+- The lightest-mass guard gets a second case (Task 1).
+- The placement check gets two more cases (Task 4).
+
 **Goal:** Add a section to page 7, "How Many Masses?", showing that a three-mass world reproduces the two-mass truth's noise-free rates at the demo's five clocks, and that a sixth clock at x = -2.25 tells the two apart.
 
 **Architecture:**
@@ -246,7 +253,8 @@ Write the guard tests next. Each calls `check_world` and matches its own message
   - `test_impersonate_is_deterministic`: two calls give `np.array_equal` positions, masses and gaps.
   - `test_a_fixed_mass_that_is_not_the_lightest_is_refused`:
     - First assert that `check_world` accepts `solve(replace(setup, light_mass=0.022))`.
-    - Then assert that `impersonate(replace(setup, light_mass=0.022))` raises "is not the lightest", with the masses in the message.
+    - Then assert that `impersonate(replace(setup, light_mass=0.022))` raises "is not the lightest", with the masses in the message. The fixed mass is heavier than the middle one.
+    - Second case: the truth's second mass changed to 0.009, with the light mass 0.01. The solve gives the ordered, valid world with masses 0.01, 0.034516 and 0.009083 (measured): the fixed mass is heavier than the right-hand one. It too raises "is not the lightest", which kills a guard that compares only `masses[0] > masses[1]`.
 
 - [ ] **Step 2: Run them to see them fail**
 
@@ -304,14 +312,16 @@ Expected: all pass.
 - Consumes: Task 1's `Setup`, `Impersonator`, `demo_setup` and `impersonate`.
 - Produces: `DISPLAY_DECIMALS = 4` and four functions, each `(imp: Impersonator) -> str`:
   - `counting_sentence`: reads `setup.light_mass` (`:g`).
+  - `_shown(value: float) -> str`, which returns `f"{float(value):.{DISPLAY_DECIMALS}f}"`. It is the one formatter of the world's printed numbers.
   - `world_sentence`:
-    - It reads the world's masses and positions to `DISPLAY_DECIMALS`, and the world's total mass to `DISPLAY_DECIMALS`.
+    - It prints the world's masses and positions, and its total mass, with `_shown`.
     - It reads the truth's masses, positions and total with `:g`.
   - `match_sentence` (Codex's Minor 4: the solved and the displayed precision, kept apart):
     - The solved bound is 10^k, with k = ⌊log₁₀ v⌋ + 1. Here v is the larger of `max(|gaps[:5]|)` and `np.spacing(1.0) / standard_error`.
     - The floor is needed because the shipped gaps are exactly 0.0. Rates lie in [0.5, 1), where binary64 spacing is 2⁻⁵³. `np.spacing(1.0)` is 2⁻⁵², twice that: a conservative floor that still gives the shipped exponent, -12.
     - The exponent is written in superscripts, ⁻⁰¹²³⁴⁵⁶⁷⁸⁹, as `clocks._scale` writes them.
-    - The rounded bound is the largest |gap| at the five clocks of the world with positions and masses rounded to `DISPLAY_DECIMALS`, recomputed with `clock_rates`.
+    - The rounded bound is the largest |gap| at the five clocks of the *printed* world, recomputed with `clock_rates`. That world has positions and masses `float(_shown(v))`: the same strings `world_sentence` prints, read back. It is never built with `np.round`.
+      - The two can differ. With `light_mass=0.01025`, `:.4f` prints the first mass as 0.0103, and `np.round` gives 0.0102 (measured). The printed world misses by 0.1544 SE, the `np.round` world by only 0.0379.
     - That bound is the next hundredth strictly above the value, printed `:.2f`, so that "less than" holds even when the value is exactly a hundredth. It is computed by the helper `_next_hundredth(value: float) -> float`. The helper floors `Decimal(repr(float(value)))` to hundredths (`quantize(Decimal("0.01"), rounding=ROUND_FLOOR)`), adds `Decimal("0.01")`, and returns the result as a float.
       - A binary formula is not strict: `100 * 0.29` is 28.999999999999996, so `math.floor` gives 0.29 back. The same happens at 0.57 and 0.58.
       - The `float()` is needed because `repr(np.float64(0.0339))` is `'np.float64(0.0339)'` under NumPy 2, which `Decimal` refuses.
@@ -361,12 +371,12 @@ Then add these tests:
   - The sentence contains "less than 10⁻⁸".
   - A signed `max` falls back to the floor and prints 10⁻¹², so it fails.
   - A mutant that reads only `gaps[0]`, or that prints a constant, fails a case.
-- `test_the_rounded_bound_is_the_printed_worlds`, parametrized over the shipped setup and `replace(setup, light_mass=0.012)`:
-  - Recompute the rounded world's largest five-clock |gap| independently in the test: round with `np.round(…, 4)` and use `clock_rates`.
-  - The value is 0.0339 for the shipped setup and 0.0516 for 0.012, each to within 1e-4.
-  - The expected bound is carried in the parametrization, 0.04 and 0.06, with no formula. Assert that the match sentence ends "by less than {expected}.", and that the bound is greater than the recomputed value. This kills a bound scaled from the shipped one.
+- `test_the_rounded_bound_is_the_printed_worlds`, parametrized over the shipped setup and `replace(setup, light_mass=0.012)` and `replace(setup, light_mass=0.01025)`:
+  - Reconstruct the printed world independently in the test. Parse the six numbers out of `world_sentence(imp)` with a regex, convert them with `float`, and compute the largest five-clock |gap| with `clock_rates`.
+  - The value is 0.0339 for the shipped setup, 0.0516 for 0.012 and 0.1544 for 0.01025, each to within 1e-4. All three were measured.
+  - The expected bound is carried in the parametrization, 0.04, 0.06 and 0.16, with no formula. The 0.01025 case kills an implementation that prints with `:.4f` but bounds with `np.round`, which would print 0.04. Assert that the match sentence ends "by less than {expected}.", and that the bound is greater than the recomputed value. This kills a bound scaled from the shipped one.
   - Assert that the counting sentence contains `f"fixing the lightest mass at {setup.light_mass:g}"`, which is "0.01" and "0.012". This kills a printed constant.
-  - Assert that the world sentence begins `f"The world in the figure has masses {expected_first}, "`, with `expected_first` parametrized as "0.0100" and "0.0120". This kills a world sentence that always prints 0.0100.
+  - Assert that the world sentence begins `f"The world in the figure has masses {expected_first}, "`, with `expected_first` parametrized as "0.0100", "0.0120" and "0.0103". This kills a world sentence that always prints 0.0100.
   - The 0.012 world was measured: masses 0.012, 0.0323427 and 0.0301079 at x = -2.7012, -1.7614 and 3.0155, with residual 0 and rank 5.
 - `test_the_rounded_bound_is_strict`, parametrized over (value, expected): (0.0, 0.01), (0.0339, 0.04), (0.04, 0.05), (0.29, 0.30), (0.57, 0.58), (0.58, 0.59), (0.051635868754246785, 0.06) and (`np.float64(0.0339)`, 0.04).
   - The result equals `expected`.
@@ -452,7 +462,6 @@ Expected: all pass.
     - This kills:
       - a band that narrows in the middle (`fill_between([-8, 0, 8], [-1, 1, -1], 1)`), which has a vertex at x = 0;
       - the crossed band `fill_between([-8, 8], [-1, 1], [1, -1])`, whose cycle (−8, 1), (−8, −1), (8, 1), (8, −1) has the four corners but crosses its own diagonals.
-    - The band is opaque, as intended: `band.get_alpha() is None`, and every face colour's alpha is 1.0. A band with alpha 1e-9 fails; `to_hex` would not catch it.
   - `test_every_point_and_the_band_lie_inside_the_axis_limits[faster|slower]` (Codex's Minor 2):
     - On the right panel, every plotted (x, y) lies strictly inside `get_xlim()` and `get_ylim()`, and so does the band's whole y range, −1 to 1. This kills `set_ylim(-2, 2)`, which would clip +5.17.
     - On the left panel, every clock and every mass top lies inside the limits.
@@ -468,20 +477,23 @@ Expected: all pass.
     - `impersonator-masses`: marker `"D"`, face `"none"`, edge `colors.belief_alt`, edge width 1.5, size 9, zorder 4.
     - `truth-stems` is solid in `colors.truth`. `impersonator-stems` is dashed in `colors.belief_alt`: its linestyle dash pattern is not `None`, and the truth's is.
     - For each stem set, `get_linewidths()` has length 1 or one entry per segment, and every entry is > 0. `set_linewidths([1.8, 1.8, 0])` fails.
-    - Opacity, effective per element. For each stem set:
-      - `get_alpha()` is `None`;
-      - `to_rgba_array(get_edgecolor())` has length 1 or one row per segment;
-      - every row's alpha is 1.0.
-    - For each mass-marker artist:
-      - `get_alpha()` is `None`;
-      - the RGBA alpha of its drawn colours is 1.0: the face of `truth-masses`, and the edge of both.
-    - These kill:
-      - `impersonator_masses.set_alpha(1e-9)`, which leaves no pixel changed (Codex measured) yet passes the shape, size, fill and selection checks;
-      - `impersonator_stems.set_color([to_rgba(colors.belief_alt, a) for a in (1, 1, 0)])`, which hides the right-hand solved stem while keeping its coordinates, widths and RGB.
     - `band`: face colour, as hex, equals `colors.grid`. A background-coloured band fails.
     - `zero`: colour `colors.threshold`, dashed.
 
     Compare colours with `matplotlib.colors.to_hex`.
+  - `test_every_identified_artist_is_opaque_and_in_data_coordinates[light|dark]`, one generic check over all ten gids the figure tests identify:
+    - the gids: `clocks`, `sixth-clock`, `truth-stems`, `truth-masses`, `impersonator-stems` and `impersonator-masses`; and `band`, `zero`, `gaps` and `gap-sixth`.
+    - A test helper `_drawn_colours(artist) -> dict[str, NDArray]` returns the RGBA rows of each part the artist draws.
+      - For a `Line2D`: `"line"`, from `get_color()`, when its linestyle draws; `"face"`, from `get_markerfacecolor()`, when it has a marker; `"edge"`, from `get_markeredgecolor()`, when it has a marker and an edge width > 0.
+      - For a `Collection`: `"face"`, from `to_rgba_array(get_facecolor())`; `"edge"`, from `to_rgba_array(get_edgecolor())`, when any linewidth is > 0.
+    - `HOLLOW = {("sixth-clock", "face"), ("gap-sixth", "face"), ("impersonator-masses", "face")}` lists the faces that are hollow by design. Those must have alpha 0. The stems' `LineCollection` draws no face: its face rows are empty.
+    - Every other drawn part of every listed artist has alpha 1.0 in every row. The artist's own `get_alpha()` is `None` or 1.0.
+    - Transform: every listed artist's `get_transform()` is its own axes' `transData`, by identity. `OTHER_TRANSFORMS = {"zero": "yaxis"}` is the one listed exception. `axhline` draws in `get_yaxis_transform()` (measured), and `zero` must be exactly that.
+    - This one check kills these mutants, each of which earlier rounds found survived the per-artist tests:
+      - `set_alpha(1e-9)` on `clocks`, `sixth-clock`, `gaps`, `gap-sixth`, `truth-masses` or `impersonator-masses` (six mutants; Codex measured zero changed pixels for the five it tried, all but `truth-masses`);
+      - a stem colour list with alpha 0 on one segment;
+      - a band with alpha 1e-9;
+      - `band.set_transform(right.get_xaxis_transform())`, which keeps the band's path, perimeter order, corners, colour and opacity, yet shades the whole panel.
   - `test_the_figure_uses_only_the_palette[light|dark]`: `off_palette(fig, colors) == set()`.
 
   In `tests/test_site_figure_style.py`:
@@ -561,6 +573,11 @@ The spec requires the new sentences' place relative to the new figure to be pinn
     - `test_section_prose_before_sentence_in_a_themed_wrapper`:
       - The section opens before plot 1, and "Before." sits inside plot 1's dark wrapper, after its image, with no other "Before." on the page.
       - Expect prose 1, before. This kills a before-reader without the themed-ancestor exclusion.
+    - `test_section_prose_before_sentence_between_the_renderings`: "Before." sits between plot 2's light and dark wrappers → prose 1, before. This kills a before cutoff taken at the dark wrapper.
+    - `test_section_prose_after_sentences_in_a_later_wrapper`:
+      - The section also holds plot 3: `</section>` moves after plot 3's dark wrapper.
+      - The after paragraph sits inside plot 3's dark wrapper, after its image. The figure checks accept this arrangement.
+      - Expect prose 2, after. This kills an after-reader that excludes only the target's own wrappers instead of every themed ancestor.
     - `test_section_prose_moved_below_the_figure`: "Before." goes after the figure → prose 1, before.
     - `test_section_prose_outside_the_section`: "After two." goes in a `<p>` after `</section>` → prose 3, after.
     - `test_section_prose_in_a_hidden_paragraph`: `<p hidden>After one. After two.</p>` → prose 2, after.
