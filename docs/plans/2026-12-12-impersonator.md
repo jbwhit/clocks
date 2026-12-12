@@ -17,6 +17,17 @@ Revision 2 takes in Codex's plan round 1 on revision 1, which found the plan not
 - The guard against a sixth clock that coincides with one of the five is dropped. Instead, the separation sentence refuses a gap that prints as 0.0 (Task 2).
 - The evidence wording is tightened, the precision floor is explained correctly, the rounded bound is strict, the failing-test sequence is fixed, and the provenance wording is clarified.
 
+Revision 3 takes in Codex's plan round 2 on revision 2, which again found the plan not sound enough to implement. Round 1's Important 4 and 7 and its Minor 2 were still open, and there were 4 new Important and 4 new Minor findings; all are accepted. The changes:
+
+- The section check is bound to the impersonator plot's ordinal in the page's `Fig` manifest. The explanation must follow that plot's whole last wrapper and have no themed ancestor (Task 4).
+- The band must be one rectangular path, opaque. Every stem must have a positive width (Task 3).
+- The match sentence is tested with negative gaps (Task 2).
+- The next hundredth uses `Decimal` (Task 2).
+- The tests now cover the upper position limit and strict ordering (Task 1).
+- The counting test reads its expected mass from the setup (Task 2).
+- The failing-test runs state their real errors (Tasks 3 and 5).
+- The long-run wait watches the actual command and writes a log.
+
 **Goal:** Add a section to page 7, "How Many Masses?", showing that a three-mass world reproduces the two-mass truth's noise-free rates at the demo's five clocks, and that a sixth clock at x = -2.25 tells the two apart.
 
 **Architecture:**
@@ -60,7 +71,11 @@ Revision 2 takes in Codex's plan round 1 on revision 1, which found the plan not
   - Each commit message uses a quoted heredoc (`git commit -F - <<'MSG'`) and ends with a `Co-Authored-By:` trailer naming the model that wrote the commit.
   - Begin every git step with an explicit `cd` into the worktree. Never use `git stash`.
 - The gate runs before each commit, in its own tool call: `uv run ruff format --check .`, then `uv run ruff check .`, then `uv run pytest`. Read the output before committing.
-- Long runs: run `uv run pytest` in the foreground with `timeout: 600000`. If it needs longer, wait in a bounded foreground loop, `until ! pgrep -f '[p]ytest -q' >/dev/null; do sleep 10; done; tail -20 <log>`, and call again. Never end your turn on a background job. The bracket in the pattern is load-bearing: the harness runs each Bash call as `zsh -c "<command>"`, so an unbracketed `pgrep -f 'pytest -q'` matches the loop's own shell and never exits.
+- Long runs:
+  - Run the gate's `uv run pytest -q > <scratch>/pytest.log 2>&1` in the foreground with `timeout: 600000`. `<scratch>` is the scratch directory the controller names.
+  - If it runs past that, wait with `until ! pgrep -f '[u]v run pytest' >/dev/null; do sleep 10; done; tail -20 <scratch>/pytest.log` in a foreground call with the same timeout, and call it again as needed. Each call is bounded by its timeout.
+  - Never end your turn on a background job.
+  - The bracket in the pattern is load-bearing. The harness runs each Bash call as `zsh -c "<command>"`, so an unbracketed pattern matches the loop's own shell and never exits.
 
 ## Review Focus
 
@@ -200,11 +215,14 @@ These starts were measured:
 - the third overflows on its first step, which `np.errstate` keeps silent, and is reported as singular.
 
 Write the guard tests next. Each calls `check_world` and matches its own message, so removing any one guard reddens exactly its test:
-  - `test_an_unordered_world_is_refused`: the shipped world with its three (position, mass) pairs reversed; "not ordered".
+  - `test_an_unordered_world_is_refused`, parametrized; each case raises "not ordered":
+    - `reversed`: the shipped world with its three (position, mass) pairs reversed;
+    - `coincident`: positions (-2, -2, 3) with masses (0.01, 0.035, 0.03). This kills `np.diff(xs) >= 0`.
   - `test_a_world_outside_the_prior_box_is_refused`: the shipped world against each of these boxes, all raising "outside the prior box", so that checking only the mass floor fails:
     - `low_mass`: `((-8.0, 8.0), (0.011, 0.15))`;
     - `high_mass`: `((-8.0, 8.0), (0.005, 0.03))`, where 0.0345 is above the ceiling;
-    - `position`: `((-2.5, 8.0), (0.005, 0.15))`, where -2.674 is below the floor.
+    - `low_position`: `((-2.5, 8.0), (0.005, 0.15))`, where -2.674 is below the floor;
+    - `high_position`: `((-8.0, 3.005), (0.005, 0.15))`, which admits the truth's 3 but not the solved 3.0114.
   - `test_the_truth_outside_the_weak_field_is_refused`: `replace(setup, sixth=-2.1)` with the shipped world; "the truth leaves the weak field".
   - `test_the_world_alone_outside_the_weak_field_is_refused`:
     - Use `impersonate(replace(setup, truth=<masses (0.0625, 0.030)>, sixth=-0.925))`; "the three-mass world leaves the weak field".
@@ -280,7 +298,8 @@ Expected: all pass.
     - The floor is needed because the shipped gaps are exactly 0.0. Rates lie in [0.5, 1), where binary64 spacing is 2⁻⁵³. `np.spacing(1.0)` is 2⁻⁵², twice that: a conservative floor that still gives the shipped exponent, -12.
     - The exponent is written in superscripts, ⁻⁰¹²³⁴⁵⁶⁷⁸⁹, as `clocks._scale` writes them.
     - The rounded bound is the largest |gap| at the five clocks of the world with positions and masses rounded to `DISPLAY_DECIMALS`, recomputed with `clock_rates`.
-    - That bound is the next hundredth strictly above the value, printed `:.2f`, so that "less than" holds even when the value is exactly a hundredth. It is computed by the helper `_next_hundredth(value: float) -> float`, which returns `(math.floor(100 * value) + 1) / 100`.
+    - That bound is the next hundredth strictly above the value, printed `:.2f`, so that "less than" holds even when the value is exactly a hundredth. It is computed by the helper `_next_hundredth(value: float) -> float`. The helper floors `Decimal(repr(value))` to hundredths (`quantize(Decimal("0.01"), rounding=ROUND_FLOOR)`), adds `Decimal("0.01")`, and returns the result as a float.
+      - A binary formula is not strict: `100 * 0.29` is 28.999999999999996, so `math.floor` gives 0.29 back. The same happens at 0.57 and 0.58.
     - The observation count is printed as an integer.
   - `separation_sentence`: reads `setup.sixth` (`:g`). The word is "faster" when `gaps[5] > 0` and "slower" otherwise, followed by `abs(gaps[5])` printed `:.1f`.
     - If that magnitude prints as "0.0", the function raises `ValueError` with a message containing "too small to print". A direction word next to a zero would mislead.
@@ -321,15 +340,22 @@ Then add these tests:
 - `test_a_sixth_clock_where_the_world_ticks_slower`: with `sixth=-3.5`, the separation sentence is exactly "At a sixth clock at x = -3.5, on the same line, the three-mass world’s clock would tick slower than the truth’s by 0.7 standard errors of the same average.".
 - `test_the_bound_follows_the_five_clock_gaps`:
   - Build `replace(shipped, gaps=g)`, where `g` is the shipped gaps with one five-clock entry set.
-  - Parametrize: index 2 at 3e-9 gives "less than 10⁻⁸"; index 4 at 4e-7 gives "less than 10⁻⁶"; `exact_power`, index 0 at 1e-9, gives "less than 10⁻⁸".
+  - Parametrize: index 2 at 3e-9 gives "less than 10⁻⁸"; index 4 at 4e-7 gives "less than 10⁻⁶"; `exact_power`, index 0 at 1e-9, gives "less than 10⁻⁸"; `negative`, index 3 at −3e-9, gives "less than 10⁻⁸".
+- `test_the_bound_reads_the_accepted_worlds_negative_gaps`:
+  - Pass `Impersonator(setup, world, rate_gaps(setup, world))` through `match_sentence`, where `world` is Task 1's accepted world with the middle mass raised by 1.4e-12. All five of its gaps are negative, and the largest |gap| is 1.6814e-9 SE.
+  - The sentence contains "less than 10⁻⁸".
+  - A signed `max` falls back to the floor and prints 10⁻¹², so it fails.
   - A mutant that reads only `gaps[0]`, or that prints a constant, fails a case.
 - `test_the_rounded_bound_is_the_printed_worlds`, parametrized over the shipped setup and `replace(setup, light_mass=0.012)`:
   - Recompute the rounded world's largest five-clock |gap| independently in the test: round with `np.round(…, 4)` and use `clock_rates`.
   - The value is 0.0339 for the shipped setup and 0.0516 for 0.012, each to within 1e-4.
-  - Assert that the match sentence ends "by less than {(math.floor(100 * v) + 1) / 100:.2f}.", which gives 0.04 and 0.06. This kills a bound scaled from the shipped one.
-  - Assert that the counting sentence contains "fixing the lightest mass at 0.012", which kills a printed constant.
+  - The expected bound is carried in the parametrization, 0.04 and 0.06, with no formula. Assert that the match sentence ends "by less than {expected}.", and that the bound is greater than the recomputed value. This kills a bound scaled from the shipped one.
+  - Assert that the counting sentence contains `f"fixing the lightest mass at {setup.light_mass:g}"`, which is "0.01" and "0.012". This kills a printed constant.
+  - Assert that the world sentence begins `f"The world in the figure has masses {expected_first}, "`, with `expected_first` parametrized as "0.0100" and "0.0120". This kills a world sentence that always prints 0.0100.
   - The 0.012 world was measured: masses 0.012, 0.0323427 and 0.0301079 at x = -2.7012, -1.7614 and 3.0155, with residual 0 and rank 5.
-- `test_the_rounded_bound_is_strict`: `_next_hundredth(0.04) == 0.05`, `_next_hundredth(0.0339) == 0.04` and `_next_hundredth(0.0) == 0.01`.
+- `test_the_rounded_bound_is_strict`, parametrized over (value, expected): (0.0, 0.01), (0.0339, 0.04), (0.04, 0.05), (0.29, 0.30), (0.57, 0.58), (0.58, 0.59) and (0.051635868754246785, 0.06).
+  - The result equals `expected`.
+  - Independently of the formula, the result is strictly greater than the value and no more than 0.01 above it.
 - `test_a_gap_that_prints_as_zero_is_refused`: with `sixth=-3.001`, where the gap is −0.0039 SE, `separation_sentence` raises "too small to print".
 
 - [ ] **Step 2: Run them to see them fail**
@@ -402,8 +428,9 @@ Expected: all pass.
     - The `gaps` data and the `gap-sixth` data, concatenated, equal ([five clocks, sixth], recomputed) with `rtol=1e-6, atol=1e-15`. That tolerance is tight enough that plotting five literal zeros fails the `perturbed` case.
     - `np.sign` of the plotted sixth y equals the sign of the recomputed value (+ for faster, − for slower). This kills `abs`.
   - `test_the_band_is_exactly_one_standard_error`:
-    - `band_edges(one(fig, "band"), np.array([-8.0, 8.0]))` gives lower == [-1, -1] and upper == [1, 1], exactly.
-    - Every vertex of every band path has y in {−1, 1} and x in [−8, 8], so a band that tapers between its ends fails.
+    - The band has exactly one path. The set of its vertices, as tuples, is exactly the four corners {(−8, −1), (8, −1), (8, 1), (−8, 1)}. `fill_between` repeats corners to close the path, and the duplicates are allowed.
+    - A band that narrows in the middle (`fill_between([-8, 0, 8], [-1, 1, -1], 1)`) has a vertex at x = 0, so it fails.
+    - The band is opaque, as intended: `band.get_alpha() is None`, and every face colour's alpha is 1.0. A band with alpha 1e-9 fails; `to_hex` would not catch it.
   - `test_every_point_and_the_band_lie_inside_the_axis_limits[faster|slower]` (Codex's Minor 2):
     - On the right panel, every plotted (x, y) lies strictly inside `get_xlim()` and `get_ylim()`, and so does the band's whole y range, −1 to 1. This kills `set_ylim(-2, 2)`, which would clip +5.17.
     - On the left panel, every clock and every mass top lies inside the limits.
@@ -418,6 +445,7 @@ Expected: all pass.
     - `truth-masses`: marker `"o"`, face `colors.truth`, size 5, zorder 3.
     - `impersonator-masses`: marker `"D"`, face `"none"`, edge `colors.belief_alt`, edge width 1.5, size 9, zorder 4.
     - `truth-stems` is solid in `colors.truth`. `impersonator-stems` is dashed in `colors.belief_alt`: its linestyle dash pattern is not `None`, and the truth's is.
+    - For each stem set, `get_linewidths()` has length 1 or one entry per segment, and every entry is > 0. `set_linewidths([1.8, 1.8, 0])` fails.
     - `band`: face colour, as hex, equals `colors.grid`. A background-coloured band fails.
     - `zero`: colour `colors.threshold`, dashed.
 
@@ -432,7 +460,7 @@ Expected: all pass.
 
 - [ ] **Step 2: Run them to see them fail**
 
-Run: `uv run pytest tests/test_impersonator.py tests/test_site_figure_style.py -q -k "figure or panel or band or limits or themes or palette or drawing or private"`
+Run: `uv run pytest tests/test_impersonator.py tests/test_site_figure_style.py -q -k "figure or panel or band or limits or themes or palette or encoding or drawing or private"`
 Expected: `ImportError` for `impersonator_figure`.
 
 - [ ] **Step 3: Implement `impersonator_figure`** as the tables above specify.
@@ -457,38 +485,47 @@ The spec requires the new sentences' place relative to the new figure to be pinn
 
 **Interfaces:**
 - Produces, in `check_site_figures`:
-  - `class SectionProse(NamedTuple)`, with fields `section: str` (the id of a `<section>`), `before: tuple[re.Pattern[str], ...]` and `after: tuple[re.Pattern[str], ...]`.
+  - `class SectionProse(NamedTuple)`, with these fields:
+    - `section: str`, the id of a `<section>`;
+    - `figure: int`, the 1-based ordinal of the section's plot in the page's `EXPECTED_FIGURES` entry, clips counted;
+    - `before: tuple[re.Pattern[str], ...]`;
+    - `after: tuple[re.Pattern[str], ...]`.
   - `EXPECTED_SECTION_PROSE: dict[str, SectionProse] = {}`. Task 5 fills it.
-  - `_section_prose_failures(page: str, path: Path) -> list[str]`, called from `_page_failures` after `_prose_failures`. It parses the page with `_MatchClocksParser` and finds the one `<section>` with the id.
-    - Its *renderings* are the elements inside the section whose class list holds `light-content` or `dark-content`, the same classes the figure checks read. Unthemed images are ignored, as everywhere else in this checker. There must be exactly two.
-    - Its *start* is the first rendering. Its *end* is the last `img` inside the last rendering.
-    - It reads `before` in order in the shown `<p>` text of the section before the start, and `after` in order in the shown `<p>` text after the end. So a sentence between the light and the dark rendering counts on neither side.
-    - It reports only the first missing pattern on each side. Its failures:
+  - `_section_prose_failures(page: str, path: Path) -> list[str]`, called from `_page_failures` after `_prose_failures`. It parses the page with `_MatchClocksParser`:
+    - The page's *wrappers* are its elements whose class list holds `light-content` or `dark-content` and that have no such ancestor, in document order. These are the units `_FigureParser.themed` counts; a clip's two videos count too.
+    - If their number is not twice the number of figures in `EXPECTED_FIGURES[page]`, it returns `[]`, because `_figure_list_failures` already reports the miscount. Otherwise figure n's wrappers are `wrappers[2n − 2]` and `wrappers[2n − 1]`.
+    - It never looks for an `img`. A wrapper without one is still a wrapper, so a missing image is reported only by the existing `_image_failures` ("expected 1 image, found 0"), and nothing here can raise an `IndexError`.
+    - It finds the one `<section>` with the id, and requires both of figure n's wrappers inside it. If either is outside, it returns that one failure and reads no prose.
+    - The *before* text is the shown `<p>` text of the section that comes before figure n's first wrapper.
+    - The *after* text is the shown `<p>` text of the section that comes after figure n's last wrapper: at a later position, and not inside that wrapper.
+    - In both, a text chunk with a themed ancestor (any `light-content` or `dark-content` element, at any depth) leaves a gap. So no sentence counts if a reader of one theme alone would see it. The helper `_section_text(parser, section, *, before=None, after=None) -> str` does this; it whitespace-folds like `_paragraph_text`. `_paragraph_text` is unchanged.
+    - It reads `before` in order in the before text and `after` in order in the after text, and reports only the first missing pattern on each side. Its failures:
       - `f"{page}: section#{id}: expected one <section> with this id, found {n}"`;
-      - `f"{page}: section#{id}: holds {n} themed renderings, expected 2"`;
-      - `f"{page}: section#{id}: prose {n} not found in order before its figure"`;
-      - `f"{page}: section#{id}: prose {n} not found in order after its figure"`.
+      - `f"{page}: section#{id}: figure {n} is not inside it"`;
+      - `f"{page}: section#{id}: prose {k} not found in order before its figure"`;
+      - `f"{page}: section#{id}: prose {k} not found in order after its figure"`.
 
-      Here n counts `before` and then `after` from 1.
-  - `_paragraph_text(parser, section, end, start=None)` gains a `start: _Node | None` parameter, which skips text at or before `start.serial`. Its one existing caller is unchanged.
+      Here k counts `before` and then `after` from 1.
   - `_manifest_failures` also lists `("EXPECTED_SECTION_PROSE", EXPECTED_SECTION_PROSE)`.
-  - The module docstring gains a paragraph on the new check, next to the `EXPECTED_PROSE` one: what it reads, where, and that the figure is the section's pair of themed renderings.
+  - The module docstring gains a paragraph on the new check, next to the `EXPECTED_PROSE` one: what it reads, where, which figure it is bound to, and that themed text counts for neither side.
 
 - [ ] **Step 1: Write the failing tests** in `tests/test_check_site_figures.py`:
   - In the autouse fixture `one_expected_page`, also patch `EXPECTED_SECTION_PROSE` to `{}`.
   - Capture `REAL_SECTION_PROSE = check_site_figures.EXPECTED_SECTION_PROSE`, the whole dictionary, beside `REAL_PROSE`, before any patch. Task 5 indexes it when its fixture runs.
   - Make `tests/_rendered_claims.py`'s manifest patch, beside the `EXPECTED_PROSE` line, also set `EXPECTED_SECTION_PROSE` to `{}`.
   - Add `"EXPECTED_SECTION_PROSE"` to the parameters of `test_a_page_missing_from_the_figure_manifest`.
-  - Add a synthetic fixture on `PAGE` with one plot whose manifest is `{PAGE: SectionProse("s", (re.compile(r"Before\."),), (re.compile(r"After one\."), re.compile(r"After two\.")))}`. Its page is `<section id="s"><h2>S</h2><p>Before.</p>{light}{dark}<p>After one. After two.</p></section>`, with the wrappers from `_pair`. Then add these tests:
+  - Add a synthetic fixture on `PAGE`, with two plots (`_set_manifest(monkeypatch, (Fig("plot", 420), Fig("plot", 420)))`) and the manifest `{PAGE: SectionProse("s", 2, (re.compile(r"Before\."),), (re.compile(r"After one\."), re.compile(r"After two\.")))}`. Its page is `{plot 1 light}{plot 1 dark}<section id="s"><h2>S</h2><p>Before.</p>{plot 2 light}{plot 2 dark}<p>After one. After two.</p></section>`, with the wrappers from `_pair`. Then add these tests:
     - `test_section_prose_in_place_passes` → `OK`.
     - `test_section_prose_moved_above_the_figure`: "After one. After two." go into the first paragraph → `[f"{PAGE}: section#s: prose 2 not found in order after its figure"]`.
-    - `test_section_prose_between_the_renderings`: the paragraph goes between `{light}` and `{dark}` → prose 2, after. The figure checks still pass.
-    - `test_section_prose_after_an_unthemed_image`: a bare `<p><img src="x.png" alt=""></p>` goes before "After one. After two.", and both go above `{light}` → prose 2, after.
+    - `test_section_prose_between_the_renderings`: the paragraph goes between plot 2's light and dark wrappers → prose 2, after. The figure checks still pass.
+    - `test_section_prose_inside_the_dark_wrapper`: the paragraph goes inside plot 2's dark wrapper, after its image → prose 2, after.
+    - `test_section_prose_after_an_unthemed_image`: a bare `<p><img src="x.png" alt=""></p>` goes before "After one. After two.", and both go above plot 2 → prose 2, after.
+    - `test_section_prose_around_the_wrong_figure`: the section holds plot 1 with the sentences around it, and plot 2 follows `</section>` → exactly `[f"{PAGE}: section#s: figure 2 is not inside it"]`.
     - `test_section_prose_moved_below_the_figure`: "Before." goes after the figure → prose 1, before.
     - `test_section_prose_outside_the_section`: "After two." goes in a `<p>` after `</section>` → prose 3, after.
     - `test_section_prose_in_a_hidden_paragraph`: `<p hidden>After one. After two.</p>` → prose 2, after.
     - `test_section_prose_needs_its_section`: the id is renamed → "expected one <section> with this id, found 0".
-    - `test_section_prose_needs_its_figure`: the plot goes outside the section, so the plot list still passes → "holds 0 themed renderings, expected 2".
+    - `test_section_prose_with_a_missing_image`: plot 2's dark wrapper has no image. The failures are exactly the existing image diagnostic, `f"{PAGE}: figure 2 dark-content: expected 1 image, found 0"`, with no exception and no section failure.
 
 - [ ] **Step 2: Run them to see them fail**
 
@@ -530,7 +567,7 @@ The page and its manifests change together: `test_manifest_matches_the_source`, 
     - `EXPECTED_FIGURES` gains a third `Fig("plot", 420)`.
     - `EXPECTED_ALT` gains the alt string below.
     - `EXPECTED_PROSE` gains `_COUNTING, _WORLD, _MATCH, _SIXTH`, for eleven in all.
-    - `EXPECTED_SECTION_PROSE` becomes `{"story/how-many-masses.html": SectionProse("a-third-world-that-fits-as-well", (_COUNTING,), (_WORLD, _MATCH, _SIXTH))}`.
+    - `EXPECTED_SECTION_PROSE` becomes `{"story/how-many-masses.html": SectionProse("a-third-world-that-fits-as-well", 4, (_COUNTING,), (_WORLD, _MATCH, _SIXTH))}`. Page 7's figures are plot, clip, plot, plot, so the impersonator is figure 4.
 
 The four patterns come next. `_X` is the existing `-?\d+(?:\.\d+)?`, and each pattern is anchored only by its text:
 
@@ -697,6 +734,11 @@ In `tests/test_check_site_figures.py`, at the page-7 fixtures:
 - `test_the_wrong_number_of_alt_strings` is parametrized over `[2, 4]` and expects `f"{PAGE_7}: {count} alt strings for 3 plots"` (Codex's Minor 3).
 - New `test_page_7_impersonator_sentences_above_the_figure`: world, match and separation join the counting paragraph. Expect exactly `[f"{PAGE_7}: section#a-third-world-that-fits-as-well: prose 2 not found in order after its figure"]`. The global order still holds, so only the new check catches this, which is the case the spec names.
 - New `test_page_7_impersonator_sentences_between_the_renderings`: the paragraph sits between plot 3's light and dark wrappers. The same single failure is expected.
+- New `test_page_7_impersonator_sentences_inside_the_dark_wrapper`: the paragraph sits inside plot 3's dark wrapper, after its image. The same single failure is expected.
+- New `test_page_7_section_around_the_wrong_plot`:
+  - The section holds the counting sentence, the two-mass strip chart's pair of wrappers, and then world, match and separation. The impersonator plot's pair follows `</section>`.
+  - Wrapper order and alt text are unchanged, and the global prose order holds.
+  - Expect exactly `[f"{PAGE_7}: section#a-third-world-that-fits-as-well: figure 4 is not inside it"]`.
 - New `test_page_7_counting_sentence_below_the_figure`: expect prose 1, before.
 
 In `tests/test_generated_assets.py`: `DEPLOY_SOURCE_COUNTS["story/how-many-masses.html"]` becomes `(0, 0, 0, 3)`, with the comment `# the two study plots; the impersonator`, and the totals become `(4, 5, 2, 8)`.
@@ -704,7 +746,12 @@ In `tests/test_generated_assets.py`: `DEPLOY_SOURCE_COUNTS["story/how-many-masse
 - [ ] **Step 2: Run them to see them fail**
 
 Run: `uv run pytest tests/test_site_figure_style.py tests/test_check_site_figures.py tests/test_generated_assets.py -q -k "page_7 or PAGE_7 or prose or alt or manifest or impersonator or deploy"`
-Expected: no collection error. Assertion failures name the missing section, the third plot and the eleven patterns (`len(REAL_PROSE[PAGE_7_HTML]) == 7`, and a `zip(..., strict=True)` length mismatch).
+Expected: no collection error, but these failures and errors:
+- every test that uses the `page_7` fixture *errors* at setup with `KeyError: 'story/how-many-masses.html'`, because `REAL_SECTION_PROSE` is still Task 4's empty dictionary;
+- `test_impersonator_patterns_refuse_malformed_numbers` fails with `IndexError`, since the page's prose manifest holds only seven patterns;
+- the remaining assertion failures name the third plot, the six-block section and the eleven patterns (`len(REAL_PROSE[PAGE_7_HTML]) == 7`, a `zip(..., strict=True)` length mismatch).
+
+All of these clear in Step 3.
 
 - [ ] **Step 3: Implement**: the page text above, the four patterns and the manifest entries, and the link row.
 
