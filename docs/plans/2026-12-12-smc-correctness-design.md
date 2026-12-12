@@ -1,17 +1,19 @@
 # SMC correctness fixes — design
 
-Status: draft for review. Source: an outside review of the inference core by
-GPT-6.3-Astra on 2026-12-11 (main at `18c0e0a`), whose numerical claims the
-author recomputed with the library before writing this (results below, marked
-"measured"). One item, the duplicate-blind ESS, was already finding 2 of the
-2026-11-17 audit (`docs/audits/2026-11-17/reviewers/smc.md`).
+Status: revision 2, after Codex (GPT-6.3-Astra, xhigh) round 1 on `3f2457c`
+(NOT SOUND ENOUGH TO PLAN; 4 Important, 3 Minor, all accepted). Source: an
+outside review of the inference core by GPT-6.3-Astra on 2026-12-11 (main at
+`18c0e0a`), whose numerical claims the author recomputed with the library
+("measured" below; round 1 reproduced them independently). One item, the
+duplicate-blind ESS, was already finding 2 of the 2026-11-17 audit
+(`docs/audits/2026-11-17/reviewers/smc.md`).
 
 ## Intent
 
 Make the particle filter's tests and documentation say only what is true, fix
 the one real arithmetic bug in model probabilities, and give readers a
-diagnostic that can see particle impoverishment. Nothing here changes what the
-demos compute in their normal regime.
+diagnostic that can see particle impoverishment. The demos' results stay
+numerically the same (see Acceptance).
 
 ## Findings and decisions
 
@@ -19,125 +21,189 @@ demos compute in their normal regime.
 
 `tests/test_smc_rigorous.py`:
 
-- `test_huge_constant_log_likelihood_preserves_nonuniform_weights` (line ~984)
+- `test_huge_constant_log_likelihood_preserves_nonuniform_weights` (~984)
   says the second observation is "equally likely under both particles". It is
   not: the observation repeats the informative channel (residuals 1.2σ and
   0.8σ), so exact Bayes moves the weights from 0.401/0.599 to 0.310/0.690
-  (measured). The filter returns the first weights unchanged because a common
-  1.125e16 term in the summed squared residual quantizes the 0.4 difference
-  away, and the test requires that.
-- `test_zero_weight_particle_does_not_erase_the_survivors_weights`
-  (line ~1286) asserts that the particle whose weight underflowed stays at
-  zero. Across both observations, exact Bayes gives (0.3745, 0.3745, 0.2510)
-  (by hand from the test's own numbers; the 1e18 terms cancel exactly). The
-  test requires (0, 0.599, 0.401).
+  (measured). A common 1.125e16 term in the summed squared residual quantizes
+  the difference away, and the test requires that.
+- `test_zero_weight_particle_does_not_erase_the_survivors_weights` (~1286)
+  asserts that the particle whose weight rounded to zero stays at zero. Exact
+  Bayes over both observations gives (0.3745, 0.3745, 0.2510). The test
+  requires (0, 0.599, 0.401).
 
-**Decision: correct the tests, not the filter.** Each test guards a real past
-defect (centering on an enormous shift; centering on a dead particle). Both
-keep their guard, but their inputs change so that the asserted answer is the
-exact Bayesian answer:
+**Decision: correct the tests' inputs so that each asserted answer is the
+exact-arithmetic answer, keeping each test's guard.** The fixtures must be
+exactly representable, or the corrected tests reproduce the defect: the
+current predictions `1 ± 1e-9` are not symmetric about any binary64
+observation (round 1: observation `1.0` leaves a 2.67e−8 posterior change).
 
-- Test 1: the second observation's informative channel sits midway between
-  the particles' predictions (residuals +1σ and −1σ), so the likelihood is
-  genuinely equal across particles and the weights genuinely must not move.
-- Test 2: the second observation keeps the dead particle's likelihood the
-  array maximum (the condition the test exists for), while the particle stays
-  dead in exact arithmetic too: e.g. observation `(4e8, 1)` gives squared
-  residuals 1.6e17+1 (dead particle), 3.6e17+1 and 3.6e17+1 (survivors), so
-  the dead particle's total trails by about 8e17 and the survivors' ratio is
-  exactly preserved. The plan pins the exact values.
+- Test 1 uses unit noise, particles predicting `(-1, 0)` and `(1, 0)`, a first
+  observation `(0.2, 0)` and a second `(0, 1.5e8)`. The second observation's
+  first channel has residuals of exactly equal magnitude for both particles,
+  so its likelihood is genuinely equal across them and the weights must not
+  move. The test asserts that per-channel equality (before squares are summed)
+  as its premise, alongside the existing premise that the summed likelihood is
+  below −1e16.
+- Test 2 keeps the dead particle's likelihood the array maximum in the second
+  observation (the condition it exists for), e.g. observation `(4e8, 1)`:
+  squared residuals 1.6e17+1 for that particle and 3.6e17+1 for both
+  survivors. The docstring states the exact statement precisely: the
+  particle's exact relative weight is about e^(−4e17), positive but far below
+  the smallest binary64 value, so its correctly rounded weight is zero; the
+  survivors' likelihoods are exactly equal, so their ratio must be exactly
+  preserved. The plan pins the values.
 - Each corrected test must still fail under the mutant its docstring names
-  (verified by mutation against the whole suite), and each docstring states
-  the exact-arithmetic answer it asserts.
+  (whole-suite mutation run).
 
-**Why not fix the filter.** At these magnitudes no bookkeeping recovers the
-exact answer: binary64 spacing at 1e18 is 128, so carrying log weights between
-observations instead of linear weights still rounds the 0.4-sized differences
-away. Channel-wise centering of squared residuals would recover test 1's case
-but changes the rounding of every likelihood the demos compute, which can
-perturb resampling and Metropolis–Hastings paths in the replay archives. Both
-cases need residuals of 10⁸σ or more, i.e. a grossly misspecified model.
-Instead, the filter's module docstring gains a short "Numerical limits"
-paragraph: per-particle log likelihoods are summed in binary64, so when one
-channel's squared residual is very large, smaller differences between
-particles in other channels are lost; and a particle whose weight underflows
-to zero stays at zero until resampling. This is a documented limit, not a fix.
+### 2. Underflow and precision limits: documented, not fixed
 
-### 2. Model probabilities can sum to more than one (real bug)
+Two different limits, both real:
 
-`ModelComparison.evidence()` (`src/clocks/inference.py` ~900) adds log priors
-to absolute log evidences before `logsumexp`. With both log evidences at
-−1e18 and priors 0.25/0.75 it returns posteriors [1.0, 1.0] (measured). The
-demos' log evidences are nowhere near this, but the public API can be handed
-any filters.
+- **Within one observation:** log likelihoods are sums of squared residuals in
+  binary64, so a channel with a very large squared residual swallows smaller
+  differences between particles in the other channels (finding 1's first
+  test; needs residuals of roughly 10⁸σ).
+- **Across observations (cumulative underflow):** the state keeps linear
+  weights between observations, so a particle whose weight underflows to zero
+  stays at zero, even if later data would restore it, until resampling
+  removes or duplicates it. This does not need large residuals. Round 1
+  measured six equally weighted particles (five predicting 0, one predicting
+  4, unit noise, the default ESS target): after 100 observations of 0 and
+  then 100 of 4, exact Bayes restores equal weights, but the sixth particle's
+  weight reaches zero at observation 93 and stays there; no resampling
+  occurred; no residual exceeded 4σ.
 
-**Decision:** shift by the largest finite log evidence before adding log
-priors, then normalize. New test: equal log evidences of −1e18 with unequal
-priors return the priors (to 1e-12) and sum to 1; existing evidence tests stay
-green. Behaviour when every log evidence is −inf, or any is NaN, is left as it
-is today unless the plan finds it undefined, in which case it raises a clear
-`ValueError`.
+**Decision: document both, change no algorithm in this PR.** The fix for the
+second is to carry log weights in the filter state. That touches every update
+and its arithmetic, so it needs its own design with a replay-archive
+measurement, and is recorded as a follow-up. This PR:
 
-### 3. `_next_beta` promises the largest acceptable exponent
+- adds a "Numerical limits" paragraph to `src/clocks/inference.py`'s module
+  docstring stating both limits, with the conditions above;
+- qualifies the README's rounding guarantee (`README.md` ~43–48) as applying
+  to the binary64 log weights handed to the normalizer within one update;
+- qualifies the method page's "All normalization is done in log space"
+  (`site/method/the-particle-filter.qmd` ~58): normalization within an update
+  is done in log space, while weights are kept as linear values between
+  observations, so a weight that underflows stays zero until resampling;
+- adds a test pinning the cumulative-underflow behaviour as documented (the
+  six-particle case), named as a known limitation, so a future fix has to
+  update it deliberately.
 
-The docstring and `site/method/the-particle-filter.qmd` (lines 46–49) say the
-filter picks the *largest* next exponent meeting the ESS target. ESS is not
-monotonic in the exponent when the starting weights are uneven: for weights ∝
+### 3. Model probabilities can sum to more than one (real bug)
+
+`ModelComparison.evidence()` (`src/clocks/inference.py` ~900–911) adds log
+priors to absolute log evidences before `logsumexp`. With both log evidences
+at −1e18 and priors 0.25/0.75 it returns [1.0, 1.0] (measured).
+
+**Decision:** shift by the largest log evidence before adding log priors, then
+normalize. `log_evidence` in the result keeps the original absolute values.
+Input policy:
+
+- one or more finite log evidences, others −inf: the −inf models get
+  posterior exactly 0;
+- every log evidence −inf, or any NaN or +inf: raise `ValueError` naming the
+  model orders and values (today these produce invalid posteriors; round 1
+  showed all −inf is reachable through accumulated evidence).
+
+Tests:
+
+- equal log evidences of −1e18 with priors 0.25/0.75 return the priors
+  (to 1e−12) and sum to 1;
+- log evidences (−1e16 − 2, −1e16) give the same posterior as (−2, 0), about
+  (0.04316, 0.95684), to 1e−12 (today: about (0.01832, 1.0)); this kills a
+  mutant that special-cases equal evidences;
+- a −inf alongside finite evidence gives exactly 0 for that model;
+- each invalid case raises `ValueError`;
+- `log_evidence` in the result equals the filters' absolute values.
+
+### 4. `_next_beta` promises the largest acceptable exponent
+
+The docstring and `site/method/the-particle-filter.qmd` (~46–49) say the filter
+picks the *largest* next exponent meeting the ESS target. ESS is not monotonic
+in the exponent when the starting weights are uneven: for weights ∝
 (1, 1, e⁻⁶), log likelihoods (−20, −8, 0) and target 1.6, ESS is 2.005, 1.271,
 2.000 and 1.266 at exponents 0, 0.5, 0.75 and 1, and `_next_beta` returns
-0.094, where ESS is 1.6, though 0.75 also qualifies (measured).
+0.0937, where ESS is 1.6, though 0.75 also qualifies (measured).
 
-**Decision:** the result is valid, so change the words, not the algorithm:
-"an exponent at which the reweighted ESS meets the target, found by bisection
-(when ESS is not monotonic in the exponent, not necessarily the largest)". Add
-a unit test pinning that the returned exponent meets the target on this
-non-monotonic example.
+**Decision:** the result is valid; change the words, not the algorithm: "an
+exponent at which the reweighted ESS meets the target, found by bisection when
+the full step is too sharp (ESS need not be monotonic in the exponent, so it
+is not necessarily the largest)". Keep the full-step shortcut. Test on this
+example: the returned exponent is strictly greater than the starting one, and
+its ESS, computed independently in the test, equals 1.6 to 1e−9.
 
-### 4. A test assertion that compares an expression with itself
+### 5. A test assertion that compares an expression with itself
 
-`test_next_beta_hits_target_ess_and_evidence_identity` (line ~438) asserts
-that `logsumexp(x)` equals `logsumexp(x)` for the same `x`. **Decision:**
-delete that assertion and drop "evidence identity" from the test's name; the
-evidence identity is already tested by the filter-level evidence tests (the
-plan names them).
+`test_next_beta_hits_target_ess_and_evidence_identity` (~438) asserts that
+`logsumexp(x)` equals `logsumexp(x)` for the same `x`. **Decision:** delete
+that assertion and drop "evidence identity" from the name; the evidence
+identity is covered by the filter-level tests at ~448–470 and ~509–578.
 
-### 5. ESS cannot see duplicate particles (audit finding 2, still open)
+### 6. ESS cannot see duplicate particles (audit finding 2, still open)
 
-ESS is `1/Σw²`; it resets to N at every resampling, so a cloud of many copies
-of few particles looks healthy. The audit measured the three-mass filter at
-observation 80 with ESS 1964/2000 but 378 distinct particles and 1.8% MH
-acceptance (historical measurement, not re-run here). The glossary calls ESS
-"how many particles are meaningfully alive".
+ESS is `1/Σw²`; it resets to N at every resampling, so many copies of few
+particles look healthy. The audit measured the three-mass filter at
+observation 80 with ESS 1964/2000 but 378 distinct particles (historical, not
+re-run here). The glossary calls ESS "how many particles are meaningfully
+alive".
 
 **Decisions:**
 
 - `ParticleFilter.estimate()` gains `distinct`: the number of distinct
-  particle rows with positive weight. `converged()` carries it through, and
-  its docstring describes it as a concentration-and-stability heuristic that a
-  collapsed cloud can also satisfy.
-- The glossary entry for ESS says what it measures: how evenly the weight is
-  spread, reset to N by resampling, so it does not count duplicates; it points
-  to the distinct count.
-- Not in scope: changing the replay archives, the demo printout (it reads
-  `model_ess` from the committed archive), the method page's ESS figure, the
-  rejuvenation schedule, or proposal scales. The audit's advice was to
-  instrument before tuning; this adds the instrument.
+  particle rows (whole rows compared) with positive weight. `converged()`
+  carries it through. The supported access path is
+  `pf.estimate()["distinct"]`, documented in the method page; the `infer()`
+  result and history objects are unchanged.
+- `converged()`'s docstring says it is a concentration-and-stability
+  heuristic, which a collapsed cloud can also satisfy.
+- The glossary entry says ESS measures how evenly the weight is spread and is
+  reset to N by resampling, so it does not count duplicates; it points to the
+  distinct count.
+- The method page's ESS figure (~196–204, "What the diagnostics can and cannot
+  show") gains a sentence that its ESS cannot see duplicates.
+- Tests: particles `[(1,2), (1,2), (1,3), (4,5)]` with weights
+  `[1/3, 1/3, 1/3, 0]` give `distinct == 2` from both `estimate()` and
+  `converged()` (this kills counting positive weights, counting all unique
+  rows, or deduplicating on the first coordinate); and a stable, fully
+  collapsed cloud can satisfy `converged()`, pinning the docstring's caveat.
+- Not in scope: the demo CLI printout and archive schema (the CLI records a
+  fresh run, `demo_model_comparison.py` ~128–177, and prints its weight ESS;
+  the site reads the committed archive), the rejuvenation schedule, proposal
+  scales. The audit's advice was to instrument before tuning.
+
+## Site wording guards
+
+The two misleading phrases ("the largest next exponent" and "All normalization
+is done in log space", and the glossary's "meaningfully alive") must not
+return: add them, whitespace-insensitively, to the site's banned-phrase checks
+(`scripts/check_site_links.py` ~36–103, following its existing entries). Any
+new sentence quoting a number follows the computed-prose convention; none is
+planned.
+
+## Acceptance (unchanged results)
+
+- No archive is re-recorded. The replay gate (`tests/test_replays.py`,
+  including the slow demos) and `tests/test_model_study.py` pass. These
+  checks are tolerance-based, so "unchanged" means within their tolerances,
+  not bit-identical. Round 1 measured the new normalization on the archived
+  evidences: probabilities change by at most 7.15e−14, with the same leaders
+  and the same four-decimal values.
 
 ## Non-goals
 
-- Fixing the precision limits in finding 1 (documented instead).
-- Any change to recorded replays or rendered figures. Acceptance: the replay
-  gate (`tests/test_replays.py`, including the slow demos) and
-  `tests/test_model_study.py` pass unchanged, and no archive is re-recorded.
-- The float64 representation of rates near 1 (Astra's finding 5) and the
-  site's GR wording: separate follow-ups.
+- Carrying log weights in the filter state (follow-up, finding 2).
+- The float64 representation of rates near 1, and the site's GR wording:
+  separate follow-ups.
 
 ## Testing
 
-- Each corrected or new test is seen to fail first (against the old test
-  inputs, the old code, or the named mutant), then to pass.
-- Mutation, whole suite, with `PYTHONDONTWRITEBYTECODE=1`: for each corrected
-  test, its docstring's mutant must redden it.
+- Each corrected or new test is seen to fail first (against the old inputs,
+  the old code, or a named mutant), then to pass.
+- Mutation, whole suite, with `PYTHONDONTWRITEBYTECODE=1`: each corrected
+  test's named mutant must redden it; the evidence mutant above must redden
+  the near-equal test.
 - Full gate: `uv run ruff format --check .`, `uv run ruff check .`,
   `CLOCKS_REQUIRE_NODE=1 uv run pytest -m "slow or not slow"`.
 - The site renders and its three checks pass (the method and glossary pages
