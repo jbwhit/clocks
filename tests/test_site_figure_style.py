@@ -102,6 +102,7 @@ from clocks._coda import (
 from clocks._echo_study import load_study, lost_sentence, range_mass_sentence
 from clocks._figures import PROFILE_BAND, trace_decimals
 from clocks._grid_posterior import clock_array_of, twin_of_truth
+from clocks._impersonator import demo_setup, impersonate
 from clocks._labels_figure import label_average_sentence
 from clocks._model_study import (
     MAIN_PARTICLES,
@@ -452,6 +453,7 @@ PRIVATE_FIGURE_MODULES: tuple[str, ...] = (
     "clocks._blob_figures",
     "clocks._labels_figure",
     "clocks._reach_figure",
+    "clocks._impersonator",
 )
 PRIVATE_FIGURE_HEIGHTS: dict[str, int] = {
     "surviving_worlds_figure": 300,
@@ -462,6 +464,7 @@ PRIVATE_FIGURE_HEIGHTS: dict[str, int] = {
     "ridge_figure": 420,
     "label_switch_figure": 500,
     "reach_figure": 540,
+    "impersonator_figure": 420,
 }
 
 
@@ -482,6 +485,7 @@ PRIVATE_FIGURE_INPUTS: dict[str, Callable[[], object]] = {
     "ridge_figure": lambda: load_replay(ARCHIVES / "demo_density.npz"),
     "label_switch_figure": lambda: load_replay(ARCHIVES / "demo_multi_mass.npz"),
     "reach_figure": _load_population_release,
+    "impersonator_figure": lambda: impersonate(demo_setup()),
 }
 
 # Retired image files and library modules that draw figures; later tasks add to
@@ -503,6 +507,7 @@ LIBRARY_DRAWING_MODULES: tuple[str, ...] = (
     "src/clocks/_blob_figures.py",
     "src/clocks/_labels_figure.py",
     "src/clocks/_reach_figure.py",
+    "src/clocks/_impersonator.py",
     "src/clocks/_demos/demo_density.py",
     "src/clocks/_echo_study.py",
     "src/clocks/_model_study.py",

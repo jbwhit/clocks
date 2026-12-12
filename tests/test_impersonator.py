@@ -6,22 +6,39 @@ import re
 import warnings
 from dataclasses import replace
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pytest
+from _figure_artists import (
+    assert_shown,
+    band_edges,
+    off_palette,
+    one,
+    opaque_fills_above,
+)
+from matplotlib.artist import Artist
+from matplotlib.collections import Collection, LineCollection
+from matplotlib.colors import to_hex, to_rgba_array
+from matplotlib.lines import Line2D
+from numpy.typing import NDArray
 
+from clocks._figures import _band_style
 from clocks._impersonator import (
+    IMPERSONATOR_SIZE,
     Impersonator,
     _next_hundredth,
     check_world,
     counting_sentence,
     demo_setup,
     impersonate,
+    impersonator_figure,
     match_sentence,
     rate_gaps,
     separation_sentence,
     solve,
     world_sentence,
 )
+from clocks._style import THEMES, style
 from clocks.physics import clock_rates
 from clocks.types import ClockArray, MassConfig
 
@@ -358,3 +375,272 @@ def test_a_gap_that_prints_as_zero_is_refused():
     imp = impersonate(replace(SETUP, sixth=-3.001))
     with pytest.raises(ValueError, match="too small to print"):
         separation_sentence(imp)
+
+
+# --- the figure ---------------------------------------------------------------
+
+
+def _perturbed() -> Impersonator:
+    masses = SHIPPED.world.masses.copy()
+    masses[1] += 1.4e-12
+    world = MassConfig(SHIPPED.world.positions, masses)
+    return Impersonator(SETUP, world, rate_gaps(SETUP, world))
+
+
+FIGURE_OBJECTS = {
+    "faster": SHIPPED,
+    "slower": impersonate(replace(SETUP, sixth=-3.5)),
+    "perturbed": _perturbed(),
+}
+LEFT_GIDS = (
+    "clocks",
+    "sixth-clock",
+    "truth-stems",
+    "truth-masses",
+    "impersonator-stems",
+    "impersonator-masses",
+)
+RIGHT_GIDS = ("band", "zero", "gaps", "gap-sixth")
+
+
+def _draw(imp: Impersonator, theme: str):
+    with style(theme) as colors:
+        fig = impersonator_figure(imp, colors)
+    return fig, colors
+
+
+@pytest.fixture
+def themed(request):
+    figs = []
+
+    def make(imp: Impersonator = SHIPPED, theme: str = "light"):
+        fig, colors = _draw(imp, theme)
+        figs.append(fig)
+        return fig, colors
+
+    yield make
+    for fig in figs:
+        plt.close(fig)
+
+
+def _stem_segments(artist) -> list:
+    return [tuple(map(tuple, seg)) for seg in artist.get_segments()]
+
+
+def test_the_figure_has_two_panels_and_the_solved_coordinates(themed):
+    fig, _ = themed()
+    left, _right = fig.axes
+    assert len(fig.axes) == 2
+    assert tuple(fig.get_size_inches()) == IMPERSONATOR_SIZE == (7.5, 4.2)
+    xs = FIVE.positions[:, 0]
+    clocks = one(left, "clocks")
+    np.testing.assert_array_equal(clocks.get_xdata(), xs)
+    np.testing.assert_array_equal(clocks.get_ydata(), np.zeros(5))
+    sixth = one(left, "sixth-clock")
+    assert (list(sixth.get_xdata()), list(sixth.get_ydata())) == ([SETUP.sixth], [0])
+    for prefix, config in (
+        ("truth", SETUP.truth),
+        ("impersonator", SHIPPED.world),
+    ):
+        x = config.positions[:, 0]
+        mass = config.masses
+        expected = [((a, 0.0), (a, m)) for a, m in zip(x, mass, strict=True)]
+        assert _stem_segments(one(left, f"{prefix}-stems")) == expected
+        tops = one(left, f"{prefix}-masses")
+        np.testing.assert_array_equal(tops.get_xdata(), x)
+        np.testing.assert_array_equal(tops.get_ydata(), mass)
+    assert len(one(left, "truth-stems").get_segments()) == 2
+    assert len(one(left, "impersonator-stems").get_segments()) == 3
+
+
+@pytest.mark.parametrize("name", FIGURE_OBJECTS)
+def test_the_right_panel_plots_the_recomputed_signed_gaps(themed, name):
+    imp = FIGURE_OBJECTS[name]
+    fig, _ = themed(imp)
+    right = fig.axes[1]
+    six = imp.setup.six_clocks()
+    expected = (clock_rates(imp.world, six) - clock_rates(imp.setup.truth, six)) / (
+        imp.setup.standard_error
+    )
+    gaps = one(right, "gaps")
+    sixth = one(right, "gap-sixth")
+    x = np.concatenate([gaps.get_xdata(), sixth.get_xdata()])
+    y = np.concatenate([gaps.get_ydata(), sixth.get_ydata()])
+    np.testing.assert_array_equal(x, six.positions[:, 0])
+    np.testing.assert_allclose(y, expected, rtol=1e-6, atol=1e-15)
+    assert np.sign(sixth.get_ydata()[0]) == np.sign(expected[5])
+
+
+def _cycle(path_vertices: NDArray) -> list[tuple[float, float]]:
+    points = [tuple(map(float, v)) for v in path_vertices]
+    kept = [p for i, p in enumerate(points) if i == 0 or p != points[i - 1]]
+    if len(kept) > 1 and kept[-1] == kept[0]:
+        kept.pop()
+    return kept
+
+
+def test_the_band_is_exactly_one_standard_error(themed):
+    fig, _ = themed()
+    paths = one(fig.axes[1], "band").get_paths()
+    assert len(paths) == 1
+    cycle = _cycle(paths[0].vertices)
+    corners = [(-8.0, -1.0), (8.0, -1.0), (8.0, 1.0), (-8.0, 1.0)]
+    assert len(cycle) == 4
+    rotations = [corners[i:] + corners[:i] for i in range(4)]
+    reverse = [list(reversed(r)) for r in rotations]
+    assert cycle in rotations + reverse
+
+
+@pytest.mark.parametrize("name", ["faster", "slower"])
+def test_every_point_and_the_band_lie_inside_the_axis_limits(themed, name):
+    fig, _ = themed(FIGURE_OBJECTS[name])
+    left, right = fig.axes
+    for gid in ("gaps", "gap-sixth"):
+        line = one(right, gid)
+        for x, y in zip(line.get_xdata(), line.get_ydata(), strict=True):
+            assert right.get_xlim()[0] < x < right.get_xlim()[1]
+            assert right.get_ylim()[0] < y < right.get_ylim()[1]
+    low, high = band_edges(one(right, "band"), np.array([-8.0, 8.0]))
+    assert right.get_ylim()[0] < low.min() and high.max() < right.get_ylim()[1]
+    for gid in ("clocks", "sixth-clock", "truth-masses", "impersonator-masses"):
+        line = one(left, gid)
+        for x, y in zip(line.get_xdata(), line.get_ydata(), strict=True):
+            assert left.get_xlim()[0] <= x <= left.get_xlim()[1]
+            assert left.get_ylim()[0] <= y <= left.get_ylim()[1]
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_marks_and_band_are_shown_in_both_themes(themed, theme):
+    fig, _ = themed(SHIPPED, theme)
+    left, right = fig.axes
+    fig.canvas.draw()
+    assert_shown(one(right, "band"), "band")
+    for gid in ("truth-masses", "impersonator-masses", "clocks", "sixth-clock"):
+        assert_shown(one(left, gid), "marks")
+    for gid in ("gaps", "gap-sixth"):
+        assert_shown(one(right, gid), "marks")
+    for gid in ("truth-stems", "impersonator-stems"):
+        assert_shown(one(left, gid), "segments")
+    assert opaque_fills_above(left, one(left, "truth-masses")) == []
+    for gid in ("gaps", "gap-sixth"):
+        assert opaque_fills_above(right, one(right, gid)) == []
+
+
+def _face(line: Line2D) -> str:
+    face = line.get_markerfacecolor()
+    return face if face == "none" else to_hex(face)
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_the_encoding_is_the_captions(themed, theme):
+    fig, colors = themed(SHIPPED, theme)
+    left, right = fig.axes
+    marks = {
+        "clocks": left,
+        "sixth-clock": left,
+        "truth-masses": left,
+        "impersonator-masses": left,
+        "gaps": right,
+        "gap-sixth": right,
+    }
+    for gid, ax in marks.items():
+        assert one(ax, gid).get_markevery() is None
+    for gid, ax in (("clocks", left), ("gaps", right)):
+        line = one(ax, gid)
+        assert line.get_marker() == "s"
+        assert _face(line) == to_hex(colors.ink)
+    for gid, ax in (("sixth-clock", left), ("gap-sixth", right)):
+        line = one(ax, gid)
+        assert line.get_marker() == "s"
+        assert _face(line) == "none"
+        assert to_hex(line.get_markeredgecolor()) == to_hex(colors.ink)
+        assert line.get_markeredgewidth() > 0
+    truth = one(left, "truth-masses")
+    assert truth.get_marker() == "o"
+    assert _face(truth) == to_hex(colors.truth)
+    imp = one(left, "impersonator-masses")
+    assert imp.get_marker() == "D"
+    assert _face(imp) == "none"
+    assert to_hex(imp.get_markeredgecolor()) == to_hex(colors.belief_alt)
+    assert imp.get_markeredgewidth() > 0
+    for gid, colour, dashed in (
+        ("truth-stems", colors.truth, False),
+        ("impersonator-stems", colors.belief_alt, True),
+    ):
+        stems = one(left, gid)
+        assert {to_hex(c) for c in to_rgba_array(stems.get_colors())} == {
+            to_hex(colour)
+        }
+        pattern = stems.get_linestyle()[0][1]
+        assert (pattern is not None) == dashed
+        widths = np.atleast_1d(stems.get_linewidths())
+        assert len(widths) in (1, len(stems.get_segments()))
+        assert np.all(widths > 0)
+    band = one(right, "band")
+    faces = to_rgba_array(band.get_facecolor())
+    assert {to_hex(c) for c in faces} == {to_hex(colors.belief)}
+    zero = one(right, "zero")
+    assert to_hex(zero.get_color()) == to_hex(colors.threshold)
+    assert zero.get_linestyle() == "--"
+
+
+def _drawn_colours(artist: Artist) -> dict[str, NDArray]:
+    drawn: dict[str, NDArray] = {}
+    if isinstance(artist, Line2D):
+        if artist.get_linestyle() not in ("None", "none", "", " "):
+            drawn["line"] = to_rgba_array(artist.get_color())
+        if artist.get_marker() not in ("None", "none", "", " ", None):
+            drawn["face"] = to_rgba_array(artist.get_markerfacecolor())
+            if artist.get_markeredgewidth() > 0:
+                drawn["edge"] = to_rgba_array(artist.get_markeredgecolor())
+    elif isinstance(artist, Collection):
+        drawn["face"] = to_rgba_array(artist.get_facecolor())
+        if np.any(np.atleast_1d(artist.get_linewidths()) > 0):
+            drawn["edge"] = to_rgba_array(artist.get_edgecolor())
+    return drawn
+
+
+HOLLOW = {
+    ("sixth-clock", "face"),
+    ("gap-sixth", "face"),
+    ("impersonator-masses", "face"),
+}
+OTHER_TRANSFORMS = {"zero": "yaxis"}
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_every_identified_artist_has_its_opacity_and_transform(themed, theme):
+    fig, colors = themed(SHIPPED, theme)
+    left, right = fig.axes
+    band_alpha = _band_style(colors)["alpha"]
+    translucent = {"band": band_alpha}
+    owners = {gid: left for gid in LEFT_GIDS} | {gid: right for gid in RIGHT_GIDS}
+    assert len(owners) == 10
+    for gid, ax in owners.items():
+        artist = one(ax, gid)
+        for part, rows in _drawn_colours(artist).items():
+            if (gid, part) in HOLLOW:
+                assert np.all(rows[:, 3] == 0), (gid, part)
+            elif gid in translucent:
+                assert part == "face"
+                assert np.all(rows[:, 3] == band_alpha), (gid, part)
+            elif part == "face" and isinstance(artist, LineCollection):
+                assert len(rows) == 0
+            else:
+                assert len(rows) > 0 and np.all(rows[:, 3] == 1.0), (gid, part)
+        expected_alpha = translucent.get(gid)
+        if expected_alpha is None:
+            assert artist.get_alpha() in (None, 1.0), gid
+        else:
+            assert artist.get_alpha() == expected_alpha
+        if OTHER_TRANSFORMS.get(gid) == "yaxis":
+            assert artist.get_transform() == ax.get_yaxis_transform()
+        else:
+            assert artist.get_transform() is ax.transData, gid
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_the_figure_uses_only_the_palette(themed, theme):
+    fig, colors = themed(SHIPPED, theme)
+    fig.canvas.draw()
+    assert off_palette(fig, colors) == set()

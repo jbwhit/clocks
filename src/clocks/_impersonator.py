@@ -22,10 +22,15 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import ROUND_FLOOR, Decimal
 
+import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.axes import Axes
+from matplotlib.figure import Figure
 from numpy.typing import NDArray
 
 from clocks._demos.demo_model_comparison import scenario
+from clocks._figures import _band_style
+from clocks._style import Palette
 from clocks.physics import PhysicsDomainError, clock_rates
 from clocks.types import ClockArray, MassConfig
 
@@ -36,6 +41,7 @@ GUESS = (-2.7, -1.8, 3.0, 0.035, 0.03)
 MAX_NEWTON_STEPS = 50
 RESIDUAL_TOLERANCE = 1e-12
 DISPLAY_DECIMALS = 4
+IMPERSONATOR_SIZE = (7.5, 4.2)
 
 _SOLVED_COLUMNS = [0, 1, 2, 4, 5]  # all but M0 among (x0, x1, x2, M0, M1, M2)
 _STEP_TOLERANCE = 1e-14
@@ -161,6 +167,14 @@ def rate_gaps(setup: Setup, world: MassConfig) -> NDArray[np.float64]:
     )
 
 
+def impersonator_figure(imp: Impersonator, colors: Palette) -> Figure:
+    """Draw both worlds' masses, and the signed rate gaps at the six clocks."""
+    fig, (left, right) = plt.subplots(1, 2, figsize=IMPERSONATOR_SIZE)
+    _draw_worlds(left, imp, colors)
+    _draw_gaps(right, imp, colors)
+    return fig
+
+
 def counting_sentence(imp: Impersonator) -> str:
     return (
         "A three-mass world has six numbers to choose, a position and a mass for "
@@ -228,6 +242,106 @@ def separation_sentence(imp: Impersonator) -> str:
         f"three-mass world’s clock would tick {direction} than the truth’s by "
         f"{size} standard errors of the same average."
     )
+
+
+def _draw_worlds(ax: Axes, imp: Impersonator, colors: Palette) -> None:
+    setup = imp.setup
+    clock_x = setup.clock_array.positions[:, 0]
+    ax.plot(
+        clock_x,
+        np.zeros_like(clock_x),
+        color=colors.ink,
+        marker="s",
+        markersize=6,
+        linestyle="none",
+        clip_on=False,
+        gid="clocks",
+    )
+    ax.plot(
+        [setup.sixth],
+        [0.0],
+        color=colors.ink,
+        marker="s",
+        markersize=6,
+        markerfacecolor="none",
+        linestyle="none",
+        clip_on=False,
+        gid="sixth-clock",
+    )
+    truth_x = setup.truth.positions[:, 0]
+    world_x = imp.world.positions[:, 0]
+    ax.vlines(truth_x, 0, setup.truth.masses, colors=colors.truth, gid="truth-stems")
+    ax.plot(
+        truth_x,
+        setup.truth.masses,
+        color=colors.truth,
+        marker="o",
+        markersize=5,
+        linestyle="none",
+        zorder=3,
+        label="truth",
+        gid="truth-masses",
+    )
+    ax.vlines(
+        world_x,
+        0,
+        imp.world.masses,
+        colors=colors.belief_alt,
+        linestyles="dashed",
+        gid="impersonator-stems",
+    )
+    ax.plot(
+        world_x,
+        imp.world.masses,
+        color=colors.belief_alt,
+        marker="D",
+        markersize=9,
+        markerfacecolor="none",
+        markeredgewidth=1.5,
+        linestyle="none",
+        zorder=4,
+        label="impersonator",
+        gid="impersonator-masses",
+    )
+    ax.set_xlim(*setup.prior_ranges[0])
+    ax.set_ylim(0, 1.15 * max(setup.truth.masses.max(), imp.world.masses.max()))
+    ax.set_xlabel("position along the track")
+    ax.set_ylabel("mass")
+    ax.legend(loc="upper right")
+
+
+def _draw_gaps(ax: Axes, imp: Impersonator, colors: Palette) -> None:
+    setup = imp.setup
+    x_low, x_high = setup.prior_ranges[0]
+    clock_x = setup.clock_array.positions[:, 0]
+    ax.fill_between([x_low, x_high], -1, 1, zorder=0, gid="band", **_band_style(colors))
+    ax.axhline(0, color=colors.threshold, linestyle="dashed", gid="zero")
+    ax.plot(
+        clock_x,
+        imp.gaps[:5],
+        color=colors.ink,
+        marker="s",
+        markersize=6,
+        linestyle="none",
+        zorder=3,
+        gid="gaps",
+    )
+    ax.plot(
+        [setup.sixth],
+        [imp.gaps[5]],
+        color=colors.ink,
+        marker="s",
+        markersize=6,
+        markerfacecolor="none",
+        linestyle="none",
+        zorder=3,
+        gid="gap-sixth",
+    )
+    reach = max(1.5, 1.15 * float(np.max(np.abs(imp.gaps))))
+    ax.set_xlim(x_low, x_high)
+    ax.set_ylim(-reach, reach)
+    ax.set_xlabel("position along the track")
+    ax.set_ylabel("rate difference (standard errors)")
 
 
 def _shown(value: float) -> str:
