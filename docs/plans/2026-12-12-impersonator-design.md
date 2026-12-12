@@ -121,8 +121,8 @@ Working title "A third world that fits as well":
   together matches the readings within that tolerance (measured: equal halves
   2×10⁻⁶ apart differ by under 10⁻¹⁰ standard errors at fifteen clocks, the
   five, the sixth and nine more; 0.02 apart, by under 0.004). A particular
-  near-split is not indistinguishable: given precise enough readings it can
-  be told apart. So the page says no number of clocks rules out every
+  near-split can be told apart with sufficiently precise readings at a clock
+  where its prediction differs. So the page says no number of clocks rules out every
   near-split *by fit alone*, and sends the comparison of mass counts, not of
   individual worlds, to the evidence.
 - The impersonator says nothing about integrated evidence, so the page does

@@ -58,7 +58,7 @@ Revision 8 takes in Codex's plan round 6 on revision 7 (NOT SOUND: 3 Important, 
 
 - More clocks do not in general rule out far-apart impersonators. Codex found another ordered, prior-supported world, with left masses 0.86 apart, within one standard error at all six clocks, and the featured world matches the truth again near x = -1.022; both were re-measured. The remedy now claims only the tie between the two worlds shown (Task 4).
 - The near-split is stated as arbitrarily close fits: no number of clocks rules out every near-split by fit alone, and mass counts, not individual worlds, go to the evidence (Task 4).
-- The mass paragraph's last claim now has the whole three-mass world as its subject, at the five original clocks: the two left masses alone miss by up to 0.1411 SE (Task 4).
+- The mass paragraph's last claim now has the whole three-mass world as its subject, at the five original clocks: replacing only the left mass, leaving the right unchanged, misses by up to 0.1411 SE (Task 4).
 - The read counts and banned claims follow the new copy (Task 4). The right-mass bound uses the truth's zero-based index 1 (Task 4). The generic artist test is renamed for opacity and transforms (Task 3).
 
 **Goal:** Add a section to page 7, "How Many Masses?", showing that a three-mass world reproduces the two-mass truth's noise-free rates at the demo's five clocks, and that a sixth clock at x = -2.25 tells the two apart.
