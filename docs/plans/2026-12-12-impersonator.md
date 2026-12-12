@@ -28,6 +28,14 @@ Revision 3 takes in Codex's plan round 2 on revision 2, which again found the pl
 - The failing-test runs state their real errors (Tasks 3 and 5).
 - The long-run wait watches the actual command and writes a log.
 
+Revision 4 takes in Codex's plan round 3 on revision 3, which found the plan not sound enough to implement because of one Important and five Minor findings. All are accepted, and the placement and the numbers are unchanged. The changes:
+
+- The band's corners must come in perimeter order, and both mass markers and every stem must be opaque (Task 3).
+- The helper converts to a Python float before `Decimal`, and the sentence is tested on an exact hundredth (Task 2).
+- The synthetic placement fixture has three plots and two new cases (Task 4).
+- `impersonate` refuses a fixed mass that is not the lightest (Task 1).
+- The gate's log records its exit status.
+
 **Goal:** Add a section to page 7, "How Many Masses?", showing that a three-mass world reproduces the two-mass truth's noise-free rates at the demo's five clocks, and that a sixth clock at x = -2.25 tells the two apart.
 
 **Architecture:**
@@ -72,8 +80,9 @@ Revision 3 takes in Codex's plan round 2 on revision 2, which again found the pl
   - Begin every git step with an explicit `cd` into the worktree. Never use `git stash`.
 - The gate runs before each commit, in its own tool call: `uv run ruff format --check .`, then `uv run ruff check .`, then `uv run pytest`. Read the output before committing.
 - Long runs:
-  - Run the gate's `uv run pytest -q > <scratch>/pytest.log 2>&1` in the foreground with `timeout: 600000`. `<scratch>` is the scratch directory the controller names.
+  - Run the gate's `uv run pytest -q > <scratch>/pytest.log 2>&1; echo "gate exit $?" >> <scratch>/pytest.log` in the foreground with `timeout: 600000`. `<scratch>` is the scratch directory the controller names.
   - If it runs past that, wait with `until ! pgrep -f '[u]v run pytest' >/dev/null; do sleep 10; done; tail -20 <scratch>/pytest.log` in a foreground call with the same timeout, and call it again as needed. Each call is bounded by its timeout.
+  - The run is green only if the log holds both a pytest summary line ("N passed …") and `gate exit 0`. A log without both, whether truncated, killed by the timeout, or from a run the wait loop matched in another checkout, means: run the gate again. It is never green.
   - Never end your turn on a background job.
   - The bracket in the pattern is load-bearing. The harness runs each Bash call as `zsh -c "<command>"`, so an unbracketed pattern matches the loop's own shell and never exits.
 
@@ -152,6 +161,8 @@ These are the five input classes the spec implies but its tests do not name, mos
     6. the rank of the 5×6 Jacobian of the five clocks' potentials with respect to (x₀, x₁, x₂, M₀, M₁, M₂) ≠ 5: "Jacobian has rank". Use `np.linalg.matrix_rank` with its default tolerance.
   - `rate_gaps(setup: Setup, world: MassConfig) -> NDArray[np.float64]`: (`clock_rates(world, six)` − `clock_rates(truth, six)`) / `standard_error`.
   - `impersonate(setup: Setup) -> Impersonator`: `solve`, then `check_world`, then `rate_gaps`.
+    - Before `rate_gaps`, it refuses a world whose fixed mass is not the lightest of the three: `ValueError(f"the fixed mass {light_mass:g} is not the lightest: masses {tuple(masses)}")`. The counting sentence says "fixing the lightest mass", and the solver fixes the leftmost one.
+    - With `light_mass=0.022` the solve converges to the ordered, valid world with masses 0.022, 0.02033 and 0.03050 (measured), so only this guard catches it.
 
 - [ ] **Step 1: Write the failing tests** in `tests/test_impersonator.py`. Below, `setup = demo_setup()`, `shipped = impersonate(setup)`, `five = setup.clock_array`, and `replace` is `dataclasses.replace`.
 
@@ -233,6 +244,9 @@ Write the guard tests next. Each calls `check_world` and matches its own message
     - So a mean rule, an `all` rule, and a signed `max` without `abs` each fail one case.
   - `test_a_rank_deficient_solution_is_refused`: `replace(setup, clock_array=ClockArray(np.array([[-6.0], [-3.0], [0.0], [3.0], [3.0]]), track_offset=1.0))` with the shipped world. Its residual is zero and its rank 4; "Jacobian has rank".
   - `test_impersonate_is_deterministic`: two calls give `np.array_equal` positions, masses and gaps.
+  - `test_a_fixed_mass_that_is_not_the_lightest_is_refused`:
+    - First assert that `check_world` accepts `solve(replace(setup, light_mass=0.022))`.
+    - Then assert that `impersonate(replace(setup, light_mass=0.022))` raises "is not the lightest", with the masses in the message.
 
 - [ ] **Step 2: Run them to see them fail**
 
@@ -298,8 +312,9 @@ Expected: all pass.
     - The floor is needed because the shipped gaps are exactly 0.0. Rates lie in [0.5, 1), where binary64 spacing is 2⁻⁵³. `np.spacing(1.0)` is 2⁻⁵², twice that: a conservative floor that still gives the shipped exponent, -12.
     - The exponent is written in superscripts, ⁻⁰¹²³⁴⁵⁶⁷⁸⁹, as `clocks._scale` writes them.
     - The rounded bound is the largest |gap| at the five clocks of the world with positions and masses rounded to `DISPLAY_DECIMALS`, recomputed with `clock_rates`.
-    - That bound is the next hundredth strictly above the value, printed `:.2f`, so that "less than" holds even when the value is exactly a hundredth. It is computed by the helper `_next_hundredth(value: float) -> float`. The helper floors `Decimal(repr(value))` to hundredths (`quantize(Decimal("0.01"), rounding=ROUND_FLOOR)`), adds `Decimal("0.01")`, and returns the result as a float.
+    - That bound is the next hundredth strictly above the value, printed `:.2f`, so that "less than" holds even when the value is exactly a hundredth. It is computed by the helper `_next_hundredth(value: float) -> float`. The helper floors `Decimal(repr(float(value)))` to hundredths (`quantize(Decimal("0.01"), rounding=ROUND_FLOOR)`), adds `Decimal("0.01")`, and returns the result as a float.
       - A binary formula is not strict: `100 * 0.29` is 28.999999999999996, so `math.floor` gives 0.29 back. The same happens at 0.57 and 0.58.
+      - The `float()` is needed because `repr(np.float64(0.0339))` is `'np.float64(0.0339)'` under NumPy 2, which `Decimal` refuses.
     - The observation count is printed as an integer.
   - `separation_sentence`: reads `setup.sixth` (`:g`). The word is "faster" when `gaps[5] > 0` and "slower" otherwise, followed by `abs(gaps[5])` printed `:.1f`.
     - If that magnitude prints as "0.0", the function raises `ValueError` with a message containing "too small to print". A direction word next to a zero would mislead.
@@ -353,9 +368,12 @@ Then add these tests:
   - Assert that the counting sentence contains `f"fixing the lightest mass at {setup.light_mass:g}"`, which is "0.01" and "0.012". This kills a printed constant.
   - Assert that the world sentence begins `f"The world in the figure has masses {expected_first}, "`, with `expected_first` parametrized as "0.0100" and "0.0120". This kills a world sentence that always prints 0.0100.
   - The 0.012 world was measured: masses 0.012, 0.0323427 and 0.0301079 at x = -2.7012, -1.7614 and 3.0155, with residual 0 and rank 5.
-- `test_the_rounded_bound_is_strict`, parametrized over (value, expected): (0.0, 0.01), (0.0339, 0.04), (0.04, 0.05), (0.29, 0.30), (0.57, 0.58), (0.58, 0.59) and (0.051635868754246785, 0.06).
+- `test_the_rounded_bound_is_strict`, parametrized over (value, expected): (0.0, 0.01), (0.0339, 0.04), (0.04, 0.05), (0.29, 0.30), (0.57, 0.58), (0.58, 0.59), (0.051635868754246785, 0.06) and (`np.float64(0.0339)`, 0.04).
   - The result equals `expected`.
-  - Independently of the formula, the result is strictly greater than the value and no more than 0.01 above it.
+  - Independently of the formula, `value < result <= value + 0.01`. Written as a subtraction, the check would fail: `0.30 - 0.29` is 0.010000000000000009.
+- `test_the_sentence_uses_the_strict_bound`. It uses `replace(setup, n_observations=4, noise_std=0.0009475969226180325)` on the shipped world.
+  - First assert the precondition independently: the largest four-decimal rate discrepancy at the five clocks, computed with `clock_rates` and divided by the standard error, is exactly `0.04` in binary64. The measured discrepancy is 1.895193845236065e-05 before the division.
+  - Then assert that `match_sentence` ends "by less than 0.05.". This kills a sentence that uses `ceil(100 * v) / 100` instead of `_next_hundredth`.
 - `test_a_gap_that_prints_as_zero_is_refused`: with `sixth=-3.001`, where the gap is −0.0039 SE, `separation_sentence` raises "too small to print".
 
 - [ ] **Step 2: Run them to see them fail**
@@ -428,8 +446,12 @@ Expected: all pass.
     - The `gaps` data and the `gap-sixth` data, concatenated, equal ([five clocks, sixth], recomputed) with `rtol=1e-6, atol=1e-15`. That tolerance is tight enough that plotting five literal zeros fails the `perturbed` case.
     - `np.sign` of the plotted sixth y equals the sign of the recomputed value (+ for faster, − for slower). This kills `abs`.
   - `test_the_band_is_exactly_one_standard_error`:
-    - The band has exactly one path. The set of its vertices, as tuples, is exactly the four corners {(−8, −1), (8, −1), (8, 1), (−8, 1)}. `fill_between` repeats corners to close the path, and the duplicates are allowed.
-    - A band that narrows in the middle (`fill_between([-8, 0, 8], [-1, 1, -1], 1)`) has a vertex at x = 0, so it fails.
+    - The band has exactly one path.
+    - Drop consecutive repeated vertices from it, and a final vertex equal to the first. What remains must be the corners (−8, −1), (8, −1), (8, 1) and (−8, 1) in perimeter order. Any rotation of that cycle passes, and so does its reverse.
+    - The shipped `fill_between` gives (−8, 1), (−8, −1), (8, −1), (8, 1), measured, which is a rotation.
+    - This kills:
+      - a band that narrows in the middle (`fill_between([-8, 0, 8], [-1, 1, -1], 1)`), which has a vertex at x = 0;
+      - the crossed band `fill_between([-8, 8], [-1, 1], [1, -1])`, whose cycle (−8, 1), (−8, −1), (8, 1), (8, −1) has the four corners but crosses its own diagonals.
     - The band is opaque, as intended: `band.get_alpha() is None`, and every face colour's alpha is 1.0. A band with alpha 1e-9 fails; `to_hex` would not catch it.
   - `test_every_point_and_the_band_lie_inside_the_axis_limits[faster|slower]` (Codex's Minor 2):
     - On the right panel, every plotted (x, y) lies strictly inside `get_xlim()` and `get_ylim()`, and so does the band's whole y range, −1 to 1. This kills `set_ylim(-2, 2)`, which would clip +5.17.
@@ -446,6 +468,16 @@ Expected: all pass.
     - `impersonator-masses`: marker `"D"`, face `"none"`, edge `colors.belief_alt`, edge width 1.5, size 9, zorder 4.
     - `truth-stems` is solid in `colors.truth`. `impersonator-stems` is dashed in `colors.belief_alt`: its linestyle dash pattern is not `None`, and the truth's is.
     - For each stem set, `get_linewidths()` has length 1 or one entry per segment, and every entry is > 0. `set_linewidths([1.8, 1.8, 0])` fails.
+    - Opacity, effective per element. For each stem set:
+      - `get_alpha()` is `None`;
+      - `to_rgba_array(get_edgecolor())` has length 1 or one row per segment;
+      - every row's alpha is 1.0.
+    - For each mass-marker artist:
+      - `get_alpha()` is `None`;
+      - the RGBA alpha of its drawn colours is 1.0: the face of `truth-masses`, and the edge of both.
+    - These kill:
+      - `impersonator_masses.set_alpha(1e-9)`, which leaves no pixel changed (Codex measured) yet passes the shape, size, fill and selection checks;
+      - `impersonator_stems.set_color([to_rgba(colors.belief_alt, a) for a in (1, 1, 0)])`, which hides the right-hand solved stem while keeping its coordinates, widths and RGB.
     - `band`: face colour, as hex, equals `colors.grid`. A background-coloured band fails.
     - `zero`: colour `colors.threshold`, dashed.
 
@@ -492,7 +524,7 @@ The spec requires the new sentences' place relative to the new figure to be pinn
     - `after: tuple[re.Pattern[str], ...]`.
   - `EXPECTED_SECTION_PROSE: dict[str, SectionProse] = {}`. Task 5 fills it.
   - `_section_prose_failures(page: str, path: Path) -> list[str]`, called from `_page_failures` after `_prose_failures`. It parses the page with `_MatchClocksParser`:
-    - The page's *wrappers* are its elements whose class list holds `light-content` or `dark-content` and that have no such ancestor, in document order. These are the units `_FigureParser.themed` counts; a clip's two videos count too.
+    - The page's *wrappers* are its elements whose class list holds `light-content` or `dark-content` and that have no such ancestor, in document order. This differs from `_FigureParser.themed`, which also lists nested wrappers and marks them nested. A nested plot wrapper is already a failure in `_figure_list_failures`, so on a page that passes the figure checks the two lists agree. A clip's two videos count as wrappers here too.
     - If their number is not twice the number of figures in `EXPECTED_FIGURES[page]`, it returns `[]`, because `_figure_list_failures` already reports the miscount. Otherwise figure n's wrappers are `wrappers[2n − 2]` and `wrappers[2n − 1]`.
     - It never looks for an `img`. A wrapper without one is still a wrapper, so a missing image is reported only by the existing `_image_failures` ("expected 1 image, found 0"), and nothing here can raise an `IndexError`.
     - It finds the one `<section>` with the id, and requires both of figure n's wrappers inside it. If either is outside, it returns that one failure and reads no prose.
@@ -514,13 +546,21 @@ The spec requires the new sentences' place relative to the new figure to be pinn
   - Capture `REAL_SECTION_PROSE = check_site_figures.EXPECTED_SECTION_PROSE`, the whole dictionary, beside `REAL_PROSE`, before any patch. Task 5 indexes it when its fixture runs.
   - Make `tests/_rendered_claims.py`'s manifest patch, beside the `EXPECTED_PROSE` line, also set `EXPECTED_SECTION_PROSE` to `{}`.
   - Add `"EXPECTED_SECTION_PROSE"` to the parameters of `test_a_page_missing_from_the_figure_manifest`.
-  - Add a synthetic fixture on `PAGE`, with two plots (`_set_manifest(monkeypatch, (Fig("plot", 420), Fig("plot", 420)))`) and the manifest `{PAGE: SectionProse("s", 2, (re.compile(r"Before\."),), (re.compile(r"After one\."), re.compile(r"After two\.")))}`. Its page is `{plot 1 light}{plot 1 dark}<section id="s"><h2>S</h2><p>Before.</p>{plot 2 light}{plot 2 dark}<p>After one. After two.</p></section>`, with the wrappers from `_pair`. Then add these tests:
+  - Add a synthetic fixture on `PAGE` with three plots, `_set_manifest(monkeypatch, (Fig("plot", 420),) * 3)`, and the manifest `{PAGE: SectionProse("s", 2, (re.compile(r"Before\."),), (re.compile(r"After one\."), re.compile(r"After two\.")))}`.
+    - Its page is `{plot 1 light}{plot 1 dark}<section id="s"><h2>S</h2><p>Before.</p>{plot 2 light}{plot 2 dark}<p>After one. After two.</p></section>{plot 3 light}{plot 3 dark}`, with the wrappers from `_pair`.
+    - The target is figure 2 of 3, so an implementation that always takes the last pair fails the in-place case.
+
+    Then add these tests:
     - `test_section_prose_in_place_passes` → `OK`.
     - `test_section_prose_moved_above_the_figure`: "After one. After two." go into the first paragraph → `[f"{PAGE}: section#s: prose 2 not found in order after its figure"]`.
     - `test_section_prose_between_the_renderings`: the paragraph goes between plot 2's light and dark wrappers → prose 2, after. The figure checks still pass.
     - `test_section_prose_inside_the_dark_wrapper`: the paragraph goes inside plot 2's dark wrapper, after its image → prose 2, after.
     - `test_section_prose_after_an_unthemed_image`: a bare `<p><img src="x.png" alt=""></p>` goes before "After one. After two.", and both go above plot 2 → prose 2, after.
-    - `test_section_prose_around_the_wrong_figure`: the section holds plot 1 with the sentences around it, and plot 2 follows `</section>` → exactly `[f"{PAGE}: section#s: figure 2 is not inside it"]`.
+    - `test_section_prose_around_the_wrong_figure`: the section holds plot 3 with the sentences around it, and plot 2 comes before `<section>` → exactly `[f"{PAGE}: section#s: figure 2 is not inside it"]`.
+    - `test_section_prose_after_sentences_reversed`: the after paragraph reads "After two. After one." → prose 3, after. This kills searching each pattern from the start of the text.
+    - `test_section_prose_before_sentence_in_a_themed_wrapper`:
+      - The section opens before plot 1, and "Before." sits inside plot 1's dark wrapper, after its image, with no other "Before." on the page.
+      - Expect prose 1, before. This kills a before-reader without the themed-ancestor exclusion.
     - `test_section_prose_moved_below_the_figure`: "Before." goes after the figure → prose 1, before.
     - `test_section_prose_outside_the_section`: "After two." goes in a `<p>` after `</section>` → prose 3, after.
     - `test_section_prose_in_a_hidden_paragraph`: `<p hidden>After one. After two.</p>` → prose 2, after.
