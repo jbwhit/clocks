@@ -1274,8 +1274,8 @@ that once, for information; it does not gate the merge.
 
 ## Mutation acceptance
 
-Mutation acceptance run at `48acb4d85dcfc66f755f465c9f5e5f8341ceff24`: 27 of 27 KILLED.
-Both baselines passed with 811 testcases.
+Mutation acceptance run at `882f5d5c599786f3f1846f4ddffae5b050858d5c`: 27 of 27 KILLED.
+Both baselines passed with 814 testcases.
 
 | # | Mutant | Verdict | Failed | Failed tests |
 |---|---|---|---|---|
@@ -1290,7 +1290,7 @@ Both baselines passed with 811 testcases.
 | 10 | no shift beside -inf | KILLED | 1 | test_model_posterior_gives_an_impossible_model_exactly_zero |
 | 11 | shift by the smallest | KILLED | 2 | test_model_posterior_shifts_by_the_largest_evidence, test_model_posterior_tolerates_evidences_spanning_the_float_range |
 | 12 | normalize by exp and sum | KILLED | 1 | test_model_posterior_normalizes_in_log_space_for_extreme_priors |
-| 13 | validate through max | KILLED | 1 | test_model_comparison_rejects_unusable_evidence[nan-second] |
+| 13 | validate through max | KILLED | 2 | test_model_comparison_rejects_unusable_evidence[nan-second], test_model_comparison_estimate_without_k_rejects_unusable_evidence |
 | 14 | refuse one model | KILLED | 1 | test_model_posterior_of_a_single_model |
 | 15 | shift in NumPy | KILLED | 1 | test_model_posterior_tolerates_evidences_spanning_the_float_range |
 | 16 | drop -inf evidence | KILLED | 1 | test_model_posterior_gives_an_impossible_model_exactly_zero |
@@ -1302,10 +1302,10 @@ Both baselines passed with 811 testcases.
 | 22 | weights above 1e-15 | KILLED | 1 | test_distinct_counts_whole_rows_that_carry_weight |
 | 23 | forward np.int64 | KILLED | 1 | test_distinct_counts_whole_rows_that_carry_weight |
 | 24 | no stability term | KILLED | 1 | test_converged_rejects_a_drifting_collapsed_cloud |
-| 25 | stability alone | KILLED | 1 | test_converged_rejects_a_stable_spread_cloud |
+| 25 | stability alone | KILLED | 2 | test_converged_rejects_a_stable_spread_cloud, test_converged_requires_every_parameter_to_be_concentrated |
 | 26 | flush subnormal weights | KILLED | 1 | test_known_limitation_a_weight_rounded_to_zero_never_recovers |
 | 27 | no whitespace folding | KILLED | 1 | test_prose_contract_catches_line_wrapped_stale_claims |
 | 28 | searchsorted left | KILLED | 2 | test_single_positive_weight_is_always_selected[zero-_systematic_indices], test_residual_fraction_draw_at_zero_skips_a_zero_fraction |
 
-The per-mutant logs and junit files were written to `<scratchpad>/smc-mutants-r3`.
-Negative control: a docstring-only mutant was reported SURVIVED (exit 1), and with a one-second mutant timeout NO RESULT (exit 1).
+The per-mutant logs and junit files were written to `<scratchpad>/smc-mutants-r4`.
+Negative control (run at `e8930c2`): a docstring-only mutant was reported SURVIVED (exit 1), and with a one-second mutant timeout NO RESULT (exit 1).
