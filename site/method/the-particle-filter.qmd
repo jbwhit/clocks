@@ -43,10 +43,13 @@ p(y_t\mid\theta)^\beta,
 \qquad 0 \le \beta \le 1.
 $$
 
-At a stage with exponent $\beta$, the filter chooses the largest next
-exponent $\beta' \le 1$ whose reweighted effective sample size remains at
-the configured target `ess_target * N`; bisection finds $\beta'$ when the
-full remaining likelihood would be too sharp. With
+At a stage with exponent $\beta$, the filter takes the whole remaining
+step, $\beta' = 1$, when the reweighted effective sample size still meets
+the configured target `ess_target * N`. Otherwise bisection searches for
+an exponent $\beta' < 1$ at which it does, and the update raises an error
+if the search cannot make positive progress. The effective sample size need
+not be monotonic in the exponent, so $\beta'$ is an exponent that meets the
+target, not necessarily the largest one. With
 $\ell_i = \log p(y_t\mid\theta_i)$,
 
 $$
@@ -55,7 +58,13 @@ $$
 \mathrm{ESS} = \frac{1}{\sum_i (\widetilde w_i/\sum_j\widetilde w_j)^2}.
 $$
 
-All normalization is done in log space. Completed independent Gaussian
+Each stage builds centered log weights and computes its log evidence
+increment with log-sum-exp. It normalizes the shifted exponentials and
+stores the resulting binary64 weights; a weight small enough to be
+subnormal is instead rounded correctly from its log weight, or the update
+raises `WeightRoundingUndecided` and rolls back. A weight rounded to zero
+cannot recover through later reweighting; resampling draws only from the
+surviving particles. Completed independent Gaussian
 observations are retained as sufficient statistics, so an MH target
 evaluation does not replay the entire observation history.
 
@@ -124,7 +133,7 @@ recent `last_log_evidence_increments`. Per-update diagnostics report the
 number of tempering stages plus MH proposal and acceptance counts; public
 inference results retain those diagnostics in each history entry.
 
-## Watch tempering and ESS
+## Watch tempering and ESS {#sec-diagnostics}
 
 ```{python}
 #| code-fold: true
@@ -202,6 +211,14 @@ and the reserved 400–411 block, which by protocol is for one run, was run
 under those frozen settings. That fixed-seed
 protocol is regression and calibration evidence for those particular cases,
 not a population reliability estimate.
+
+The ESS in the figure above is $1/\sum_i w_i^2$. Resampling resets it to
+$N$, and it counts every copy of a duplicated particle separately, so it
+cannot see a cloud that has collapsed onto a few hypotheses.
+`pf.estimate()["distinct"]` counts the distinct particles that still carry
+weight. `pf.converged()` reports the same count; its own test of
+concentration and stability can also be passed by a stable, fully collapsed
+cloud.
 
 With multiple masses, ordering removes label switching from the represented
 parameterization. Proposals crossing the strict ordering boundary are
