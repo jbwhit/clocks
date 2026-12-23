@@ -570,7 +570,7 @@ def _density_integration_bounds(
     integration_limit: float,
     clock_array: ClockArray,
 ) -> tuple[NDArray[np.float64] | np.float64, NDArray[np.float64] | np.float64]:
-    with np.errstate(over="ignore", invalid="ignore"):
+    with np.errstate(over="ignore", invalid="ignore", under="ignore"):
         half_width = integration_limit * sigma
         lo = mu - half_width
         hi = mu + half_width
@@ -818,8 +818,7 @@ def _scalar_density_potential(
         raise PhysicsDomainError(
             "density quadrature failed: error estimate exceeds tolerance"
         )
-    with np.errstate(over="ignore"):
-        potential = -float(np.float64(amplitude) * np.float64(value))
+    potential = -(amplitude * value)
     if not math.isfinite(potential):
         raise PhysicsDomainError("density quadrature failed: potential is not finite")
     return potential

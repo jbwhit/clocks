@@ -999,6 +999,35 @@ class TestGaussianDensity:
         with pytest.raises(PhysicsDomainError, match="integration bounds"):
             clock_rates_density_gaussian_batch(params[np.newaxis], ca)
 
+    def test_density_public_models_survive_underflow_errstate_raise(self) -> None:
+        """Underflowing squared ``track_offset`` must not raise under ``under='raise'``.
+
+        Squaring ``track_offset`` via ``np.square`` in ``_density_integration_bounds``
+        triggers NumPy underflow when ``track_offset <= 1e-154`` unless local
+        error-state handling ignores underflow, and the scalar ``sinh`` branch
+        must likewise tolerate subnormal ``amplitude * value``.
+        """
+        ca_far = ClockArray(positions=np.array([[20.0]]), track_offset=1e-200)
+        params_far = np.array([0.0, 1.0, 0.001])
+        # Independent 80-digit Decimal 48-point composite Gauss-Legendre
+        # reference over z in [-10, 10] split at {-6, -2, -1, 0, 1, 2, 6}
+        # (10 vs 20 uniform panels agree to 1.6e-79).
+        expected_far = 0.9998743449832780
+
+        ca_tiny_amp = ClockArray(positions=np.array([[0.0]]), track_offset=1.0)
+        params_tiny_amp = np.array([0.0, 1.0, 1e-320])
+
+        with np.errstate(under="raise"):
+            scalar_far = clock_rates_density_gaussian(params_far, ca_far)
+            batch_far = clock_rates_density_gaussian_batch(
+                params_far[np.newaxis], ca_far
+            )
+            scalar_tiny_amp = clock_rates_density_gaussian(params_tiny_amp, ca_tiny_amp)
+
+        assert scalar_far[0] == pytest.approx(expected_far, rel=1e-12, abs=0.0)
+        assert batch_far[0, 0] == pytest.approx(expected_far, rel=1e-10, abs=0.0)
+        np.testing.assert_array_equal(scalar_tiny_amp, np.array([1.0]))
+
     @pytest.mark.parametrize(
         ("params", "clock", "track_offset", "integration_limit"),
         [
