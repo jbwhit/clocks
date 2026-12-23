@@ -1,6 +1,6 @@
 # Honesty on uncertainty and impostors (Pages 5 and 8) — design
 
-Status: revision 4 for owner review, addressing round-3 design review.
+Status: approved (revision 4 with round-4 minor fixes).
 Baseline: `main` `0c9cc79`. Every value marked "measured" was reproduced from
 committed assets, the verifier's 384-case / 72-run rerun, and the package at
 `0c9cc79`.
@@ -205,13 +205,13 @@ coefficients, Gaussian reference ratios) live on Reproducibility.
     > sensing. In the two farthest bands, the filter placed the mass too far out
     > in 126 of 128 cases. Its median estimates were 8.12 and 8.95 head
     > circumradii. Guessing a fixed 8.95 head circumradii for every case in both
-    > bands would still cut the median error from +57% to +26%. Farther truths
-    > simply sit closer to that distance.
+    > bands would still cut the median error from +57% to +26%. The median true
+    > distance in the farthest band is closer to that guess.
   - *Fixed conditional note* immediately after:
     > When the range signal fades, a distant heavy mass looks much like a nearby
-    > light one. A uniform prior over the wide search box and mass range favors
-    > distant, heavier worlds, which can pull weak-signal estimates outward
-    > toward those bounds.
+    > light one. Among solutions with similar signals, a uniform prior over the
+    > wide search box and mass range favors distant, heavier worlds, which can
+    > pull weak-signal estimates outward toward those bounds.
 - **Removed:** unsigned distance panel and unsigned `distance_sentence`.
 
 ### Section 2: "What an exterior mass shows the head"
@@ -476,7 +476,8 @@ without hardcoded counts. Legend `loc="lower left"`.
   > How close a point mass can come depends on clock placement: here the nearest
   > clocks lie to either side of the blob’s centre. Because the density filter
   > searches only Gaussian profiles, comparing a point mass against a blob takes
-  > model comparison, two pages later.
+  > model comparison. Two pages later, we introduce model comparison by asking
+  > how many point masses there are.
 
 ### Page-5 dispositions (`track-d-verified.md`)
 
@@ -485,8 +486,10 @@ without hardcoded counts. Legend `loc="lower left"`.
   caption + computed `0.0501` blob mass on page 5 + clock-placement note).
 - **Exclude:** #15 (`A <= 0.030` cap unchanged; did not alter the 60-reading
   conclusion and `demo_density.npz` is frozen), #17 (constant-mass overlay on
-  `ridge_figure` adds clutter outside the point-vs-blob scope), #18 (twin
-  origin already disclosed).
+  `ridge_figure` adds clutter outside the point-vs-blob scope), #18 (story and
+  Reproducibility already state that the twin was fixed in advance, with its
+  one-off fit recorded in `docs/plans/2026-11-30-story-rewrite-design.md`;
+  detailing parameter selection is outside this point-vs-blob scope).
 
 ## The new diagnostic asset
 
@@ -712,8 +715,12 @@ mass-split counts.
   `PhysicsDomainError` (`match=...`), `point_comparison_figure` artists (both
   noise bands, `truth-zero`, `truth-centre`, 5 clocks × 2 offset stems/markers),
   visibility, and palette compliance in both themes, `point_impostor_sentence`
-  branches, `point_repeated_readings_sentence` (`sqrt(n_obs)` scaling + 10×
-  smaller `noise_std` raising `ValueError`).
+  branches (with the shifted `+0.5` fixture exercising omission of `" — closer
+  at every clock"`), `point_repeated_readings_sentence` (`sqrt(n_obs)` scaling,
+  the shifted `+0.5` fixture where `point_joint_gap < 1 <= twin_joint_gap`
+  rejecting the one-reading claim, a companion `point_joint_gap >= 1 >
+  twin_joint_gap` fixture so deleting either individual gap guard fails a test,
+  10× smaller `noise_std`, and `n_observations == 1` raising `ValueError`).
 - [ ] `tests/test_generated_assets.py` — `POPULATION_RELEASE_HASH` &
   `POPULATION_UNCERTAINTY_HASH` pins, `DEPLOY_SOURCE_COUNTS`, `_deploy_item`,
   `REPLAY_DATA_ENDING`, range-caption test.
