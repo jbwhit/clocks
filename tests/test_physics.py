@@ -9,6 +9,7 @@ from clocks._support import density_support_mask
 from clocks.physics import (
     WEAK_FIELD_LIMIT,
     PhysicsDomainError,
+    _asinh_ratio,
     _density_potential_batch,
     _point_mass_potential_batch,
     clock_rates,
@@ -596,7 +597,7 @@ class TestGaussianDensity:
         mc = MassConfig(positions=np.array([[2.0]]), masses=np.array([total_mass]))
         point_rates = clock_rates(mc, ca)
 
-        np.testing.assert_allclose(density_rates, point_rates, atol=1e-3)
+        np.testing.assert_allclose(density_rates, point_rates, atol=1e-6)
 
     def test_density_batch_matches_scalar(self) -> None:
         """Batch version should match scalar within numerical tolerance."""
@@ -663,9 +664,9 @@ class TestGaussianDensity:
         ca = ClockArray(positions=np.array([[0.0]]), track_offset=0.01)
         params = np.array([0.0, 1.0, 0.005])
 
-        with pytest.raises(PhysicsDomainError):
+        with pytest.raises(PhysicsDomainError, match="weak-field"):
             clock_rates_density_gaussian(params, ca)
-        with pytest.raises(PhysicsDomainError):
+        with pytest.raises(PhysicsDomainError, match="weak-field"):
             clock_rates_density_gaussian_batch(params[np.newaxis], ca)
 
         mask = density_support_mask(
@@ -718,17 +719,18 @@ class TestGaussianDensity:
     def test_density_batch_rejects_far_clock_with_tiny_offset(self) -> None:
         """A clock many sigma from the profile must not lose the profile.
 
-        The ``sinh`` substitution concentrates its grid at the clock, so with the
-        clock 9.25 sigma away and a tiny track_offset it starves the profile and
-        understates ``|Phi|`` by about 14%, wrongly accepting this state. Here
-        the true ``|2 Phi|`` is about 0.1042, so both paths must reject it.
+        An earlier ``sinh`` substitution concentrated its grid at the clock, so
+        with the clock 9.25 sigma away and a tiny track_offset it starved the
+        profile and understated ``|Phi|`` by about 14%, wrongly accepting this
+        state. Here the true ``|2 Phi|`` is about 0.1042, so both paths must
+        reject it.
         """
         ca = ClockArray(positions=np.array([[9.25]]), track_offset=1e-12)
         params = np.array([0.0, 1.0, 0.19])
 
-        with pytest.raises(PhysicsDomainError):
+        with pytest.raises(PhysicsDomainError, match="weak-field"):
             clock_rates_density_gaussian(params, ca)
-        with pytest.raises(PhysicsDomainError):
+        with pytest.raises(PhysicsDomainError, match="weak-field"):
             clock_rates_density_gaussian_batch(params[np.newaxis], ca)
 
         mask = density_support_mask(
@@ -752,31 +754,44 @@ class TestGaussianDensity:
         ca = ClockArray(positions=np.array([[centre + 8.0]]), track_offset=1e-4)
         params = np.array([centre, 1.0, 0.1575])
 
-        with pytest.raises(PhysicsDomainError):
+        with pytest.raises(PhysicsDomainError, match="weak-field"):
             clock_rates_density_gaussian_batch(params[np.newaxis], ca)
 
-    def test_density_batch_keeps_plain_grid_for_truncated_profiles(self) -> None:
-        """A short integration limit leaves the profile alive at the endpoints.
+    @pytest.mark.parametrize("n_quad", [17, 200])
+    def test_density_batch_rejects_truncated_profile_outside_weak_field(
+        self, n_quad: int
+    ) -> None:
+        """A profile truncated at two sigma is integrated accurately and rejected.
 
-        The substituted grid's accuracy rests on the integrand decaying to zero
-        at both ends, which a limit of two sigma does not give, so the plain grid
-        must be kept. With the substitution forced here the potential shrinks to
-        -0.0496 and the state is wrongly accepted.
+        With ``integration_limit=2.0``, the Gaussian is still alive at both
+        endpoints. ``n_quad=17`` is the smallest quadrature count that passes
+        the resolution gate for ``limit=2.0``; both it and the default
+        ``n_quad=200`` must certify the truncated potential (independent
+        80-digit Decimal 48-point composite Gauss-Legendre in
+        ``u = arcsinh(x / h)`` over ``[-arcsinh(2), arcsinh(2)]`` split at
+        ``u = 0`` and ``arcsinh(±1)``: ``-0.05107138039125608``, 10 vs 20
+        uniform panels per subinterval agree to ``1.4e-79``) and reject the
+        state on weak-field grounds rather than failing the resolution gate.
         """
         ca = ClockArray(positions=np.array([[0.0]]), track_offset=1.0)
-        params = np.array([0.0, 1.0, 0.0264])
+        params = np.array([[0.0, 1.0, 0.0264]])
 
-        with pytest.raises(PhysicsDomainError):
+        potential, converged = _density_potential_batch(params, ca, 2.0, n_quad)
+        assert bool(converged[0, 0])
+        assert potential[0, 0] == pytest.approx(-0.05107138039125608, rel=1e-6)
+        assert abs(2.0 * potential[0, 0]) > WEAK_FIELD_LIMIT
+
+        with pytest.raises(PhysicsDomainError, match="weak-field"):
             clock_rates_density_gaussian_batch(
-                params[np.newaxis], ca, integration_limit=2.0, n_quad=5
+                params, ca, integration_limit=2.0, n_quad=n_quad
             )
 
-    def test_density_substituted_branch_survives_extreme_amplitude(self) -> None:
-        """The substituted branch must not carry the amplitude into the sum.
+    def test_density_batch_survives_extreme_amplitude(self) -> None:
+        """Batch quadrature must not carry the amplitude into the ordinate sum.
 
-        This geometry takes the substituted branch, and summing ordinates scaled
-        by a 1e308 amplitude overflows to ``-inf`` before the interval width is
-        applied. Factoring the amplitude out keeps the result exact.
+        Summing ordinates pre-multiplied by a ``1e308`` amplitude overflows to
+        ``-inf`` before the interval width is applied. Factoring the amplitude
+        out of the integral keeps the result finite and accurate.
         """
         ca = ClockArray(positions=np.array([[10.0]]), track_offset=0.5)
         params = np.array([[0.0, 1.0, 1e308]])
@@ -793,7 +808,7 @@ class TestGaussianDensity:
         ("params", "clock_position", "track_offset", "expected"),
         [
             # Bounds so narrow that both endpoints minus the clock round to the
-            # same float: the substituted grid collapses to zero width.
+            # same float: a sinh-substituted grid collapsed to zero width.
             ((0.0, 1e-18, 3e16), 1.0, 1.0, -0.0531736155271655),
             # Amplitude large enough to overflow a summation that carries it.
             ((0.0, 1e-310, 1e308), 0.0, 10.0, -0.00250662827463),
@@ -951,32 +966,587 @@ class TestGaussianDensity:
             ):
                 clock_rates_density_gaussian_batch(params, self._make_clock_array())
 
+    @pytest.mark.parametrize(
+        ("params", "track_offset"),
+        [
+            ([0.0, 1.0, 0.01], 1.35e154),
+            ([0.0, 1.0, 1e150], 1e155),
+            ([0.0, 1e155, 0.01], 1e155),
+        ],
+        ids=["threshold-1.35e154", "large-offset-1e155", "scaled-1e155"],
+    )
+    def test_density_public_models_reject_overflowing_track_offset_without_warning(
+        self, params: list[float], track_offset: float
+    ) -> None:
+        """Overflowing ``track_offset`` must raise ``PhysicsDomainError``.
 
-class TestBatchEquivalence3D:
-    def test_clock_rates_batch_matches_loop_in_3d(self) -> None:
-        rng = np.random.default_rng(7)
-        clock_array = ClockArray(
-            positions=rng.uniform(-2, 2, size=(9, 3)), track_offset=0.0
-        )
-        mass_positions = rng.uniform(3, 8, size=(20, 3))
-        masses = rng.uniform(0.005, 0.04, size=20)
-        batch = clock_rates_batch(mass_positions, masses, clock_array)
-        assert batch.shape == (20, 9)
-        for i in range(20):
-            single = clock_rates(
-                MassConfig(
-                    positions=mass_positions[i].reshape(1, 3),
-                    masses=masses[i : i + 1],
-                ),
-                clock_array,
+        Python's ``float ** 2`` bypasses ``np.errstate`` and raised a bare
+        ``OverflowError`` from about ``1.35e154`` up in both public functions.
+        """
+        ca = ClockArray(positions=np.array([[0.0]]), track_offset=track_offset)
+        scalar_params = np.array(params, dtype=float)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            with pytest.raises(PhysicsDomainError, match="integration bounds"):
+                clock_rates_density_gaussian(scalar_params, ca)
+            with pytest.raises(PhysicsDomainError, match="integration bounds"):
+                clock_rates_density_gaussian_batch(scalar_params[np.newaxis], ca)
+
+    def test_density_public_models_keep_collapsed_bounds_rejected(self) -> None:
+        """Fixing the ``OverflowError`` must not widen the accepted bounds domain."""
+        ca = ClockArray(positions=np.array([[0.0]]), track_offset=1.0)
+        params = np.array([1.5, 1e-18, 0.01])
+        with pytest.raises(PhysicsDomainError, match="integration bounds"):
+            clock_rates_density_gaussian(params, ca)
+        with pytest.raises(PhysicsDomainError, match="integration bounds"):
+            clock_rates_density_gaussian_batch(params[np.newaxis], ca)
+
+    def test_density_public_models_survive_underflow_errstate_raise(self) -> None:
+        """Underflowing squared ``track_offset`` must not raise under ``under='raise'``.
+
+        Squaring ``track_offset`` via ``np.square`` in ``_density_integration_bounds``
+        triggers NumPy underflow when ``track_offset <= 1e-154`` unless local
+        error-state handling ignores underflow, and the scalar ``sinh`` branch
+        must likewise tolerate subnormal ``amplitude * value``.
+        """
+        ca_far = ClockArray(positions=np.array([[20.0]]), track_offset=1e-200)
+        params_far = np.array([0.0, 1.0, 0.001])
+        # Independent 80-digit Decimal 48-point composite Gauss-Legendre
+        # reference over z in [-10, 10] split at {-6, -2, -1, 0, 1, 2, 6}
+        # (10 vs 20 uniform panels agree to 1.6e-79).
+        expected_far = 0.9998743449832780
+
+        ca_tiny_amp = ClockArray(positions=np.array([[0.0]]), track_offset=1.0)
+        params_tiny_amp = np.array([0.0, 1.0, 1e-320])
+
+        with np.errstate(under="raise"):
+            scalar_far = clock_rates_density_gaussian(params_far, ca_far)
+            batch_far = clock_rates_density_gaussian_batch(
+                params_far[np.newaxis], ca_far
             )
-            assert np.allclose(batch[i], single)
+            scalar_tiny_amp = clock_rates_density_gaussian(params_tiny_amp, ca_tiny_amp)
+
+        assert scalar_far[0] == pytest.approx(expected_far, rel=1e-12, abs=0.0)
+        assert batch_far[0, 0] == pytest.approx(expected_far, rel=1e-10, abs=0.0)
+        np.testing.assert_array_equal(scalar_tiny_amp, np.array([1.0]))
 
     @pytest.mark.parametrize(
-        ("label", "params", "clock", "offset", "limit", "n_quad"),
+        ("params", "clock", "track_offset", "integration_limit"),
         [
-            ("nondefault-coarse", [0.2, 1.0, 0.0034], 0.0, 0.001, 6.0, 5),
-            ("nondefault-wide-offset", [2.8, 1.0, 0.05458], 0.0, 1.08, 6.0, 15),
+            # Large integration_limit: old scalar missed the Gaussian core
+            # (silently returning ~1.0 from ~2,700 up for A=0.03, and at 2,600
+            # for A=0.01).
+            ([0.0, 1.0, 0.03], 0.0, 1.0, 2700.0),
+            ([0.0, 1.0, 0.03], 0.0, 1.0, 1e4),
+            ([0.0, 1.0, 0.03], 0.0, 1.0, 1e5),
+            # Small h/sigma with clock at centre or dyadic fraction: old scalar
+            # bisected onto the clock and returned 64-98% low with abserr=0.
+            ([0.0, 1.0, 6.4099e-4], 0.0, 1e-20, 10.0),
+            ([0.0, 1e20, 6.4099e-4], 0.0, 1.0, 10.0),
+            ([0.0, 1.0, 5.3105e-3], 2.5, 1e-50, 10.0),
+            ([0.0, 1e153, 1e-4], 0.0, 1.0, 10.0),
+            # h <= 1e-160: squaring h underflowed and accepted strong field.
+            ([0.0, 2e-165, 21.0], 0.0, 2e-162, 10.0),
+            # Large coordinate: old scalar raised quadrature failure instead of
+            # evaluating the profile and enforcing the weak-field bound.
+            ([1e15, 1.0, 0.1575], 1e15 + 8.0, 1e-4, 10.0),
+            # Clock half a ULP inside a short truncation edge: rounding
+            # clock_position - mu erased the endpoint distance.
+            ([-1.0, 1.0, 0.001], -(2.0**-54), 1e-30, 1.0),
+            ([1.0, 1.0, 0.001], 2.0**-54, 1e-30, 1.0),
+            # Subnormal intermediate widths corrupt both smooth and sinh paths.
+            ([0.0, 1e-160, 4e161], 0.0, 1e-160, 7e-164),
+            ([0.0, 5e-324, 0.0255], 0.0, 5e-324, 2.375),
+            # Extreme smooth-branch scaling (A > 1e290, half_width / r < 1e-290).
+            ([0.0, 1e-305, 3e304], 0.0, 10.0, 10.0),
+        ],
+        ids=[
+            "wide-limit-2700",
+            "wide-limit-1e4",
+            "wide-limit-1e5",
+            "dyadic-centre-h1e-20",
+            "large-sigma-1e20",
+            "dyadic-2.5-h1e-50",
+            "extreme-sigma-1e153",
+            "underflow-h2e-162",
+            "large-coordinate-1e15",
+            "truncation-edge-right-half-ulp",
+            "truncation-edge-left-half-ulp",
+            "subnormal-half-width-smooth",
+            "subnormal-sigma-sinh",
+            "extreme-scale-smooth-strong",
+        ],
+    )
+    def test_density_scalar_rejects_strong_field_across_extreme_regimes(
+        self,
+        params: list[float],
+        clock: float,
+        track_offset: float,
+        integration_limit: float,
+    ) -> None:
+        """Every strong-field failure mode must be rejected on weak-field grounds."""
+        ca = ClockArray(positions=np.array([[clock]]), track_offset=track_offset)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            with pytest.raises(PhysicsDomainError, match="weak-field"):
+                clock_rates_density_gaussian(
+                    np.array(params, dtype=float),
+                    ca,
+                    integration_limit=integration_limit,
+                )
+
+    @pytest.mark.parametrize(
+        ("params", "clock", "track_offset", "integration_limit", "expected_rate"),
+        [
+            # Independent references computed without sharing code with
+            # clocks.physics: convert float64 inputs to exact rationals
+            # (fractions.Fraction) then 80-digit Decimal, clip L at 30 sigma
+            # (where exp(-450) < 1e-195), and apply 48-point composite
+            # Gauss-Legendre quadrature:
+            # - When gap^2 + h^2 >= (L * sigma)^2 (smooth kernel), integrate
+            #   directly in z = (x - mu) / sigma over [-L, L] split at z_c and
+            #   Gaussian marks {-12, -6, -2, -1, 0, 1, 2, 6, 12} inside (-L, L).
+            # - Otherwise (sharp kernel), substitute x - c = h * sinh(u) over
+            #   [asinh((-L*sigma - (c - mu))/h), asinh((L*sigma - (c - mu))/h)]
+            #   split at u = 0 and the images u(z_m) of those Gaussian marks
+            #   strictly inside the interval.
+            # Each subinterval is divided into P uniform panels; P = 10 vs
+            # P = 20 agree to < 2e-18 relative for every case below except the
+            # h = 1e-310 cases (up to 5e-14 there), for which P = 20 vs P = 40
+            # agree to < 1e-18. Centred L >= 10
+            # cases are additionally cross-checked against Phi = -A * exp(eta^2/4) *
+            # K_0(eta^2/4) (via scipy.special.k0e, or its small-eta asymptotic
+            # -A * (3*ln 2 - gamma - 2*ln eta)).
+            ([1.5, 2.0, 0.01], 0.0, 1.0, 10.0, 0.9722941909941242),
+            ([1.5, 2.0, 0.01], -6.0, 1.0, 10.0, 0.9927655505954501),
+            ([0.0, 1.0, 0.01], 0.0, 1.0, 2600.0, 0.9800067974397059),
+            ([0.0, 1.0, 0.01], 0.0, 1.0, 1e4, 0.9800067974397059),
+            ([0.0, 1.0, 0.01], 0.0, 1.0, 1e40, 0.9800067974397059),
+            ([0.0, 1.0, 2e-4], 0.0, 1e-20, 10.0, 0.9811002742642486),
+            ([0.0, 1e20, 2e-4], 0.0, 1.0, 10.0, 0.9811002742642486),
+            ([0.0, 1.0, 1e-3], 2.5, 1e-50, 10.0, 0.9886367597085219),
+            ([0.0, 1.0, 1e-4], 0.625, 1e-25, 10.0, 0.9903250159099445),
+            ([0.0, 1e153, 1e-5], 0.0, 1.0, 10.0, 0.9929139613850441),
+            (
+                [1.0, 1e-17, 0.01 / (1e-17 * np.sqrt(2.0 * np.pi))],
+                1.0,
+                1.0,
+                10.0,
+                float(np.sqrt(0.98)),
+            ),
+            ([0.0, 2e-165, 10.0], 0.0, 2e-162, 10.0, 0.9746114403051127),
+            ([0.0, 1.0, 5e-4], 0.3, 1e-10, 10.0, 0.9769601930605016),
+            ([1e15, 1.0, 0.05], 1e15 + 8.0, 1e-4, 10.0, 0.9839474575910589),
+            ([0.0, 1.0, 1e-5], 0.0, 1e-310, 10.0, 0.9856053471493234),
+            ([0.0, 1.0, 4.3e-8], 0.3, 1e-5, 10.0, 0.9999989879460841),
+            # Short integration limits (pins l_eff < 10 in both branches).
+            ([0.0, 1.0, 0.01], 0.0, 1.0, 0.5, 0.9907076268158340),
+            ([0.0, 1.0, 0.005], 0.0, 0.1, 0.5, 0.9771764085235525),
+            # Exterior clocks in the sinh branch, moderate u1 <= 20 (both sides).
+            ([0.0, 1.0, 0.01], 2.5, 0.1, 2.0, 0.9885999038699406),
+            ([0.0, 1.0, 0.01], -2.5, 0.1, 2.0, 0.9885999038699406),
+            # Exterior clocks in the sinh branch with u1 > 20 (pins w_lo = log(s1/s2)).
+            ([0.0, 1.0, 0.01], 2.5, 1e-12, 2.0, 0.9885718639800671),
+            ([0.0, 1.0, 0.01], -2.5, 1e-12, 2.0, 0.9885718639800671),
+            # Extreme smooth-branch scaling (A > 1e290, half_width / r < 1e-290).
+            ([0.0, 1e-305, 1e303], 0.0, 10.0, 10.0, 0.9974902222331495),
+            ([0.0, 1e-160, 1.5e308], 0.0, 1e153, 0.11, 0.9999967066375154),
+            # Deep flat-log-tail regime (w_lo < -1000, pins flat-tail split).
+            ([0.0, 1e150, 0.1], 12e150, 1e-310, 25.0, 0.9787371854440061),
+        ],
+        ids=[
+            "demo-truth-c0",
+            "demo-truth-c-6",
+            "wide-limit-2600",
+            "wide-limit-1e4",
+            "wide-limit-1e40",
+            "dyadic-centre-h1e-20",
+            "large-sigma-1e20",
+            "dyadic-2.5-h1e-50",
+            "dyadic-0.625-h1e-25",
+            "extreme-sigma-1e153",
+            "mu1-sigma1e-17",
+            "underflow-h2e-162",
+            "loud-band-h1e-10",
+            "large-coordinate-1e15",
+            "asinh-overflow-h1e-310",
+            "small-phi-moderate-h",
+            "short-limit-0.5-smooth",
+            "short-limit-0.5-sinh",
+            "exterior-right-moderate",
+            "exterior-left-moderate",
+            "exterior-right-u1-gt-20",
+            "exterior-left-u1-gt-20",
+            "extreme-scale-smooth-weak",
+            "extreme-subnormal-hw-over-r",
+            "flat-log-tail-clock12",
+        ],
+    )
+    def test_density_scalar_matches_independent_references_across_regimes(
+        self,
+        params: list[float],
+        clock: float,
+        track_offset: float,
+        integration_limit: float,
+        expected_rate: float,
+    ) -> None:
+        """Scalar rates and delays must match independent references accurately."""
+        ca = ClockArray(positions=np.array([[clock]]), track_offset=track_offset)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            rate = float(
+                clock_rates_density_gaussian(
+                    np.array(params, dtype=float),
+                    ca,
+                    integration_limit=integration_limit,
+                )[0]
+            )
+
+        expected_delay = 1.0 - expected_rate
+        actual_delay = 1.0 - rate
+        assert rate == pytest.approx(expected_rate, rel=1e-12, abs=0.0)
+        assert actual_delay == pytest.approx(expected_delay, rel=1e-10, abs=0.0)
+
+    @pytest.mark.parametrize("track_offset", [1e-200, 1e-310])
+    def test_density_scalar_zero_amplitude_at_tiny_track_offset_returns_one(
+        self, monkeypatch: pytest.MonkeyPatch, track_offset: float
+    ) -> None:
+        """Zero amplitude must return exact rate 1.0 without invoking quadrature."""
+        import scipy.integrate
+
+        def _forbid_quad(*args: object, **kwargs: object) -> object:
+            raise AssertionError("quad should not run for zero amplitude")
+
+        monkeypatch.setattr(scipy.integrate, "quad", _forbid_quad)
+        ca = ClockArray(positions=np.array([[0.0]]), track_offset=track_offset)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            rates = clock_rates_density_gaussian(np.array([0.0, 1.0, 0.0]), ca)
+        np.testing.assert_array_equal(rates, np.array([1.0]))
+
+    @pytest.mark.parametrize("sigma", [1e-12, 1e-15])
+    def test_density_scalar_width_to_zero_matches_point_mass_at_nonzero_mu(
+        self, sigma: float
+    ) -> None:
+        """Shrinking ``sigma`` at nonzero ``mu`` must preserve the point-mass limit."""
+        positions = np.array([[0.0], [1.5], [3.0]])
+        ca = ClockArray(positions=positions, track_offset=1.0)
+        total_mass = 0.02
+        amplitude = total_mass / (sigma * np.sqrt(2.0 * np.pi))
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            rates = clock_rates_density_gaussian(np.array([1.5, sigma, amplitude]), ca)
+        # Independent closed-form point-mass rate sqrt(1 - 2*M / hypot(x - mu, h)),
+        # also cross-checked against clocks.physics.clock_rates for consistency.
+        analytic_expected = np.sqrt(
+            1.0 - 2.0 * total_mass / np.hypot(positions[:, 0] - 1.5, 1.0)
+        )
+        np.testing.assert_allclose(rates, analytic_expected, rtol=1e-12, atol=1e-12)
+        point_model_expected = clock_rates(
+            MassConfig(positions=np.array([[1.5]]), masses=np.array([total_mass])),
+            ca,
+        )
+        np.testing.assert_allclose(rates, point_model_expected, rtol=1e-12, atol=1e-12)
+
+    @pytest.mark.parametrize(
+        "fake_return",
+        [
+            (0.01, 1e-13, {}, "maximum subdivisions reached"),
+            (0.01, 1e-5, {}),
+            (0.0, 0.0, {}),
+            (-0.01, 0.0, {}),
+            (np.nan, 0.0, {}),
+        ],
+        ids=[
+            "four-tuple-message",
+            "large-error-estimate",
+            "zero-value-positive-amplitude",
+            "negative-value",
+            "nan",
+        ],
+    )
+    def test_density_scalar_refuses_untrusted_quadrature_output(
+        self, monkeypatch: pytest.MonkeyPatch, fake_return: tuple[object, ...]
+    ) -> None:
+        """Scalar quadrature must check both tuple length and error/value validity."""
+        import scipy.integrate
+
+        monkeypatch.setattr(
+            scipy.integrate, "quad", lambda *args, **kwargs: fake_return
+        )
+        ca = ClockArray(positions=np.array([[0.0]]), track_offset=1.0)
+        with pytest.raises(PhysicsDomainError, match="density quadrature"):
+            clock_rates_density_gaussian(np.array([0.0, 1.0, 0.01]), ca)
+
+    @pytest.mark.parametrize(
+        ("mu", "inside_clock", "outside_clock"),
+        [
+            (-1.0, -(2.0**-54), 2.0**-54),
+            (1.0, 2.0**-54, -(2.0**-54)),
+        ],
+        ids=["upper-truncation-edge", "lower-truncation-edge"],
+    )
+    def test_density_scalar_preserves_truncation_edge_geometry(
+        self, mu: float, inside_clock: float, outside_clock: float
+    ) -> None:
+        """Half-ULP displacements across a truncation edge must not round away.
+
+        With ``params = [±1, 1, 0.001]``, ``track_offset = 1e-30``, and
+        ``integration_limit = 1``, float64 ``clock - mu`` rounds all three
+        clocks ``-2**-54``, ``0``, and ``+2**-54`` to the same offset ``±1.0``.
+        Exact endpoint distances give potentials ``-0.06307682193`` (strong
+        field), ``-0.04346116415`` (rate ``0.9555509780721149``), and
+        ``-0.02384550637`` (rate ``0.9758632010963161``).
+        """
+        params = np.array([mu, 1.0, 0.001])
+        ca_inside = ClockArray(positions=np.array([[inside_clock]]), track_offset=1e-30)
+        ca_edge = ClockArray(positions=np.array([[0.0]]), track_offset=1e-30)
+        ca_outside = ClockArray(
+            positions=np.array([[outside_clock]]), track_offset=1e-30
+        )
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            with pytest.raises(PhysicsDomainError, match="weak-field"):
+                clock_rates_density_gaussian(params, ca_inside, integration_limit=1.0)
+            rate_edge = float(
+                clock_rates_density_gaussian(params, ca_edge, integration_limit=1.0)[0]
+            )
+            rate_outside = float(
+                clock_rates_density_gaussian(params, ca_outside, integration_limit=1.0)[
+                    0
+                ]
+            )
+
+        assert rate_edge == pytest.approx(0.9555509780721149, rel=1e-12, abs=0.0)
+        assert rate_outside == pytest.approx(0.9758632010963161, rel=1e-12, abs=0.0)
+
+    def test_density_scalar_handles_subnormal_intermediate_widths(self) -> None:
+        """Subnormal ``limit * sigma`` and ``sigma`` must not corrupt either branch."""
+        # Normal inputs whose product limit * sigma (~7e-324) is subnormal.
+        ca_smooth = ClockArray(positions=np.array([[0.0]]), track_offset=1e-160)
+        rate_smooth = float(
+            clock_rates_density_gaussian(
+                np.array([0.0, 1e-160, 1e161]),
+                ca_smooth,
+                integration_limit=7e-164,
+            )[0]
+        )
+        assert rate_smooth == pytest.approx(0.9859006035092990, rel=1e-12, abs=0.0)
+
+        # Subnormal sigma = h = 5e-324 in the sinh branch.
+        ca_sinh = ClockArray(positions=np.array([[0.0]]), track_offset=5e-324)
+        rate_sinh = float(
+            clock_rates_density_gaussian(
+                np.array([0.0, 5e-324, 0.01]),
+                ca_sinh,
+                integration_limit=2.375,
+            )[0]
+        )
+        assert rate_sinh == pytest.approx(0.9801635103505698, rel=1e-12, abs=0.0)
+
+    @pytest.mark.parametrize("clock", [1e-200, -1e-200])
+    def test_density_scalar_survives_underflowing_gaussian_breakpoint(
+        self, clock: float
+    ) -> None:
+        """A tiny ``(z_mark - clock_z) / s2_z`` breakpoint must not raise ValueError."""
+        ca = ClockArray(positions=np.array([[clock]]), track_offset=1.0)
+        params = np.array([0.0, 1e123, 1e-5])
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            rate = float(clock_rates_density_gaussian(params, ca)[0])
+        assert rate == pytest.approx(0.9943043984740959, rel=1e-12, abs=0.0)
+        assert (1.0 - rate) == pytest.approx(
+            1.0 - 0.9943043984740959, rel=1e-10, abs=0.0
+        )
+
+    def test_density_scalar_refuses_weak_field_boundary_uncertainty(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Potentials whose uncertainty overlaps ``|2 Phi| = 0.1`` must be refused."""
+        import scipy.integrate
+
+        # Demo-box sinh-branch threshold case: exact Phi = -0.05000000000000001613...
+        # rounds slightly inside -0.05 while quadrature uncertainty exceeds the gap.
+        ca_sinh = ClockArray(positions=np.array([[0.0]]), track_offset=1.0)
+        with pytest.raises(PhysicsDomainError, match="uncertainty overlaps"):
+            clock_rates_density_gaussian(
+                np.array([0.0, 4.96, 0.0105191357268094]), ca_sinh
+            )
+
+        # Smooth-branch threshold cases (exact Phi = -0.05 - 5.79e-18 and
+        # -0.05 + 1.14e-18, both within quadrature error of -0.05).
+        ca_smooth = ClockArray(positions=np.array([[0.0]]), track_offset=10.0)
+        with pytest.raises(PhysicsDomainError, match="weak-field"):
+            clock_rates_density_gaussian(
+                np.array([0.0, 1.0, 0.20045173435980812]), ca_smooth
+            )
+        with pytest.raises(PhysicsDomainError, match="uncertainty overlaps"):
+            clock_rates_density_gaussian(
+                np.array([0.0, 1.0, 0.20045173435980809]), ca_smooth
+            )
+
+        # |Phi| = 0.0499999999999784 sits 2.1608e-14 inside the cutoff with an
+        # uncertainty of 2.1611e-14, yet |Phi| + uncertainty rounds to exactly
+        # 0.05; the refusal must not depend on that rounding.
+        with pytest.raises(PhysicsDomainError, match="uncertainty overlaps"):
+            clock_rates_density_gaussian(
+                np.array([0.0, 2.0, 0.016239791856464125]), ca_sinh
+            )
+
+        # Safely inside the weak field (gap 1.27e-10 >> uncertainty ~ 1.7e-14).
+        safe_rate = float(
+            clock_rates_density_gaussian(np.array([0.0, 4.96, 0.0105191357]), ca_sinh)[
+                0
+            ]
+        )
+        assert safe_rate == pytest.approx(0.9486832981848384, rel=1e-12, abs=0.0)
+
+        # Quadrature error (not just rounding floor) must trigger refusal when
+        # it crosses 0.05 while still passing the relative tolerance gate.
+        ca_quad = ClockArray(positions=np.array([[0.0]]), track_offset=0.1)
+        monkeypatch.setattr(
+            scipy.integrate,
+            "quad",
+            lambda *args, **kwargs: (2.499999999, 2e-9, {}),
+        )
+        with pytest.raises(PhysicsDomainError, match="uncertainty overlaps"):
+            clock_rates_density_gaussian(np.array([0.0, 1.0, 0.01]), ca_quad)
+
+        # Rounding floor alone must also refuse a zero-abserr estimate within
+        # float64 rounding distance of the cutoff (both sinh and smooth paths).
+        monkeypatch.setattr(
+            scipy.integrate,
+            "quad",
+            lambda *args, **kwargs: (2.499999999999999, 0.0, {}),
+        )
+        with pytest.raises(PhysicsDomainError, match="uncertainty overlaps"):
+            clock_rates_density_gaussian(np.array([0.0, 1.0, 0.01]), ca_quad)
+
+        # Smooth-branch quadrature error and rounding floor checks.
+        monkeypatch.setattr(
+            scipy.integrate,
+            "quad",
+            lambda *args, **kwargs: (0.9999999996, 8e-10, {}),
+        )
+        with pytest.raises(PhysicsDomainError, match="uncertainty overlaps"):
+            clock_rates_density_gaussian(np.array([0.0, 1.0, 0.05]), ca_smooth)
+
+        monkeypatch.setattr(
+            scipy.integrate,
+            "quad",
+            lambda *args, **kwargs: (0.9999999999999996, 0.0, {}),
+        )
+        with pytest.raises(PhysicsDomainError, match="uncertainty overlaps"):
+            clock_rates_density_gaussian(np.array([0.0, 1.0, 0.05]), ca_smooth)
+
+    @pytest.mark.parametrize(("steps", "refused"), [(-1, False), (0, False), (1, True)])
+    def test_density_scalar_boundary_comparison_is_exact(
+        self, monkeypatch: pytest.MonkeyPatch, steps: int, refused: bool
+    ) -> None:
+        """Uncertainty one float step below, equal to, or above the gap.
+
+        The physical regression above depends on quadrature rounding; this pins
+        the comparison itself. At |Phi| = 0.05 - 2**-40 the sum |Phi| + uncertainty
+        rounds onto 0.05 for every uncertainty near the gap, so only an exact
+        comparison separates the three cases. Equality reaches the cutoff without
+        crossing it and is accepted, as ``|2 Phi| = 0.1`` itself is.
+        """
+        import clocks.physics as physics
+
+        magnitude = 0.05 - 2.0**-40
+        gap = 0.05 - magnitude
+        uncertainty = gap
+        for _ in range(abs(steps)):
+            uncertainty = np.nextafter(uncertainty, np.inf if steps > 0 else 0.0)
+        monkeypatch.setattr(
+            physics,
+            "_scalar_density_potential",
+            lambda *args: (-magnitude, float(uncertainty)),
+        )
+        ca = ClockArray(positions=np.array([[0.0]]), track_offset=1.0)
+        params = np.array([0.0, 1.0, 0.01])
+        if refused:
+            with pytest.raises(PhysicsDomainError, match="uncertainty overlaps"):
+                clock_rates_density_gaussian(params, ca)
+        else:
+            rate = float(clock_rates_density_gaussian(params, ca)[0])
+            assert rate == pytest.approx(np.sqrt(1.0 - 2.0 * magnitude), rel=1e-15)
+
+    def test_asinh_ratio_asymptotic_branch_matches_logarithmic_formula(self) -> None:
+        """Overflowing ratios must use ``sign(d) * (log(2) + log|d| - log(h))``.
+
+        With ``displacement = ±10`` and ``track_offset = 1e-310``, ``d / h``
+        overflows float64 to ``±inf`` so the asymptotic branch runs. Both its
+        value (including the ``log(2)`` term) and sign are pinned here, and
+        continuity across the float64 overflow edge is checked.
+        """
+        displacements = np.array([10.0, -10.0])
+        track_offset = 1e-310
+        expected = np.array([1.0, -1.0]) * (
+            np.log(2.0) + np.log(10.0) - np.log(track_offset)
+        )
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            actual = _asinh_ratio(displacements, track_offset)
+
+        np.testing.assert_allclose(actual, expected, rtol=1e-14, atol=0.0)
+
+        # Continuity across the finite-ratio overflow threshold (~1.8e308).
+        below = _asinh_ratio(np.array([1.0e307]), 1.0)
+        above = _asinh_ratio(np.array([1.0e300]), 1.0e-10)
+        # ratio is 1e307 vs 1e310 -> difference must equal 3 * ln(10).
+        np.testing.assert_allclose(
+            above - below, 3.0 * np.log(10.0), rtol=1e-14, atol=0.0
+        )
+
+    def test_density_peak_pins_asinh_ratio_asymptotic_branch(self) -> None:
+        """A centred clock at ``h = 1e-310`` relies on the asymptotic branch.
+
+        With the clock on the Gaussian centre, the analytic peak carries almost
+        the entire potential; zeroing the logarithmic fallback flips the
+        potential's sign to ``+4.49e-5`` and dropping ``log(2)`` shifts it by
+        ``1.39e-5`` (~0.1%). Independent reference: analytic Bessel ``K_0``
+        asymptotic ``-A * (3*ln(2) - gamma - 2*ln(h/sigma))`` and 80-digit
+        Decimal 48-point composite Gauss-Legendre in ``u = arcsinh(x / h)``
+        over ``[-arcsinh(10/h), arcsinh(10/h)]`` split at ``u = 0`` and
+        ``arcsinh(±{1, 2, 6} / h)`` (20 vs 40 uniform panels per subinterval
+        agree to ``8.2e-19``, matching the Bessel asymptotic to ``2.8e-26``)
+        both give ``-0.014291049835330867``, rate ``0.9856053471493234``.
+        """
+        ca = ClockArray(positions=np.array([[0.0]]), track_offset=1e-310)
+        params = np.array([[0.0, 1.0, 1e-5]])
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            potential, converged = _density_potential_batch(params, ca, 10.0, 200)
+            rates = clock_rates_density_gaussian_batch(params, ca)
+
+        assert bool(converged[0, 0])
+        assert potential[0, 0] == pytest.approx(-0.014291049835330868, rel=1e-9)
+        assert rates[0, 0] == pytest.approx(0.9856053471493234, rel=1e-9)
+
+    @pytest.mark.parametrize(
+        ("label", "params", "clock", "offset", "limit", "n_quad", "expected_match"),
+        [
+            (
+                "nondefault-coarse",
+                [0.2, 1.0, 0.0034],
+                0.0,
+                0.001,
+                6.0,
+                5,
+                "density quadrature did not converge",
+            ),
+            (
+                "nondefault-wide-offset",
+                [2.8, 1.0, 0.05458],
+                0.0,
+                1.08,
+                6.0,
+                15,
+                "density quadrature did not converge",
+            ),
             (
                 "default-settings",
                 [0.0, 1.0, 0.000286],
@@ -984,6 +1554,7 @@ class TestBatchEquivalence3D:
                 1e-50,
                 10.0,
                 200,
+                "weak-field",
             ),
         ],
     )
@@ -995,6 +1566,7 @@ class TestBatchEquivalence3D:
         offset: float,
         limit: float,
         n_quad: int,
+        expected_match: str,
     ) -> None:
         """A grid that cannot resolve the integrand must not certify a state.
 
@@ -1024,7 +1596,7 @@ class TestBatchEquivalence3D:
         )
         assert not bool(mask[0]), f"{label}: support mask accepted a rejected state"
 
-        with pytest.raises(PhysicsDomainError):
+        with pytest.raises(PhysicsDomainError, match=expected_match):
             clock_rates_density_gaussian_batch(
                 values, ca, integration_limit=limit, n_quad=n_quad
             )
@@ -1167,7 +1739,9 @@ class TestBatchEquivalence3D:
             assert not bool(converged[0, 0]), f"n_quad={n_quad} should be refused"
             assert np.isnan(potential[0, 0])
 
-        with pytest.raises(PhysicsDomainError):
+        with pytest.raises(
+            PhysicsDomainError, match="density quadrature did not converge"
+        ):
             clock_rates_density_gaussian_batch(
                 params, ca, integration_limit=50.0, n_quad=5
             )
@@ -1225,3 +1799,24 @@ class TestBatchEquivalence3D:
         assert bool(converged[0, 0])
         assert potential[0, 0] == 0.0
         assert not np.isnan(potential[0, 0])
+
+
+class TestBatchEquivalence3D:
+    def test_clock_rates_batch_matches_loop_in_3d(self) -> None:
+        rng = np.random.default_rng(7)
+        clock_array = ClockArray(
+            positions=rng.uniform(-2, 2, size=(9, 3)), track_offset=0.0
+        )
+        mass_positions = rng.uniform(3, 8, size=(20, 3))
+        masses = rng.uniform(0.005, 0.04, size=20)
+        batch = clock_rates_batch(mass_positions, masses, clock_array)
+        assert batch.shape == (20, 9)
+        for i in range(20):
+            single = clock_rates(
+                MassConfig(
+                    positions=mass_positions[i].reshape(1, 3),
+                    masses=masses[i : i + 1],
+                ),
+                clock_array,
+            )
+            assert np.allclose(batch[i], single)
