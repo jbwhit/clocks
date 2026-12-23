@@ -6,15 +6,17 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 import pytest
-from _figure_artists import assert_shown, off_palette, one
-from matplotlib.collections import LineCollection, PathCollection
-from matplotlib.colors import to_rgba
+from _figure_artists import assert_shown, band_edges, off_palette, one
+from matplotlib.collections import LineCollection, PathCollection, PolyCollection
+from matplotlib.colors import to_hex, to_rgba, to_rgba_array
+from matplotlib.legend import Legend
 from matplotlib.lines import Line2D
 from numpy.typing import NDArray
 
 from clocks import _blob_figures
 from clocks._blob_figures import (
     _POINT_POLISH_MAX_RELATIVE_MOVE,
+    POINT_COMPARISON_SIZE,
     RIDGE_SIZE,
     TWIN_PROFILE,
     TWIN_PROFILES_SIZE,
@@ -23,6 +25,9 @@ from clocks._blob_figures import (
     _polish_point_fit,
     fit_point_impostor,
     joint_gap,
+    point_comparison_figure,
+    point_impostor_sentence,
+    point_repeated_readings_sentence,
     ridge_correlation,
     ridge_figure,
     ridge_sentence,
@@ -708,3 +713,249 @@ def test_fit_guards(replay: Replay, monkeypatch: pytest.MonkeyPatch) -> None:
     )
     with pytest.raises(PhysicsDomainError, match="weak-field"):
         fit_point_impostor(replay)
+
+
+def test_point_impostor_sentence(replay: Replay) -> None:
+    impostor = fit_point_impostor(replay)
+    assert point_impostor_sentence(impostor) == (
+        "An actual point mass comes even closer than the Gaussian twin. Fitted to "
+        "the blob’s noise-free predicted rates at these 5 clocks, it lands at "
+        "x = 1.50 with mass 0.0510 (versus the blob’s total mass of 0.0501 at "
+        "x = 1.5). Its joint gap is 0.75 noise units against 0.82 for the twin — "
+        "closer at every clock."
+    )
+
+
+def test_point_impostor_sentence_omits_every_clock_when_not_true(
+    replay: Replay,
+) -> None:
+    impostor = fit_point_impostor(_shifted(replay, 0.5))
+    assert impostor.point_joint_gap < impostor.twin_joint_gap
+    assert not np.all(np.abs(impostor.point_gaps) < np.abs(impostor.twin_gaps))
+    sentence = point_impostor_sentence(impostor)
+    assert sentence.endswith("for the twin.")
+    assert "closer at every clock" not in sentence
+    assert sentence == (
+        "An actual point mass comes even closer than the Gaussian twin. Fitted to "
+        "the blob’s noise-free predicted rates at these 5 clocks, it lands at "
+        "x = 1.83 with mass 0.0506 (versus the blob’s total mass of 0.0501 at "
+        "x = 1.5). Its joint gap is 0.93 noise units against 1.14 for the twin."
+    )
+
+
+def test_point_impostor_sentence_refuses_a_farther_point(replay: Replay) -> None:
+    impostor = fit_point_impostor(replay)
+    with pytest.raises(ValueError, match="joint gap"):
+        point_impostor_sentence(dataclasses.replace(impostor, point_joint_gap=0.9))
+    with pytest.raises(ValueError, match="joint gap"):
+        point_impostor_sentence(
+            dataclasses.replace(impostor, point_joint_gap=impostor.twin_joint_gap)
+        )
+
+
+def test_point_repeated_readings_sentence(replay: Replay) -> None:
+    impostor = fit_point_impostor(replay)
+    assert point_repeated_readings_sentence(impostor) == (
+        "Across all 5 clocks, both gaps are smaller than one reading’s noise scale. "
+        "Averaging 60 readings reduces that scale by √60, putting the fitted point "
+        "5.8 and the twin 6.3 average-reading noise units from the truth."
+    )
+
+
+def test_point_repeated_readings_sentence_scales_with_sqrt_n(replay: Replay) -> None:
+    impostor = dataclasses.replace(fit_point_impostor(replay), n_observations=240)
+    sentence = point_repeated_readings_sentence(impostor)
+    assert "√240" in sentence
+    assert "11.6" in sentence
+    assert "12.7" in sentence
+    assert sentence == (
+        "Across all 5 clocks, both gaps are smaller than one reading’s noise scale. "
+        "Averaging 240 readings reduces that scale by √240, putting the fitted point "
+        "11.6 and the twin 12.7 average-reading noise units from the truth."
+    )
+
+
+def test_point_repeated_readings_sentence_refuses(replay: Replay) -> None:
+    impostor = fit_point_impostor(replay)
+
+    shifted = fit_point_impostor(_shifted(replay, 0.5))
+    assert shifted.point_joint_gap < 1.0 <= shifted.twin_joint_gap
+    with pytest.raises(ValueError, match="twin joint gap"):
+        point_repeated_readings_sentence(shifted)
+
+    far_point = dataclasses.replace(impostor, point_joint_gap=1.2, twin_joint_gap=0.9)
+    with pytest.raises(ValueError, match="point joint gap"):
+        point_repeated_readings_sentence(far_point)
+
+    rescaled = fit_point_impostor(
+        Replay(meta={**replay.meta, "noise_std": 0.0005}, arrays=replay.arrays)
+    )
+    assert rescaled.point_joint_gap >= 1.0
+    assert rescaled.twin_joint_gap >= 1.0
+    with pytest.raises(ValueError, match="point joint gap"):
+        point_repeated_readings_sentence(rescaled)
+
+    single_reading = dataclasses.replace(impostor, n_observations=1)
+    with pytest.raises(ValueError, match="n_observations"):
+        point_repeated_readings_sentence(single_reading)
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_point_comparison_figure_artists(replay: Replay, theme: str) -> None:
+    impostor = fit_point_impostor(replay)
+    with style(theme) as colors:
+        fig = point_comparison_figure(impostor, colors)
+        try:
+            fig.canvas.draw()
+            assert tuple(fig.get_size_inches()) == POINT_COMPARISON_SIZE == (7.5, 4.2)
+            assert len(fig.axes) == 1
+            (ax,) = fig.axes
+            assert ax.get_xlim() == impostor.x_range == (-8.0, 8.0)
+            np.testing.assert_array_equal(ax.get_xticks(), impostor.clock_x)
+            assert ax.get_xlabel() == "position along the track"
+            assert ax.get_ylabel() == "rate minus truth (one-reading noise σ)"
+
+            max_gap = float(
+                max(
+                    np.max(np.abs(impostor.twin_gaps)),
+                    np.max(np.abs(impostor.point_gaps)),
+                )
+            )
+            expected_lim = max(1.15, 1.15 * max_gap)
+            assert expected_lim == 1.15
+            assert ax.get_ylim() == pytest.approx((-expected_lim, expected_lim))
+
+            zero = one(ax, "truth-zero")
+            assert isinstance(zero, Line2D)
+            assert_shown(zero, "line")
+            np.testing.assert_array_equal(zero.get_ydata(), [0.0, 0.0])
+            assert to_hex(zero.get_color()) == to_hex(colors.truth)
+            assert zero.get_linestyle() == "--"
+
+            centre = one(ax, "truth-centre")
+            assert isinstance(centre, Line2D)
+            assert_shown(centre, "marks")
+            np.testing.assert_array_equal(centre.get_xdata(), [impostor.truth_position])
+            np.testing.assert_array_equal(centre.get_ydata(), [0.0])
+            assert centre.get_transform() == ax.get_xaxis_transform()
+            assert centre.get_marker() == "v"
+            assert to_hex(centre.get_color()) == to_hex(colors.truth)
+            assert centre.get_label() == "blob centre"
+            assert not centre.get_clip_on()
+
+            x_ends = np.array(impostor.x_range, dtype=float)
+            one_band = one(ax, "one-reading-band")
+            assert isinstance(one_band, PolyCollection)
+            assert_shown(one_band, "band")
+            low, high = band_edges(one_band, x_ends)
+            np.testing.assert_allclose(low, [-1.0, -1.0], rtol=0, atol=1e-12)
+            np.testing.assert_allclose(high, [1.0, 1.0], rtol=0, atol=1e-12)
+            assert {to_hex(c) for c in to_rgba_array(one_band.get_facecolor())} == {
+                to_hex(colors.threshold)
+            }
+            assert one_band.get_alpha() == pytest.approx(0.10)
+
+            mean_band = one(ax, "mean-reading-band")
+            assert isinstance(mean_band, PolyCollection)
+            assert_shown(mean_band, "band")
+            mean_half = 1.0 / math.sqrt(60)
+            low, high = band_edges(mean_band, x_ends)
+            np.testing.assert_allclose(
+                low, [-mean_half, -mean_half], rtol=0, atol=1e-12
+            )
+            np.testing.assert_allclose(high, [mean_half, mean_half], rtol=0, atol=1e-12)
+            assert {to_hex(c) for c in to_rgba_array(mean_band.get_facecolor())} == {
+                to_hex(colors.ordered[0])
+            }
+            assert mean_band.get_alpha() == pytest.approx(0.18)
+
+            twin_x = impostor.clock_x - 0.22
+            point_x = impostor.clock_x + 0.22
+
+            twin_stems = one(ax, "twin-stems")
+            assert isinstance(twin_stems, LineCollection)
+            assert_shown(twin_stems, "segments")
+            expected_twin_segments = np.stack(
+                (
+                    np.column_stack((twin_x, np.zeros_like(twin_x))),
+                    np.column_stack((twin_x, impostor.twin_gaps)),
+                ),
+                axis=1,
+            )
+            np.testing.assert_allclose(
+                twin_stems.get_segments(), expected_twin_segments, rtol=0, atol=1e-12
+            )
+            assert {to_hex(c) for c in to_rgba_array(twin_stems.get_colors())} == {
+                to_hex(colors.belief_alt)
+            }
+            assert all(pattern is not None for _, pattern in twin_stems.get_linestyle())
+
+            twin_marks = one(ax, "twin-gaps")
+            assert isinstance(twin_marks, Line2D)
+            assert_shown(twin_marks, "marks")
+            np.testing.assert_allclose(
+                twin_marks.get_xdata(), twin_x, rtol=0, atol=1e-12
+            )
+            np.testing.assert_allclose(
+                twin_marks.get_ydata(), impostor.twin_gaps, rtol=0, atol=1e-12
+            )
+            assert twin_marks.get_linestyle() == "None"
+            assert twin_marks.get_marker() == "D"
+            assert twin_marks.get_markerfacecolor() == "none"
+            assert to_hex(twin_marks.get_markeredgecolor()) == to_hex(colors.belief_alt)
+            assert twin_marks.get_markeredgewidth() > 0
+
+            point_stems = one(ax, "point-stems")
+            assert isinstance(point_stems, LineCollection)
+            assert_shown(point_stems, "segments")
+            expected_point_segments = np.stack(
+                (
+                    np.column_stack((point_x, np.zeros_like(point_x))),
+                    np.column_stack((point_x, impostor.point_gaps)),
+                ),
+                axis=1,
+            )
+            np.testing.assert_allclose(
+                point_stems.get_segments(), expected_point_segments, rtol=0, atol=1e-12
+            )
+            assert {to_hex(c) for c in to_rgba_array(point_stems.get_colors())} == {
+                to_hex(colors.belief)
+            }
+            assert all(pattern is None for _, pattern in point_stems.get_linestyle())
+
+            point_marks = one(ax, "point-gaps")
+            assert isinstance(point_marks, Line2D)
+            assert_shown(point_marks, "marks")
+            np.testing.assert_allclose(
+                point_marks.get_xdata(), point_x, rtol=0, atol=1e-12
+            )
+            np.testing.assert_allclose(
+                point_marks.get_ydata(), impostor.point_gaps, rtol=0, atol=1e-12
+            )
+            assert point_marks.get_linestyle() == "None"
+            assert point_marks.get_marker() == "o"
+            assert to_hex(point_marks.get_markerfacecolor()) == to_hex(colors.belief)
+            assert to_hex(point_marks.get_color()) == to_hex(colors.belief)
+
+            legend = ax.get_legend()
+            assert legend is not None
+            assert legend._loc == Legend.codes["lower left"]
+            legend_texts = [text.get_text() for text in legend.get_texts()]
+            assert "blob centre" in legend_texts
+
+            assert off_palette(fig, colors) == set()
+        finally:
+            plt.close(fig)
+
+    large_gap_impostor = dataclasses.replace(
+        impostor, twin_gaps=impostor.twin_gaps * 3.0
+    )
+    expected_large = 1.15 * float(np.max(np.abs(large_gap_impostor.twin_gaps)))
+    assert expected_large > 1.15
+    with style(theme) as colors:
+        fig = point_comparison_figure(large_gap_impostor, colors)
+        try:
+            (ax,) = fig.axes
+            assert ax.get_ylim() == pytest.approx((-expected_large, expected_large))
+        finally:
+            plt.close(fig)

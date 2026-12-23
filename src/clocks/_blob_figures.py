@@ -25,12 +25,14 @@ from clocks.types import MassConfig
 
 TWIN_PROFILE = (1.495, 1.0, 0.0191)
 TWIN_PROFILES_SIZE = (7.5, 5.4)
+POINT_COMPARISON_SIZE = (7.5, 4.2)
 RIDGE_SIZE = (7.5, 4.2)
 
 _POINT_FIT_TOL = 1e-14
 _POINT_GRAD_LIMIT = 1e-6
 _POINT_POLISH_STEPS = 8
 _POINT_POLISH_MAX_RELATIVE_MOVE = 1e-6
+_STEM_OFFSET = 0.22
 
 
 @dataclass(frozen=True)
@@ -206,6 +208,184 @@ def fit_point_impostor(replay: Replay) -> PointImpostor:
         twin_joint_gap=float(np.linalg.norm(twin_gaps_array)),
         n_observations=int(cast(int, replay.meta["n_observations"])),
     )
+
+
+def point_impostor_sentence(impostor: PointImpostor) -> str:
+    """Compare the best-fitting point mass's joint gap with the Gaussian twin's."""
+    if not impostor.point_joint_gap < impostor.twin_joint_gap:
+        raise ValueError(
+            f"fitted point joint gap {impostor.point_joint_gap:.4f} must be "
+            f"smaller than twin joint gap {impostor.twin_joint_gap:.4f}"
+        )
+    if (
+        impostor.clock_x.size == 0
+        or impostor.point_gaps.shape != impostor.clock_x.shape
+        or impostor.twin_gaps.shape != impostor.clock_x.shape
+    ):
+        raise ValueError(
+            "clock_x, point_gaps and twin_gaps must share a non-empty shape"
+        )
+    n_clocks = len(impostor.clock_x)
+    closer_every = bool(
+        np.all(np.abs(impostor.point_gaps) < np.abs(impostor.twin_gaps))
+    )
+    suffix = " — closer at every clock" if closer_every else ""
+    return (
+        "An actual point mass comes even closer than the Gaussian twin. Fitted to "
+        f"the blob’s noise-free predicted rates at these {n_clocks} clocks, it "
+        f"lands at x = {impostor.position:.2f} with mass {impostor.mass:.4f} "
+        f"(versus the blob’s total mass of {impostor.truth_mass:.4f} at "
+        f"x = {impostor.truth_position:g}). Its joint gap is "
+        f"{impostor.point_joint_gap:.2f} noise units against "
+        f"{impostor.twin_joint_gap:.2f} for the twin{suffix}."
+    )
+
+
+def point_repeated_readings_sentence(impostor: PointImpostor) -> str:
+    """Quantify how averaging repeated readings amplifies both sub-noise gaps."""
+    if not impostor.point_joint_gap < 1.0:
+        raise ValueError(
+            f"fitted point joint gap {impostor.point_joint_gap:.4f} is not below 1.0"
+        )
+    if not impostor.twin_joint_gap < 1.0:
+        raise ValueError(
+            f"twin joint gap {impostor.twin_joint_gap:.4f} is not below 1.0"
+        )
+    if not impostor.n_observations > 1:
+        raise ValueError(f"n_observations must exceed 1, got {impostor.n_observations}")
+    n_clocks = len(impostor.clock_x)
+    n_obs = impostor.n_observations
+    scale = math.sqrt(n_obs)
+    point_mean = impostor.point_joint_gap * scale
+    twin_mean = impostor.twin_joint_gap * scale
+    return (
+        f"Across all {n_clocks} clocks, both gaps are smaller than one reading’s "
+        f"noise scale. Averaging {n_obs} readings reduces that scale by √{n_obs}, "
+        f"putting the fitted point {point_mean:.1f} and the twin {twin_mean:.1f} "
+        "average-reading noise units from the truth."
+    )
+
+
+def point_comparison_figure(impostor: PointImpostor, colors: Palette) -> Figure:
+    """Plot the twin and fitted point-mass rate gaps at each clock."""
+    if impostor.n_observations <= 0:
+        raise ValueError(
+            f"n_observations must be positive, got {impostor.n_observations}"
+        )
+    clock_x = np.asarray(impostor.clock_x, dtype=np.float64)
+    twin_gap_values = np.asarray(impostor.twin_gaps, dtype=np.float64)
+    point_gap_values = np.asarray(impostor.point_gaps, dtype=np.float64)
+    if (
+        clock_x.size == 0
+        or twin_gap_values.shape != clock_x.shape
+        or point_gap_values.shape != clock_x.shape
+    ):
+        raise ValueError(
+            "clock_x, twin_gaps and point_gaps must share a non-empty shape"
+        )
+
+    x_low, x_high = impostor.x_range
+    n_obs = impostor.n_observations
+    mean_band = 1.0 / math.sqrt(n_obs)
+    max_gap = float(
+        max(np.max(np.abs(twin_gap_values)), np.max(np.abs(point_gap_values)))
+    )
+    lim = max(1.15, 1.15 * max_gap)
+    twin_x = clock_x - _STEM_OFFSET
+    point_x = clock_x + _STEM_OFFSET
+
+    fig, ax = plt.subplots(figsize=POINT_COMPARISON_SIZE)
+    ax.vlines(
+        point_x,
+        0.0,
+        point_gap_values,
+        colors=colors.belief,
+        linestyles="solid",
+        zorder=3,
+        gid="point-stems",
+    )
+    ax.plot(
+        point_x,
+        point_gap_values,
+        color=colors.belief,
+        marker="o",
+        markersize=6.5,
+        linestyle="none",
+        zorder=4,
+        label="fitted point mass",
+        gid="point-gaps",
+    )
+    ax.vlines(
+        twin_x,
+        0.0,
+        twin_gap_values,
+        colors=colors.belief_alt,
+        linestyles="dashed",
+        zorder=3,
+        gid="twin-stems",
+    )
+    ax.plot(
+        twin_x,
+        twin_gap_values,
+        color=colors.belief_alt,
+        marker="D",
+        markersize=7.5,
+        markerfacecolor="none",
+        markeredgewidth=1.5,
+        linestyle="none",
+        zorder=4,
+        label="Gaussian twin",
+        gid="twin-gaps",
+    )
+    ax.plot(
+        [impostor.truth_position],
+        [0.0],
+        transform=ax.get_xaxis_transform(),
+        color=colors.truth,
+        marker="v",
+        markersize=7,
+        linestyle="none",
+        clip_on=False,
+        zorder=4,
+        label="blob centre",
+        gid="truth-centre",
+    )
+    ax.axhline(
+        0.0,
+        color=colors.truth,
+        linestyle="--",
+        zorder=2,
+        gid="truth-zero",
+    )
+    ax.fill_between(
+        [x_low, x_high],
+        -1.0,
+        1.0,
+        color=colors.threshold,
+        alpha=0.10,
+        linewidth=0,
+        zorder=0,
+        label="±1σ (one reading)",
+        gid="one-reading-band",
+    )
+    ax.fill_between(
+        [x_low, x_high],
+        -mean_band,
+        mean_band,
+        color=colors.ordered[0],
+        alpha=0.18,
+        linewidth=0,
+        zorder=1,
+        label=f"±1/√{n_obs} σ ({n_obs}-reading mean)",
+        gid="mean-reading-band",
+    )
+    ax.set_xlim(x_low, x_high)
+    ax.set_xticks(clock_x)
+    ax.set_ylim(-lim, lim)
+    ax.set_xlabel("position along the track")
+    ax.set_ylabel("rate minus truth (one-reading noise σ)")
+    ax.legend(loc="lower left")
+    return fig
 
 
 def twin_gap_sentence(replay: Replay) -> str:

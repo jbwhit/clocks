@@ -550,15 +550,30 @@ _SPREAD_1D = re.compile(
 )
 
 # Page 5's sentences (`clocks._blob_figures`): gaps in noise standard
-# deviations to two decimals, a clock position as `:g` prints it, the clock
-# and hypothesis counts, and a negative width-amplitude correlation to two
-# decimals that does not round to zero.
+# deviations to two decimals, a clock or truth position as `:g` prints it,
+# fitted position to two decimals, masses to four decimals, repeated-reading
+# gaps to one decimal, the clock, reading and hypothesis counts, and a negative
+# width-amplitude correlation to two decimals that does not round to zero.
 _GAP = r"\d+\.\d{2}"
+_POSITION = r"-?\d+\.\d{2}"
 _TWIN_GAP = re.compile(
     r"The largest gap between the two profiles’ noise-free rates at any one "
     rf"clock is about {_GAP} noise standard deviations, at the clock at x = {_X}; "
     rf"across all \d+ clocks, their predicted rate vectors are about {_GAP} noise "
     r"standard deviations apart\."
+)
+_POINT_IMPOSTOR = re.compile(
+    r"An actual point mass comes even closer than the Gaussian twin\. Fitted "
+    r"to the blob’s noise-free predicted rates at these \d+ clocks, it lands "
+    rf"at x = {_POSITION} with mass \d+\.\d{{4}} \(versus the blob’s total "
+    rf"mass of \d+\.\d{{4}} at x = {_X}\)\. Its joint gap is {_GAP} noise "
+    rf"units against {_GAP} for the twin(?: — closer at every clock)?\."
+)
+_POINT_READINGS = re.compile(
+    r"Across all \d+ clocks, both gaps are smaller than one reading’s noise "
+    r"scale\. Averaging (\d+) readings reduces that scale by √\1, putting the "
+    r"fitted point \d+\.\d and the twin \d+\.\d average-reading noise units "
+    r"from the truth\."
 )
 _RIDGE = re.compile(
     r"Across the \d+ hypotheses drawn, width and amplitude have a correlation of "
@@ -568,7 +583,6 @@ _RIDGE = re.compile(
 
 # Page 6's sentence (`clocks._labels_figure`): the label average and the two
 # true positions, each to two decimals.
-_POSITION = r"-?\d+\.\d{2}"
 _LABEL_AVERAGE = re.compile(
     rf"Averaged over both labelings, the cloud puts each mass at x = {_POSITION}, "
     rf"on the diagonal, while the true masses sit at x = {_POSITION} and "

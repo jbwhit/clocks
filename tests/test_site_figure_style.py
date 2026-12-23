@@ -85,6 +85,9 @@ import clocks
 import clocks.viz
 from clocks._blob_figures import (
     TWIN_PROFILE,
+    fit_point_impostor,
+    point_impostor_sentence,
+    point_repeated_readings_sentence,
     ridge_correlation,
     ridge_figure,
     ridge_sentence,
@@ -471,6 +474,7 @@ PRIVATE_FIGURE_HEIGHTS: dict[str, int] = {
     "convergence_figure": 540,
     "equal_ratio_figure": 400,
     "twin_profiles_figure": 540,
+    "point_comparison_figure": 420,
     "ridge_figure": 420,
     "label_switch_figure": 500,
     "reach_figure": 540,
@@ -493,6 +497,9 @@ PRIVATE_FIGURE_INPUTS: dict[str, Callable[[], object]] = {
     "convergence_figure": lambda: load_replay(ARCHIVES / "demo_1d.npz"),
     "equal_ratio_figure": lambda: load_replay(ARCHIVES / "demo_2d.npz"),
     "twin_profiles_figure": lambda: load_replay(ARCHIVES / "demo_density.npz"),
+    "point_comparison_figure": lambda: fit_point_impostor(
+        load_replay(ARCHIVES / "demo_density.npz")
+    ),
     "ridge_figure": lambda: load_replay(ARCHIVES / "demo_density.npz"),
     "label_switch_figure": lambda: load_replay(ARCHIVES / "demo_multi_mass.npz"),
     "reach_figure": _load_population_release,
@@ -4225,6 +4232,39 @@ def test_ridge_pattern_takes_a_negative_correlation_to_two_decimals(
     sentence = ridge_sentence(_demo_density())
     edited = _replace_match(sentence, r"-?\d\.\d{2}(?=:)", 0, value)
     assert bool(check_site_figures._RIDGE.fullmatch(edited)) is fits
+
+
+def test_point_patterns_fit_the_sentences() -> None:
+    replay = _demo_density()
+    impostor = fit_point_impostor(replay)
+    impostor_text = point_impostor_sentence(impostor)
+    readings_text = point_repeated_readings_sentence(impostor)
+    assert check_site_figures._POINT_IMPOSTOR.fullmatch(impostor_text)
+    assert check_site_figures._POINT_READINGS.fullmatch(readings_text)
+
+    shifted = Replay(
+        meta=replay.meta,
+        arrays={
+            **replay.arrays,
+            "clock_positions": replay.arrays["clock_positions"] + 0.5,
+        },
+    )
+    shifted_text = point_impostor_sentence(fit_point_impostor(shifted))
+    assert "closer at every clock" not in shifted_text
+    assert check_site_figures._POINT_IMPOSTOR.fullmatch(shifted_text)
+
+    assert not check_site_figures._POINT_IMPOSTOR.fullmatch(
+        impostor_text.replace("0.0510", "0.051")
+    )
+    assert not check_site_figures._POINT_IMPOSTOR.fullmatch(
+        impostor_text.replace("0.75", "0.750")
+    )
+    assert not check_site_figures._POINT_READINGS.fullmatch(
+        readings_text.replace("√60", "√240")
+    )
+    assert not check_site_figures._POINT_READINGS.fullmatch(
+        readings_text.replace("5.8", "5.81")
+    )
 
 
 def test_spreading_caption_is_the_cells_curves(monkeypatch: pytest.MonkeyPatch) -> None:
