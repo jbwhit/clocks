@@ -475,9 +475,9 @@ sentences that answer the heading honestly.
        > 61, 52, 53, 50 and 64 of the 64 cases (95%, 95%, 81%, 83%, 78% and
        > 100%), and the 95% mass interval covered 61, 60, 49, 53, 50 and 64
        > (95%, 94%, 77%, 83%, 78% and 100%).
-  3. `coverage_mass_split_sentence(diagnostic)`:
-     - Data: split of `diagnostic.cases` at the geometric midpoint of the
-       population mass range (`sqrt(0.02 * 0.08) = 0.04`).
+  3. `coverage_mass_split_sentence(diagnostic, manifest)`:
+     - Data: split of `diagnostic.cases` at the geometric midpoint of
+       `manifest["population"]["mass"]["bounds"]` (`sqrt(0.02 * 0.08) = 0.04`).
      - Guard: verifies coverage for lighter masses (`M < 0.04`) is strictly
        below coverage for heavier masses (`M >= 0.04`).
      - Sentence shape:
@@ -579,7 +579,11 @@ draw...") and before "## A ridge in the final cloud".
 - New frozen dataclass `PointImpostor`:
   - `position: float` (solved `x`)
   - `mass: float` (solved `M`)
+  - `truth_position: float` (`mu` from `replay.arrays["true_params"]`)
   - `truth_mass: float` (`A * sigma * sqrt(2 * pi)` from `replay.arrays["true_params"]`)
+  - `x_range: tuple[float, float]` (`replay.meta["prior_ranges"][0]`, so
+    `point_comparison_figure(impostor, colors)` needs only one data argument,
+    matching `PRIVATE_FIGURE_INPUTS`)
   - `clock_x: NDArray[np.float64]`
   - `point_gaps: NDArray[np.float64]` (`(point_rates - truth_rates) / noise_std`)
   - `twin_gaps: NDArray[np.float64]` (`(twin_rates - truth_rates) / noise_std`)
@@ -919,7 +923,7 @@ story pages, which are guarded by `PROVENANCE_VOCABULARY` in
 | `tests/test_echo_study.py` | Update `range_study_figure` tests for log x-axis and `(model units)` y-labels; add even-sized asymmetric fixture for all four `summarize` medians and direct check of `median-spread` on committed study (closing Minor #10); add tests for `range_spread_sentence`, `paired_spread_figure` (both panels, log-log scales, diagonal line, 3 range groups, palette compliance in both themes), and `paired_spread_sentence` (correlation values, 6.1 min/max pair, sign guards). |
 | `tests/test_blob_figures.py` | Add unit tests for `best_fit_point` (independent residual check against `clock_rates`, optimality check, shifted-clock synthetic replay killing hardcoded constants, loud failure guards for weak-field violation and out-of-box solution), `point_comparison_figure` (both bands, 5 clocks × 2 offset stems, truth centre mark, palette in both themes), `point_impostor_sentence` (exact copy on archive + branch when point isn't closer at every clock), and `point_repeated_readings_sentence` (scales with `sqrt(n_observations)` when `n_observations` changes, killing hardcoded `5.8`/`6.3`). |
 | `tests/test_generated_assets.py` | Add `POPULATION_RELEASE_HASH` and `POPULATION_UNCERTAINTY_HASH` pins + tests; update `DEPLOY_SOURCE_COUNTS`, `_deploy_item`, `REPLAY_DATA_ENDING`, and `test_the_range_caption_counts_the_studys_runs_and_ranges` (caption wording for log axis / medians). |
-| `tests/test_site_figure_style.py` | Register `clocks._uncertainty_diagnostic` in `PRIVATE_FIGURE_MODULES` and `LIBRARY_DRAWING_MODULES`; register `paired_spread_figure`, `coverage_figure`, and `point_comparison_figure` in `PRIVATE_FIGURE_HEIGHTS` and `PRIVATE_FIGURE_INPUTS`; update `PAGE_CELLS`, `PAGE_EXPRESSIONS`, `PAGE_SENTENCES`, `PROSE_NUMBERS` (for signal caption literals), `_population_subsection` boundary (`### Echolocation population uncertainty diagnostic`), and page-8 section tests (`test_page_8_figure_words_are_the_data`, `test_page_8_mass_check_is_qualified`, `test_page_8_range_study_paragraph_is_the_studys`, `test_page_8_verdict_is_a_sample_result`). |
+| `tests/test_site_figure_style.py` | Register `clocks._uncertainty_diagnostic` and `clocks._echo_study` in `PRIVATE_FIGURE_MODULES` (the latter so `paired_spread_figure` resolves alongside `clocks.viz.range_study_figure`) and register `src/clocks/_uncertainty_diagnostic.py` in `LIBRARY_DRAWING_MODULES`; register `paired_spread_figure`, `coverage_figure`, and `point_comparison_figure` in `PRIVATE_FIGURE_HEIGHTS` and `PRIVATE_FIGURE_INPUTS`; update `PAGE_CELLS`, `PAGE_EXPRESSIONS`, `PAGE_SENTENCES`, `PROSE_NUMBERS` (for signal caption literals), `_population_subsection` boundary (`### Echolocation population uncertainty diagnostic`), and page-8 section tests (`test_page_8_figure_words_are_the_data`, `test_page_8_mass_check_is_qualified`, `test_page_8_range_study_paragraph_is_the_studys`, `test_page_8_verdict_is_a_sample_result`). |
 | `tests/test_site_check_workflow.py` | Add `"assets/echolocation_population_uncertainty.json"` to `test_site_check_runs_when_the_figure_data_change`. |
 | `tests/test_check_site_figures.py`, `tests/test_check_site_claims.py`, `tests/test_check_site_copies.py`, `tests/_rendered_claims.py`, `tests/data/reproducibility-render.html` | Update Page 8 sentence fixture (`_LOST` → `_RANGE_SPREAD`), update `reproducibility-render.html` and claim fixtures to match the updated `reproducibility.qmd` render. |
 
