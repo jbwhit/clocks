@@ -408,6 +408,41 @@ def test_fit_is_stationary(replay: Replay) -> None:
     assert float(np.max(np.abs(jac.T @ impostor.point_gaps))) < 1e-6
 
 
+def test_polish_reaches_the_rounding_floor(replay: Replay) -> None:
+    for candidate in (replay, _shifted(replay, 0.5)):
+        impostor = fit_point_impostor(candidate)
+        jac = _point_jacobian(
+            np.array([impostor.position, impostor.mass], dtype=np.float64),
+            impostor.clock_x,
+            float(candidate.meta["track_offset"]),
+            float(candidate.meta["noise_std"]),
+        )
+        assert float(np.max(np.abs(jac.T @ impostor.point_gaps))) < 1e-10
+
+
+def test_fit_is_independent_of_the_noise_scale(replay: Replay) -> None:
+    archive = fit_point_impostor(replay)
+    scaled = Replay(
+        meta={**replay.meta, "noise_std": 0.0005},
+        arrays=replay.arrays,
+    )
+    impostor = fit_point_impostor(scaled)
+    assert impostor.position == pytest.approx(archive.position, rel=1e-12, abs=0)
+    assert impostor.mass == pytest.approx(archive.mass, rel=1e-12, abs=0)
+    assert impostor.point_joint_gap == pytest.approx(
+        10.0 * archive.point_joint_gap, rel=1e-12, abs=0
+    )
+    assert impostor.twin_joint_gap == pytest.approx(
+        10.0 * archive.twin_joint_gap, rel=1e-12, abs=0
+    )
+    np.testing.assert_allclose(
+        impostor.point_gaps, 10.0 * archive.point_gaps, rtol=1e-12, atol=0
+    )
+    np.testing.assert_allclose(
+        impostor.twin_gaps, 10.0 * archive.twin_gaps, rtol=1e-12, atol=0
+    )
+
+
 def test_fit_on_shifted_clocks_recomputes_the_truth(replay: Replay) -> None:
     shifted = _shifted(replay, 0.5)
     impostor = fit_point_impostor(shifted)
@@ -433,49 +468,65 @@ def test_fit_refuses_an_inadmissible_start(replay: Replay) -> None:
 
 def test_fit_guards(replay: Replay, monkeypatch: pytest.MonkeyPatch) -> None:
     real_least_squares = _blob_figures.least_squares
+    real_polish = _blob_figures._polish_point_fit
     x_low, x_high = replay.meta["prior_ranges"][0]
 
-    def run_with(alter) -> str:
+    def run_with(alter, *, bypass_polish: bool = False) -> str:
         def wrapped(*args, **kwargs):
             result = real_least_squares(*args, **kwargs)
             alter(result)
             return result
 
         monkeypatch.setattr(_blob_figures, "least_squares", wrapped)
+        monkeypatch.setattr(
+            _blob_figures,
+            "_polish_point_fit",
+            (lambda _res, _jac, x: np.asarray(x, dtype=np.float64))
+            if bypass_polish
+            else real_polish,
+        )
         with pytest.raises(ValueError) as exc_info:
             fit_point_impostor(replay)
         return str(exc_info.value)
 
     cases = (
-        ("converge", lambda res: setattr(res, "success", False)),
-        ("optimality", lambda res: setattr(res, "optimality", 1e-4)),
+        ("did not converge", lambda res: setattr(res, "success", False), False),
         (
-            "position",
+            "fitted point-mass position",
             lambda res: setattr(res, "x", np.array([x_high, res.x[1]])),
+            True,
         ),
         (
-            "mass",
+            "fitted point-mass mass",
             lambda res: setattr(res, "x", np.array([res.x[0], 0.0])),
+            True,
         ),
         (
-            "gradient",
+            "gradient norm",
             lambda res: setattr(res, "x", np.array([res.x[0] + 1e-3, res.x[1]])),
+            True,
         ),
     )
     messages: list[str] = []
-    for expected_fragment, alter in cases:
-        message = run_with(alter)
+    for expected_fragment, alter, bypass_polish in cases:
+        message = run_with(alter, bypass_polish=bypass_polish)
         assert expected_fragment in message.lower()
         messages.append(message)
 
     assert len(set(messages)) == len(cases)
     assert (
-        "position"
-        in run_with(lambda res: setattr(res, "x", np.array([x_low, res.x[1]]))).lower()
+        "fitted point-mass position"
+        in run_with(
+            lambda res: setattr(res, "x", np.array([x_low, res.x[1]])),
+            bypass_polish=True,
+        ).lower()
     )
     assert (
-        "mass"
-        in run_with(lambda res: setattr(res, "x", np.array([res.x[0], -0.01]))).lower()
+        "fitted point-mass mass"
+        in run_with(
+            lambda res: setattr(res, "x", np.array([res.x[0], -0.01])),
+            bypass_polish=True,
+        ).lower()
     )
 
     def wrapped_strong_field(*args, **kwargs):
@@ -484,5 +535,10 @@ def test_fit_guards(replay: Replay, monkeypatch: pytest.MonkeyPatch) -> None:
         return result
 
     monkeypatch.setattr(_blob_figures, "least_squares", wrapped_strong_field)
+    monkeypatch.setattr(
+        _blob_figures,
+        "_polish_point_fit",
+        lambda _res, _jac, x: np.asarray(x, dtype=np.float64),
+    )
     with pytest.raises(PhysicsDomainError, match="weak-field"):
         fit_point_impostor(replay)

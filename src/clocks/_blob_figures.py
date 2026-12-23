@@ -1,7 +1,7 @@
 """Draw the density replay's twin profiles, point impostor, and final cloud."""
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import cast
 
@@ -28,7 +28,7 @@ RIDGE_SIZE = (7.5, 4.2)
 
 _POINT_FIT_TOL = 1e-14
 _POINT_GRAD_LIMIT = 1e-6
-_POINT_OPTIMALITY_LIMIT = 1e-5
+_POINT_POLISH_STEPS = 8
 
 
 @dataclass(frozen=True)
@@ -83,6 +83,34 @@ def _point_jacobian(
     return np.column_stack((d_x0, d_mass))
 
 
+def _polish_point_fit(
+    residuals: Callable[[NDArray[np.float64]], NDArray[np.float64]],
+    jacobian: Callable[[NDArray[np.float64]], NDArray[np.float64]],
+    x: NDArray[np.float64],
+) -> NDArray[np.float64]:
+    """Take up to 8 Gauss-Newton steps while strictly reducing max |J^T r|."""
+    current = np.asarray(x, dtype=np.float64).copy()
+    res = residuals(current)
+    jac = jacobian(current)
+    best_grad = float(np.max(np.abs(jac.T @ res)))
+    for _ in range(_POINT_POLISH_STEPS):
+        step = np.linalg.lstsq(jac, -res, rcond=None)[0]
+        candidate = current + step
+        try:
+            cand_res = residuals(candidate)
+            cand_jac = jacobian(candidate)
+        except ValueError:
+            break
+        cand_grad = float(np.max(np.abs(cand_jac.T @ cand_res)))
+        if not cand_grad < best_grad:
+            break
+        current = candidate
+        res = cand_res
+        jac = cand_jac
+        best_grad = cand_grad
+    return current
+
+
 def fit_point_impostor(replay: Replay) -> PointImpostor:
     """Fit a single point mass to the replay's noise-free Gaussian-blob rates."""
     clocks = clock_array_of(replay)
@@ -117,13 +145,9 @@ def fit_point_impostor(replay: Replay) -> PointImpostor:
     )
     if not result.success:
         raise ValueError(f"point-mass fit did not converge: {result.message}")
-    optimality = float(result.optimality)
-    if not optimality < _POINT_OPTIMALITY_LIMIT:
-        raise ValueError(
-            f"point-mass fit optimality {optimality!r} is not below "
-            f"{_POINT_OPTIMALITY_LIMIT:g}"
-        )
-    position, mass = float(result.x[0]), float(result.x[1])
+    # TRF's cost-based acceptance stalls on rounding noise; polish the gradient.
+    polished = _polish_point_fit(residuals, jacobian, result.x)
+    position, mass = float(polished[0]), float(polished[1])
     if not (x_low < position < x_high):
         raise ValueError(
             f"fitted point-mass position {position!r} is not strictly inside "
