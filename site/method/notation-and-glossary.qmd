@@ -112,9 +112,11 @@ averaging for time $\tau$.
   Metropolis-Hastings moves after resampling; accept/reject preserves the
   current tempered target
   ([The Particle Filter](the-particle-filter.qmd#sec-resampling)).
-- [**Effective sample size**]{#term-ess} — $1/\sum_i w_i^2$; how many
-  particles are meaningfully alive
-  ([The Particle Filter](the-particle-filter.qmd#sec-resampling)).
+- [**Effective sample size**]{#term-ess} — $1/\sum_i w_i^2$; how evenly the
+  weight is spread across the particles. Resampling resets it to $N$, and it
+  counts every copy of a duplicated particle separately, so it cannot see
+  duplicates; the distinct count from `estimate()` can
+  ([The Particle Filter](the-particle-filter.qmd#sec-diagnostics)).
 - [**Model comparison**]{#term-model-comparison} — running one filter per
   candidate mass count $K$ and comparing evidence
   ([How Many Masses?](../story/how-many-masses.qmd)).

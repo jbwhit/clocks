@@ -38,3 +38,22 @@ def test_current_prose_contract_scans_scripts_but_not_archives(tmp_path: Path) -
 
 def test_repository_current_prose_contract_is_clean() -> None:
     assert check_site_links._prose_claim_failures(_REPO_ROOT) == []
+
+
+def test_prose_contract_catches_line_wrapped_stale_claims(tmp_path: Path) -> None:
+    page = tmp_path / "site" / "method" / "page.qmd"
+    page.parent.mkdir(parents=True)
+    page.write_text(
+        "The filter chooses the largest next\nexponent.\n\n"
+        "All normalization is\n  done in log space.\n\n"
+        "ESS says how many particles are meaningfully\n  alive.\n",
+        encoding="utf-8",
+    )
+    assert check_site_links._prose_claim_failures(tmp_path) == [
+        "site/method/page.qmd: 'the largest next exponent' "
+        "(ESS need not be monotonic; the exponent meets the target)",
+        "site/method/page.qmd: 'all normalization is done in log space' "
+        "(weights are stored as binary64 between stages)",
+        "site/method/page.qmd: 'meaningfully alive' "
+        "(ESS measures how evenly weight is spread; it cannot see duplicates)",
+    ]

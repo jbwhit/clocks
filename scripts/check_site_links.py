@@ -61,6 +61,15 @@ FORBIDDEN_CURRENT_CLAIMS: dict[str, str] = {
     ),
     "deliberately deep in the relativistic " + "regime": "scenarios are weak-field",
     "_" + "cli": "demo entry points are packaged beneath clocks._demos",
+    "the largest " + "next exponent": (
+        "ESS need not be monotonic; the exponent meets the target"
+    ),
+    "all normalization is done " + "in log space": (
+        "weights are stored as binary64 between stages"
+    ),
+    "meaningfully " + "alive": (
+        "ESS measures how evenly weight is spread; it cannot see duplicates"
+    ),
 }
 # Claims matched only where no word character follows them: the old command
 # module's name is a prefix of current ones (clocks._clips, the _clip_* modules).
@@ -87,7 +96,7 @@ def _current_prose_files(root: Path = ROOT) -> list[Path]:
 def _prose_claim_failures(root: Path = ROOT) -> list[str]:
     failures: list[str] = []
     for path in _current_prose_files(root):
-        text = path.read_text(encoding="utf-8").casefold()
+        text = " ".join(path.read_text(encoding="utf-8").casefold().split())
         for claim, correction in FORBIDDEN_CURRENT_CLAIMS.items():
             if _claim_found(claim, text):
                 relative = path.relative_to(root)

@@ -40,8 +40,14 @@ simulate-then-infer round trip runs live on the site's
 [Getting Started](https://jbwhit.github.io/clocks/reproduce/getting-started.html)
 page, and the filter machinery is documented in
 [The Particle Filter](https://jbwhit.github.io/clocks/method/the-particle-filter.html).
-For accepted stages, exact subnormal weights are rounded nearest-even; a narrow
-near-normal strip can also change. Ordinary weights remain approximate. If the
+At each accepted stage, the rounding guarantee is relative to the binary64 log
+weights handed to the normalizer: exact subnormal weights are rounded
+nearest-even, and a narrow near-normal strip can also change. Ordinary weights
+remain approximate. The guarantee does not reach back past those log weights:
+summing squared residuals in binary64 can lose small differences between
+particles, and a weight rounded to zero cannot recover through later
+reweighting (see the numerical limits in the `clocks.inference` module
+docstring). If the
 strict precision cap cannot settle a required rounding decision,
 `ParticleFilter.update` raises `WeightRoundingUndecided` and rolls the update
 back. Do not blindly retry unchanged inputs; correct rounding does not promise

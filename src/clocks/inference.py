@@ -1,4 +1,27 @@
-"""Adaptive tempered resample-move SMC for static parameter inference."""
+"""Adaptive tempered resample-move SMC for static parameter inference.
+
+Numerical limits. Two binary64 effects are documented rather than fixed.
+
+Within one observation, a particle's log likelihood is a Gaussian
+normalizing term minus half the sum of its squared scaled residuals over the
+channels, and that sum is formed in binary64. A channel with a large squared
+residual can absorb smaller differences between particles in the other
+channels. How large depends on the difference: residuals of 1 and 1.2 noise
+widths in one channel become indistinguishable beside a common residual of
+1.5e8 in another; residuals of 0 and 2**-15 become indistinguishable beside
+one of 4096, though residuals of 1 and 1 + 2**-15 do not.
+
+Across observations, the filter state keeps binary64 linear weights. Each
+stage builds centered log weights, computes its log evidence increment with
+log-sum-exp, and normalizes back to binary64 weights. A weight rounded to
+zero cannot recover through later reweighting, even when later data would
+restore it in exact arithmetic; resampling draws only from the surviving
+particles. This needs no large residual: with five particles predicting 0
+and one predicting 4 at unit noise, at the default ESS target (0.8), the
+sixth weight reaches zero at the 93rd of 100 observations of 0, and 100
+observations of 4 do not bring it back. Carrying log weights in the state
+would remove this limit.
+"""
 
 from __future__ import annotations
 
@@ -96,13 +119,29 @@ def _validated_resampling_inputs(
     return weights_array / total, int(n_draws)
 
 
+def _cumulative_weights(weights: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Cumulative weights, exactly one from the last positive weight onward.
+
+    A sum that rounds below one before trailing zero weights leaves a gap
+    through which the largest legal draw selects a zero-weight particle.
+    Residual resampling inherits this through its systematic draw of the
+    fractional remainders, which can end in zeros even when every weight is
+    positive. The cap at one is defensive: it keeps the array sorted, as
+    ``searchsorted`` requires, when the sum rounds above one early. No legal
+    draw depends on it, since every entry at one or above exceeds every draw.
+    """
+    cumulative = np.minimum(np.cumsum(weights), 1.0)
+    last_positive = int(np.flatnonzero(weights)[-1])
+    cumulative[last_positive:] = 1.0
+    return cumulative
+
+
 def _systematic_indices(
     weights: NDArray[np.floating], n_draws: int, rng: np.random.Generator
 ) -> NDArray[np.intp]:
     """Draw source indices using systematic resampling."""
     weights_array, n_draws = _validated_resampling_inputs(weights, n_draws)
-    cumulative = np.cumsum(weights_array)
-    cumulative[-1] = 1.0
+    cumulative = _cumulative_weights(weights_array)
     positions = (rng.uniform() + np.arange(n_draws)) / n_draws
     positions = np.minimum(positions, _UNIT_INTERVAL_MAX)
     indices = np.searchsorted(cumulative, positions, side="right")
@@ -114,8 +153,7 @@ def _stratified_indices(
 ) -> NDArray[np.intp]:
     """Draw source indices using stratified resampling."""
     weights_array, n_draws = _validated_resampling_inputs(weights, n_draws)
-    cumulative = np.cumsum(weights_array)
-    cumulative[-1] = 1.0
+    cumulative = _cumulative_weights(weights_array)
     positions = (rng.uniform(size=n_draws) + np.arange(n_draws)) / n_draws
     positions = np.minimum(positions, _UNIT_INTERVAL_MAX)
     indices = np.searchsorted(cumulative, positions, side="right")
@@ -329,7 +367,8 @@ def _tempered_log_weights(
     particles. In floating point the two sides differ in the last bit, and at
     the underflow boundary that can be the difference between a weight of
     ``5e-324`` and one of zero, in either direction. A particle rounded to zero
-    there is gone for good, since resampling drops it.
+    there cannot recover through later reweighting, and resampling draws only
+    from the surviving particles (see the module docstring's numerical limits).
 
     Both tempering call sites go through here; a copy of this arithmetic that
     drifts out of step is precisely the defect this function exists to prevent.
@@ -368,7 +407,13 @@ def _next_beta(
     *,
     target_ess: float,
 ) -> float:
-    """Choose the largest next exponent whose importance weights meet ESS."""
+    """Choose an exponent at which the reweighted ESS meets the target.
+
+    The full step to 1 is taken when it meets the target; otherwise
+    bisection searches for a qualifying exponent and raises ``RuntimeError``
+    if it cannot make positive progress. ESS need not be monotonic in the
+    exponent, so the result is not necessarily the largest that qualifies.
+    """
     weights_array = np.asarray(weights, dtype=np.float64)
     likelihood = np.asarray(observation_log_likelihood, dtype=np.float64)
     if weights_array.shape != likelihood.shape or weights_array.ndim != 1:
@@ -403,6 +448,7 @@ class Estimate(TypedDict):
     mean: NDArray[np.floating]
     std: NDArray[np.floating]
     ess: float
+    distinct: int
 
 
 class ConvergenceInfo(TypedDict):
@@ -410,6 +456,7 @@ class ConvergenceInfo(TypedDict):
     per_param_std: NDArray[np.floating]
     per_param_converged: NDArray[np.bool_]
     ess: float
+    distinct: int
     estimates_stable: bool
 
 
@@ -809,6 +856,15 @@ class ParticleFilter:
         return self._state
 
     def estimate(self) -> Estimate:
+        """Weighted mean and standard deviation, ESS, and distinct particles.
+
+        ``ess`` is ``1 / sum(w**2)``. Resampling resets it to N and it counts
+        every copy of a duplicated particle separately, so it cannot see a
+        cloud collapsed onto a few hypotheses. ``distinct`` counts the
+        distinct particle rows, compared whole, that carry positive weight;
+        computing it sorts the weighted rows (``np.unique``), O(N log N) on
+        every call.
+        """
         particles = self._state.particles
         weights = self._state.weights
         mean = np.average(particles, weights=weights, axis=0)
@@ -817,6 +873,7 @@ class ParticleFilter:
             "mean": mean,
             "std": np.sqrt(variance),
             "ess": _effective_sample_size(weights),
+            "distinct": len(np.unique(particles[weights > 0], axis=0)),
         }
 
     def converged(
@@ -825,6 +882,12 @@ class ParticleFilter:
         window: int = 10,
         stability_threshold: float = 0.001,
     ) -> ConvergenceInfo:
+        """Report whether the cloud is concentrated and its mean is stable.
+
+        A concentration-and-stability heuristic, not a convergence proof: a
+        stable, fully collapsed cloud can also satisfy it. ``distinct`` is
+        reported alongside so a caller can see that case.
+        """
         estimate = self.estimate()
         per_param_std = estimate["std"]
         per_param_converged = per_param_std < std_threshold
@@ -843,6 +906,7 @@ class ParticleFilter:
             "per_param_std": per_param_std,
             "per_param_converged": per_param_converged,
             "ess": estimate["ess"],
+            "distinct": estimate["distinct"],
             "estimates_stable": stable,
         }
 
@@ -898,15 +962,30 @@ class ModelComparison:
             raise
 
     def evidence(self) -> ModelComparisonResult:
-        log_evidence = {k: pf.log_evidence for k, pf in self.filters.items()}
-        keys = list(self.filters)
+        """Each model's log evidence, and its posterior normalized in log space.
+
+        Raises ``ValueError`` if any log evidence is NaN or +inf, or none is
+        finite; ``estimate()`` without ``k`` therefore raises it too.
+        """
+        log_evidence = {k: float(pf.log_evidence) for k, pf in self.filters.items()}
+        values = list(log_evidence.values())
+        unusable = any(math.isnan(value) or value == math.inf for value in values)
+        if unusable or all(value == -math.inf for value in values):
+            raise ValueError(
+                "cannot compare models: every log evidence must be finite or -inf, "
+                f"with at least one finite; got {log_evidence}"
+            )
+        shift = max(value for value in values if math.isfinite(value))
         log_joint = np.array(
-            [log_evidence[k] + math.log(self.model_prior[k]) for k in keys]
+            [
+                (log_evidence[k] - shift) + math.log(self.model_prior[k])
+                for k in log_evidence
+            ]
         )
         log_norm = float(logsumexp(log_joint))
         posterior = {
             k: float(math.exp(value - log_norm))
-            for k, value in zip(keys, log_joint, strict=True)
+            for k, value in zip(log_evidence, log_joint, strict=True)
         }
         return {"log_evidence": log_evidence, "posterior": posterior}
 

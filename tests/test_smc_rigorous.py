@@ -3,6 +3,7 @@
 import copy
 import math
 import warnings
+from collections.abc import Sequence
 
 import numpy as np
 import pytest
@@ -19,7 +20,7 @@ from clocks.inference import (
     _next_beta,
     _normalize_log_weights,
 )
-from clocks.types import Observation
+from clocks.types import Observation, ParticleState
 
 
 def _normal_filter(seed: int, n_particles: int = 40_000) -> ParticleFilter:
@@ -431,7 +432,7 @@ def test_large_noise_update_uses_stable_scaled_residuals_without_warning() -> No
     np.testing.assert_allclose(state.weights, expected_weights)
 
 
-def test_next_beta_hits_target_ess_and_evidence_identity() -> None:
+def test_next_beta_hits_target_ess() -> None:
     weights = np.full(4, 0.25)
     log_likelihood = np.array([0.0, -2.0, -5.0, -9.0])
     next_beta = _next_beta(weights, log_likelihood, 0.0, target_ess=3.2)
@@ -440,9 +441,38 @@ def test_next_beta_hits_target_ess_and_evidence_identity() -> None:
 
     assert 0.0 < next_beta < 1.0
     assert 1.0 / np.sum(normalized**2) == pytest.approx(3.2, abs=1e-10)
-    assert log_increment == pytest.approx(
-        logsumexp(np.log(weights) + next_beta * log_likelihood), abs=1e-12
-    )
+
+
+_UNEVEN_START = np.array([1.0, 1.0, math.exp(-6.0)]) / (2.0 + math.exp(-6.0))
+
+
+def _reference_ess(
+    weights: np.ndarray, log_likelihood: np.ndarray, beta: float
+) -> float:
+    log_weights = np.log(weights) + beta * log_likelihood
+    probabilities = np.exp(log_weights - logsumexp(log_weights))
+    return float(1.0 / np.sum(probabilities**2))
+
+
+def test_next_beta_meets_the_target_where_ess_is_not_monotonic() -> None:
+    w = _UNEVEN_START
+    log_likelihood = np.array([-20.0, -8.0, 0.0])
+    # Premise: ESS 2.005, 1.271, 2.000, 1.266 at 0, 0.5, 0.75, 1.
+    assert _reference_ess(w, log_likelihood, 0.5) < 1.6
+    assert _reference_ess(w, log_likelihood, 0.75) >= 1.6
+    assert _reference_ess(w, log_likelihood, 1.0) < 1.6
+    beta = _next_beta(w, log_likelihood, 0.0, target_ess=1.6)
+    assert 0.0 < beta < 1.0
+    assert _reference_ess(w, log_likelihood, beta) == pytest.approx(1.6, abs=1e-9)
+
+
+def test_next_beta_takes_the_full_step_when_it_meets_the_target() -> None:
+    w = _UNEVEN_START
+    log_likelihood = np.array([-15.0, -6.0, 0.0])
+    assert _reference_ess(w, log_likelihood, 0.5) < 1.6  # premise: 1.123
+    assert _reference_ess(w, log_likelihood, 1.0) >= 1.6  # premise: 2.000
+    assert _next_beta(w, log_likelihood, 0.0, target_ess=1.6) == 1.0
+    # Bisection alone would return 0.12499.
 
 
 def test_one_stage_filter_evidence_equals_weighted_likelihood_average() -> None:
@@ -839,6 +869,143 @@ def test_model_comparison_combines_evidence_with_model_prior() -> None:
     assert result["posterior"] == pytest.approx({1: expected[0], 2: expected[1]})
 
 
+def _comparison_with_evidence(
+    log_evidence: Sequence[float], prior: Sequence[float] | None = None
+) -> ModelComparison:
+    def filter_with_evidence(value: float) -> ParticleFilter:
+        particle_filter = ParticleFilter(
+            2,
+            lambda rng, n: np.zeros((n, 1)),
+            lambda parameter: parameter,
+            1.0,
+            log_prior_density=lambda parameters: np.zeros(len(parameters)),
+        )
+        particle_filter.log_evidence = value
+        return particle_filter
+
+    return ModelComparison(
+        {k: filter_with_evidence(value) for k, value in enumerate(log_evidence, 1)},
+        model_prior=None if prior is None else dict(enumerate(prior, 1)),
+    )
+
+
+def test_model_posterior_returns_the_prior_for_equal_enormous_evidences() -> None:
+    comparison = _comparison_with_evidence((np.float64(-1e18), -1e18), (0.25, 0.75))
+
+    result = comparison.evidence()
+
+    assert result["posterior"] == pytest.approx({1: 0.25, 2: 0.75}, abs=1e-12)
+    assert sum(result["posterior"].values()) == pytest.approx(1.0, abs=1e-12)
+    assert result["log_evidence"] == {1: -1e18, 2: -1e18}
+    assert all(type(value) is float for value in result["log_evidence"].values())
+
+
+def test_model_posterior_depends_only_on_evidence_differences() -> None:
+    assert (-1e16 - 2.0) - (-1e16) == -2.0
+    expected = {1: 0.043164532979996256, 2: 0.9568354670200038}
+
+    large = _comparison_with_evidence((-1e16 - 2.0, -1e16), (0.25, 0.75)).evidence()
+    small = _comparison_with_evidence((-2.0, 0.0), (0.25, 0.75)).evidence()
+
+    assert large["posterior"] == pytest.approx(expected, abs=1e-12)
+    assert large["log_evidence"] == {1: -1e16 - 2.0, 2: -1e16}
+    assert small["posterior"] == pytest.approx(expected, abs=1e-12)
+
+
+def test_model_posterior_gives_an_impossible_model_exactly_zero() -> None:
+    comparison = _comparison_with_evidence(
+        (-math.inf, -1e18, -1e18), (0.5, 0.125, 0.375)
+    )
+
+    result = comparison.evidence()
+
+    posterior = result["posterior"]
+    assert posterior[1] == 0.0
+    assert posterior[2] == pytest.approx(0.25, abs=1e-12)
+    assert posterior[3] == pytest.approx(0.75, abs=1e-12)
+    assert sum(posterior.values()) == pytest.approx(1.0, abs=1e-12)
+    assert result["log_evidence"] == {1: -math.inf, 2: -1e18, 3: -1e18}
+
+
+def test_model_posterior_shifts_by_the_largest_evidence() -> None:
+    comparison = _comparison_with_evidence((0.0, 0.0, -1e18), (0.125, 0.375, 0.5))
+
+    result = comparison.evidence()
+
+    posterior = result["posterior"]
+    assert posterior[3] == 0.0
+    assert posterior[1] == pytest.approx(0.25, abs=1e-12)
+    assert posterior[2] == pytest.approx(0.75, abs=1e-12)
+    assert result["log_evidence"] == {1: 0.0, 2: 0.0, 3: -1e18}
+
+
+def test_model_posterior_normalizes_in_log_space_for_extreme_priors() -> None:
+    first = _comparison_with_evidence((0.0, -745.0), (5e-324, 1.0)).evidence()
+    second = _comparison_with_evidence((0.0, -746.0), (5e-324, 1.0)).evidence()
+
+    assert first["posterior"] == pytest.approx(
+        {1: 0.6364358988983844, 2: 0.36356410110155896}, rel=1e-9
+    )
+    assert second["posterior"] == pytest.approx(
+        {1: 0.8263430324888247, 2: 0.1736569675111634}, rel=1e-9
+    )
+
+
+def test_model_posterior_tolerates_evidences_spanning_the_float_range() -> None:
+    comparison = _comparison_with_evidence((-1e308, 1e308))
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        result = comparison.evidence()
+
+    assert result["posterior"] == {1: 0.0, 2: 1.0}
+
+
+def test_model_posterior_of_a_single_model() -> None:
+    assert _comparison_with_evidence((-5.0,)).evidence()["posterior"] == {1: 1.0}
+
+
+@pytest.mark.parametrize(
+    ("log_evidence", "shown"),
+    [
+        ((-math.inf, -math.inf), "{1: -inf, 2: -inf}"),
+        ((-1.0, math.nan), "{1: -1.0, 2: nan}"),
+        ((math.nan, -1.0), "{1: nan, 2: -1.0}"),
+        ((-1.0, math.inf), "{1: -1.0, 2: inf}"),
+        ((-math.inf,), "{1: -inf}"),
+    ],
+    ids=["all-minus-inf", "nan-second", "nan-first", "plus-inf", "single-minus-inf"],
+)
+def test_model_comparison_rejects_unusable_evidence(
+    log_evidence: tuple[float, ...], shown: str
+) -> None:
+    comparison = _comparison_with_evidence(log_evidence)
+
+    with pytest.raises(ValueError) as error:
+        comparison.evidence()
+
+    assert shown in str(error.value)
+
+
+def test_model_comparison_estimate_without_k_rejects_unusable_evidence() -> None:
+    comparison = _comparison_with_evidence((-1.0, math.nan))
+
+    with pytest.raises(ValueError, match="cannot compare models"):
+        comparison.estimate()
+
+
+def test_model_comparison_estimate_picks_the_highest_posterior_model() -> None:
+    comparison = _comparison_with_evidence((0.0, -1.0), (0.01, 0.99))
+    for k, particle_filter in comparison.filters.items():
+        particle_filter._state = ParticleState(
+            np.full((2, 1), float(k)), np.full(2, 0.5), 0
+        )
+
+    estimate = comparison.estimate()
+
+    assert estimate["mean"].tolist() == [2.0]
+
+
 def _assert_filter_matches_snapshot(
     particle_filter: ParticleFilter,
     *,
@@ -957,20 +1124,24 @@ def test_constant_unlikely_observation_keeps_equal_weights_and_finite_evidence()
     assert pf.last_diagnostics.tempering_stages == 1
 
 
-def _echolocation_style_filter() -> ParticleFilter:
-    """Two particles whose predictions differ by two noise widths, in one channel."""
+def _unit_noise_pair_filter() -> ParticleFilter:
+    """Two particles predicting (-1, 0) and (1, 0) at unit noise.
+
+    The inputs the second observation's symmetry depends on (the predictions and
+    that observation) are exactly representable.
+    """
 
     def forward_batch(particles: np.ndarray) -> np.ndarray:
         predictions = np.empty((len(particles), 2))
-        predictions[:, 0] = 1.0 + 1e-9 * particles[:, 0]
-        predictions[:, 1] = 1.0
+        predictions[:, 0] = particles[:, 0]
+        predictions[:, 1] = 0.0
         return predictions
 
     return ParticleFilter(
         2,
         lambda rng, n: np.array([[-1.0], [1.0]]),
         lambda params: forward_batch(np.atleast_2d(params))[0],
-        1e-9,
+        1.0,
         log_prior_density=lambda particles: np.zeros(len(particles)),
         forward_model_batch=forward_batch,
         ess_target=0.8,
@@ -979,28 +1150,34 @@ def _echolocation_style_filter() -> ParticleFilter:
 
 
 def test_huge_constant_log_likelihood_preserves_nonuniform_weights() -> None:
-    """A constant but enormous log likelihood must not erase prior weights.
+    """A likelihood equal across particles must not erase their prior weights.
 
-    The second observation misses one channel by 1.5e8 noise widths, so its log
-    likelihood is ``-1.125e16`` for *both* particles.  A likelihood that is
-    constant across particles leaves the posterior unchanged, yet
-    ``log(weights) + delta * likelihood`` quantizes the order-one
-    ``log(weights)`` away at that magnitude (the float spacing near 1e16 is
-    2.0) and collapses the particles toward equal weight.
+    The second observation misses both particles by exactly one noise width
+    in its first channel, in opposite directions, and by 1.5e8 noise widths
+    in its second, so its likelihood is exactly equal for the two particles
+    and exact Bayes leaves their weights where the first observation put
+    them. The shared log likelihood is about -1.125e16, where the float
+    spacing is 2.0, so ``log(weights) + delta * likelihood`` without
+    centering quantizes the order-one log weights away: with the centering
+    removed (``_centering_shift`` returning 0.0) the weights come back
+    0.5/0.5.
 
     ``test_constant_unlikely_observation_keeps_equal_weights_and_finite_evidence``
     cannot catch this: it starts from uniform weights, whose collapse is
     indistinguishable from the correct answer.
     """
-    pf = _echolocation_style_filter()
-
-    first = pf.update(Observation(np.array([1.0 + 0.2e-9, 1.0]), 0.0))
-    np.testing.assert_allclose(first.weights, [0.40131236, 0.59868764], rtol=1e-7)
+    pf = _unit_noise_pair_filter()
+    first = pf.update(Observation(np.array([0.2, 0.0]), 0.0))
+    expected_first = np.array([1.0, np.exp(0.4)]) / (1.0 + np.exp(0.4))
+    np.testing.assert_allclose(first.weights, expected_first, rtol=1e-12)
     evidence_after_first = pf.log_evidence
 
-    unlikely = Observation(np.array([1.0 + 0.2e-9, 1.0 + 0.15]), 1.0)
-    # Premise of the test: both particles are exactly this (un)likely, at a
-    # magnitude where one float step is 2.0.
+    unlikely = Observation(np.array([0.0, 1.5e8]), 1.0)
+    # Premises: the residuals are equal channel by channel, before squares
+    # are summed, and the summed likelihood is where one float step is 2.0.
+    residual = pf.forward_model_batch(pf.state.particles) - unlikely.rates
+    assert abs(residual[0, 0]) == abs(residual[1, 0]) == 1.0
+    assert residual[0, 1] == residual[1, 1] == -1.5e8
     shared = pf._observation_log_likelihood(pf.state.particles, unlikely)
     assert shared[0] == shared[1] < -1e16
 
@@ -1286,25 +1463,63 @@ def _weightless_prediction_filter(ess_target: float = 0.4) -> ParticleFilter:
 def test_zero_weight_particle_does_not_erase_the_survivors_weights() -> None:
     """The centering shift must come from particles that still carry weight.
 
-    A particle driven to zero weight keeps its log likelihood, and that
-    likelihood can still be the array maximum.  Centering on it leaves the
-    *surviving* particles' centered likelihoods enormous, so adding their
-    order-one log weights loses every bit of the prior information: two
-    particles that the first observation separated 0.599/0.401 come back out
-    of the second one at exactly 0.5/0.5.  Silently, at the time this was
-    found; the loud all-zero-weight failure that a later fix added now catches
-    the mutant, so the mutation raises rather than returning even weights.
+    The first observation misses particle 0 by 1e9 noise widths and separates
+    the survivors 0.599/0.401. The second misses particle 0 by (4e8, 1) and
+    both survivors by (6e8, 1), so particle 0's likelihood is the array
+    maximum and the survivors' likelihoods are exactly equal. In exact
+    arithmetic particle 0's relative weight after both observations is about
+    e**(-4e17): positive, but far below the smallest binary64 value, so its
+    correctly rounded weight is zero; and the survivors' ratio is unchanged.
+    The computed weights may differ from that by one ulp. Centering on every
+    particle instead of the weighted ones leaves the survivors' centered
+    likelihoods near -1e17, rounds their order-one log weights away, and
+    returns (0, 0.5, 0.5).
     """
     pf = _weightless_prediction_filter()
     first = pf.update(Observation([1e9, 0.8], 0.0))
     assert first.weights[0] == 0.0
     np.testing.assert_allclose(first.weights[1:], [0.59868766, 0.40131234], rtol=1e-6)
 
-    # The second observation is equally likely under both survivors, so it
-    # carries no information about them and must leave their ratio alone.
-    second = pf.update(Observation([0.0, 1.0], 1.0))
+    second_observation = Observation([4e8, 1.0], 1.0)
+    # Premises, before squares are summed: particle 0 misses by (4e8, 1) and
+    # both survivors by (6e8, 1), so particle 0 is the array maximum.
+    residual = np.abs(pf.state.particles - second_observation.rates)
+    np.testing.assert_array_equal(residual, [[4e8, 1.0], [6e8, 1.0], [6e8, 1.0]])
+    likelihood = pf._observation_log_likelihood(pf.state.particles, second_observation)
+    assert likelihood[1] == likelihood[2] < likelihood[0]
+    second = pf.update(second_observation)
     assert second.weights[0] == 0.0
     np.testing.assert_allclose(second.weights[1:], first.weights[1:], rtol=1e-12)
+
+
+def test_known_limitation_a_weight_rounded_to_zero_never_recovers() -> None:
+    """Binary64 linear weights between observations cannot revive a particle.
+
+    Five particles predict 0 and one predicts 4, at unit noise. After 100
+    observations of 0 and 100 of 4, exact Bayes restores equal weights. The
+    stored sixth weight instead reaches zero at observation 93 and stays
+    there, with no resampling and no residual above 4 noise widths. Carrying
+    log weights in the filter state would fix this and must change this test.
+    """
+    initial = np.array([[0.0]] * 5 + [[4.0]])
+    pf = ParticleFilter(
+        6,
+        lambda rng, n: initial.copy(),
+        lambda p: p,
+        1.0,
+        log_prior_density=lambda p: np.zeros(len(p)),
+        forward_model_batch=lambda p: p,
+        rng=np.random.default_rng(0),
+    )
+    sixth: list[float] = []
+    for index in range(200):
+        rate = 0.0 if index < 100 else 4.0
+        state = pf.update(Observation(np.array([rate]), float(index)))
+        assert pf.last_diagnostics.mh_proposals == 0  # never resampled
+        sixth.append(state.weights[5])
+    assert sixth[91] > 0.0  # observation 92 (measured: 4.575e-321)
+    assert all(weight == 0.0 for weight in sixth[92:])
+    np.testing.assert_allclose(pf.state.weights[:5], 0.2, rtol=1e-12)
 
 
 def test_tempering_keeps_a_zero_weight_particle_at_zero_without_nan() -> None:
