@@ -126,6 +126,8 @@ def solve(setup: Setup, guess: Sequence[float] = GUESS) -> MassConfig:
 def check_world(setup: Setup, world: MassConfig) -> None:
     """Raise ValueError at the first failing guard; return None if all pass."""
     xs = world.positions[:, 0]
+    if len(xs) != 3:
+        raise ValueError(f"the world does not have exactly three masses: {len(xs)}")
     if not np.all(np.diff(xs) > 0):
         raise ValueError(
             f"the world's positions are not ordered: {tuple(float(x) for x in xs)}"

@@ -154,6 +154,16 @@ def test_an_unordered_world_is_refused(world):
         check_world(SETUP, world)
 
 
+def test_a_world_without_exactly_three_masses_is_refused():
+    x = SHIPPED.world.positions[:, 0]
+    m = SHIPPED.world.masses
+    split = _world(
+        [x[0], x[1] - 1e-6, x[1] + 1e-6, x[2]], [m[0], m[1] / 2, m[1] / 2, m[2]]
+    )
+    with pytest.raises(ValueError, match="exactly three masses"):
+        check_world(SETUP, split)
+
+
 @pytest.mark.parametrize(
     "box",
     [
@@ -188,6 +198,18 @@ def test_a_residual_above_tolerance_is_refused(delta):
     assert diff.max() > 1e-12
     assert diff.mean() < 1e-12
     assert np.sum(diff > 1e-12) == 1
+    with pytest.raises(ValueError, match="rate residual"):
+        check_world(SETUP, world)
+
+
+def test_a_residual_at_only_the_fifth_clock_is_refused():
+    positions = SHIPPED.world.positions.copy()
+    positions[2, 0] += 3e-10
+    masses = SHIPPED.world.masses.copy()
+    masses[2] += 7e-13
+    world = MassConfig(positions, masses)
+    diff = np.abs(clock_rates(world, FIVE) - clock_rates(SETUP.truth, FIVE))
+    assert np.flatnonzero(diff > 1e-12).tolist() == [4]
     with pytest.raises(ValueError, match="rate residual"):
         check_world(SETUP, world)
 
@@ -457,7 +479,8 @@ def test_the_figure_has_two_panels_and_the_solved_coordinates(themed):
 def test_the_right_panel_plots_the_recomputed_signed_gaps(themed, name):
     imp = FIGURE_OBJECTS[name]
     fig, _ = themed(imp)
-    right = fig.axes[1]
+    left, right = fig.axes
+    assert list(one(left, "sixth-clock").get_xdata()) == [imp.setup.sixth]
     six = imp.setup.six_clocks()
     expected = (clock_rates(imp.world, six) - clock_rates(imp.setup.truth, six)) / (
         imp.setup.standard_error
@@ -571,8 +594,8 @@ def test_the_encoding_is_the_captions(themed, theme):
         assert {to_hex(c) for c in to_rgba_array(stems.get_colors())} == {
             to_hex(colour)
         }
-        pattern = stems.get_linestyle()[0][1]
-        assert (pattern is not None) == dashed
+        for _, pattern in stems.get_linestyle():
+            assert (pattern is not None) == dashed
         widths = np.atleast_1d(stems.get_linewidths())
         assert len(widths) in (1, len(stems.get_segments()))
         assert np.all(widths > 0)
