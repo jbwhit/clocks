@@ -560,7 +560,7 @@ def _density_integration_bounds(
         span = np.asarray(hi) - np.asarray(lo)
         endpoints = np.stack((np.asarray(lo), np.asarray(hi)), axis=-1)
         offsets = endpoints[..., np.newaxis] - clock_array.positions[:, 0]
-        distance_squared = offsets**2 + clock_array.track_offset**2
+        distance_squared = offsets**2 + np.square(np.float64(clock_array.track_offset))
     if (
         not np.all(np.isfinite(lo))
         or not np.all(np.isfinite(hi))

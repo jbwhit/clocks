@@ -964,6 +964,41 @@ class TestGaussianDensity:
             ):
                 clock_rates_density_gaussian_batch(params, self._make_clock_array())
 
+    @pytest.mark.parametrize(
+        ("params", "track_offset"),
+        [
+            ([0.0, 1.0, 0.01], 1.35e154),
+            ([0.0, 1.0, 1e150], 1e155),
+            ([0.0, 1e155, 0.01], 1e155),
+        ],
+        ids=["threshold-1.35e154", "large-offset-1e155", "scaled-1e155"],
+    )
+    def test_density_public_models_reject_overflowing_track_offset_without_warning(
+        self, params: list[float], track_offset: float
+    ) -> None:
+        """Overflowing ``track_offset`` must raise ``PhysicsDomainError``.
+
+        Python's ``float ** 2`` bypasses ``np.errstate`` and raised a bare
+        ``OverflowError`` from about ``1.35e154`` up in both public functions.
+        """
+        ca = ClockArray(positions=np.array([[0.0]]), track_offset=track_offset)
+        scalar_params = np.array(params, dtype=float)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            with pytest.raises(PhysicsDomainError, match="integration bounds"):
+                clock_rates_density_gaussian(scalar_params, ca)
+            with pytest.raises(PhysicsDomainError, match="integration bounds"):
+                clock_rates_density_gaussian_batch(scalar_params[np.newaxis], ca)
+
+    def test_density_public_models_keep_collapsed_bounds_rejected(self) -> None:
+        """Fixing the ``OverflowError`` must not widen the accepted bounds domain."""
+        ca = ClockArray(positions=np.array([[0.0]]), track_offset=1.0)
+        params = np.array([1.5, 1e-18, 0.01])
+        with pytest.raises(PhysicsDomainError, match="integration bounds"):
+            clock_rates_density_gaussian(params, ca)
+        with pytest.raises(PhysicsDomainError, match="integration bounds"):
+            clock_rates_density_gaussian_batch(params[np.newaxis], ca)
+
     def test_asinh_ratio_asymptotic_branch_matches_logarithmic_formula(self) -> None:
         """Overflowing ratios must use ``sign(d) * (log(2) + log|d| - log(h))``.
 
