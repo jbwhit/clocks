@@ -383,7 +383,13 @@ def _next_beta(
     *,
     target_ess: float,
 ) -> float:
-    """Choose the largest next exponent whose importance weights meet ESS."""
+    """Choose an exponent at which the reweighted ESS meets the target.
+
+    The full step to 1 is taken when it meets the target; otherwise
+    bisection searches for a qualifying exponent and raises ``RuntimeError``
+    if it cannot make positive progress. ESS need not be monotonic in the
+    exponent, so the result is not necessarily the largest that qualifies.
+    """
     weights_array = np.asarray(weights, dtype=np.float64)
     likelihood = np.asarray(observation_log_likelihood, dtype=np.float64)
     if weights_array.shape != likelihood.shape or weights_array.ndim != 1:
@@ -913,6 +919,11 @@ class ModelComparison:
             raise
 
     def evidence(self) -> ModelComparisonResult:
+        """Each model's log evidence and posterior probability (log-space).
+
+        Raises ``ValueError`` if any log evidence is NaN or +inf, or none is
+        finite; ``estimate()`` without ``k`` therefore raises it too.
+        """
         log_evidence = {k: float(pf.log_evidence) for k, pf in self.filters.items()}
         values = list(log_evidence.values())
         unusable = any(math.isnan(value) or value == math.inf for value in values)

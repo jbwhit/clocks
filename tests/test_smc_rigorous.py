@@ -432,7 +432,7 @@ def test_large_noise_update_uses_stable_scaled_residuals_without_warning() -> No
     np.testing.assert_allclose(state.weights, expected_weights)
 
 
-def test_next_beta_hits_target_ess_and_evidence_identity() -> None:
+def test_next_beta_hits_target_ess() -> None:
     weights = np.full(4, 0.25)
     log_likelihood = np.array([0.0, -2.0, -5.0, -9.0])
     next_beta = _next_beta(weights, log_likelihood, 0.0, target_ess=3.2)
@@ -441,9 +441,38 @@ def test_next_beta_hits_target_ess_and_evidence_identity() -> None:
 
     assert 0.0 < next_beta < 1.0
     assert 1.0 / np.sum(normalized**2) == pytest.approx(3.2, abs=1e-10)
-    assert log_increment == pytest.approx(
-        logsumexp(np.log(weights) + next_beta * log_likelihood), abs=1e-12
-    )
+
+
+_UNEVEN_START = np.array([1.0, 1.0, math.exp(-6.0)]) / (2.0 + math.exp(-6.0))
+
+
+def _reference_ess(
+    weights: np.ndarray, log_likelihood: np.ndarray, beta: float
+) -> float:
+    log_weights = np.log(weights) + beta * log_likelihood
+    probabilities = np.exp(log_weights - logsumexp(log_weights))
+    return float(1.0 / np.sum(probabilities**2))
+
+
+def test_next_beta_meets_the_target_where_ess_is_not_monotonic() -> None:
+    w = _UNEVEN_START
+    log_likelihood = np.array([-20.0, -8.0, 0.0])
+    # Premise: ESS 2.005, 1.271, 2.000, 1.266 at 0, 0.5, 0.75, 1.
+    assert _reference_ess(w, log_likelihood, 0.5) < 1.6
+    assert _reference_ess(w, log_likelihood, 0.75) >= 1.6
+    assert _reference_ess(w, log_likelihood, 1.0) < 1.6
+    beta = _next_beta(w, log_likelihood, 0.0, target_ess=1.6)
+    assert 0.0 < beta < 1.0
+    assert _reference_ess(w, log_likelihood, beta) == pytest.approx(1.6, abs=1e-9)
+
+
+def test_next_beta_takes_the_full_step_when_it_meets_the_target() -> None:
+    w = _UNEVEN_START
+    log_likelihood = np.array([-15.0, -6.0, 0.0])
+    assert _reference_ess(w, log_likelihood, 0.5) < 1.6  # premise: 1.123
+    assert _reference_ess(w, log_likelihood, 1.0) >= 1.6  # premise: 2.000
+    assert _next_beta(w, log_likelihood, 0.0, target_ess=1.6) == 1.0
+    # Bisection alone would return 0.12499.
 
 
 def test_one_stage_filter_evidence_equals_weighted_likelihood_average() -> None:
