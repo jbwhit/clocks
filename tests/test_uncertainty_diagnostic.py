@@ -372,6 +372,17 @@ def _swap_first_two(doc: dict) -> None:
     doc["cases"][0], doc["cases"][1] = doc["cases"][1], doc["cases"][0]
 
 
+def _negate_std_y(doc: dict) -> None:
+    case = doc["cases"][0]
+    case["std"][1] = -case["std"][1]
+    truth_case = MANIFEST["cases"][0]
+    truth = (*truth_case["position"], truth_case["mass"])
+    case["covered_3sigma"] = all(
+        abs(m - t) <= 3.0 * s
+        for m, t, s in zip(case["mean"], truth, case["std"], strict=True)
+    )
+
+
 def _bump_pos_std(doc: dict) -> None:
     std = doc["cases"][0]["std"]
     doc["cases"][0]["pos_std"] = math.hypot(*std[:3]) * (1.0 + 1e-9)
@@ -380,11 +391,13 @@ def _bump_pos_std(doc: dict) -> None:
 def _invert_radial(doc: dict) -> None:
     case = doc["cases"][0]
     case["radial_95_lower"] = case["radial_95_upper"] + 0.1
+    case["radial_95_covered"] = False
 
 
 def _invert_marginal(doc: dict) -> None:
     case = doc["cases"][0]
     case["marginal_95_lower"][1] = case["marginal_95_upper"][1] + 0.1
+    case["marginal_95_covered"][1] = False
 
 
 def _diagnostic_nonzero_mean(doc: dict) -> None:
@@ -433,6 +446,19 @@ def _repro_duplicate_index() -> dict:
 
 _BASE_DIAGNOSTIC = diagnostic_document()
 
+
+@pytest.mark.parametrize(
+    "ess",
+    [6000.000000000001, 6000.0 + 1e-9],
+    ids=["uniform-weights-rounding", "exact-upper-tolerance"],
+)
+def test_loader_accepts_ess_within_upper_tolerance(ess: float) -> None:
+    doc = copy.deepcopy(_BASE_DIAGNOSTIC)
+    doc["cases"][0]["ess"] = ess
+    loaded = load_uncertainty_diagnostic(encode(doc), MANIFEST, RELEASE_BYTES)
+    assert loaded.cases[0].ess == ess
+
+
 _LOADER_REFUSALS: list[tuple[str, Callable[[], bytes], str]] = [
     (
         "duplicate-key",
@@ -445,7 +471,7 @@ _LOADER_REFUSALS: list[tuple[str, Callable[[], bytes], str]] = [
             )
             .encode("utf-8")
         ),
-        "duplicate",
+        "duplicate key",
     ),
     (
         "nan-constant",
@@ -454,7 +480,7 @@ _LOADER_REFUSALS: list[tuple[str, Callable[[], bytes], str]] = [
             .replace(repr(_BASE_DIAGNOSTIC["cases"][0]["mean"][0]), "NaN", 1)
             .encode("utf-8")
         ),
-        "NaN",
+        "non-finite constant NaN",
     ),
     (
         "infinity-constant",
@@ -463,21 +489,21 @@ _LOADER_REFUSALS: list[tuple[str, Callable[[], bytes], str]] = [
             .replace(repr(_BASE_DIAGNOSTIC["cases"][0]["mean"][0]), "Infinity", 1)
             .encode("utf-8")
         ),
-        "Infinity",
+        "non-finite constant Infinity",
     ),
     ("invalid-json", lambda: b"{", "invalid JSON"),
-    ("non-object-top-level", lambda: b"[]", "object"),
+    ("non-object-top-level", lambda: b"[]", "diagnostic must be an object"),
     (
         "extra-top-key",
         lambda: encode({**copy.deepcopy(_BASE_DIAGNOSTIC), "extra": 1}),
-        "unknown",
+        r"diagnostic has unknown fields: \['extra'\]",
     ),
     (
         "missing-top-key",
         lambda: encode(
             {k: v for k, v in copy.deepcopy(_BASE_DIAGNOSTIC).items() if k != "status"}
         ),
-        "missing",
+        r"diagnostic is missing fields: \['status'\]",
     ),
 ]
 
@@ -494,91 +520,192 @@ def _from_edit(
 
 
 _DOC_EDIT_REFUSALS: list[tuple[str, Callable[[dict], None], str]] = [
-    ("extra-case-key", _set(["cases", 0, "extra"], 1), "unknown"),
-    ("missing-case-key", _drop(["cases", 0, "ess"]), "missing"),
-    ("case-index-bool", _set(["cases", 1, "case_index"], True), "case_index"),
-    ("mean-0-int", _set(["cases", 0, "mean", 0], 1), "mean"),
-    ("schema-version-2", _set(["schema_version"], 2), "schema_version"),
-    ("study-version-2", _set(["study_version"], 2), "study_version"),
-    ("wrong-study", _set(["study"], "echolocation_population"), "study"),
-    ("status-release", _set(["status"], "release"), "status"),
+    (
+        "extra-case-key",
+        _set(["cases", 0, "extra"], 1),
+        r"cases\[0\] has unknown fields: \['extra'\]",
+    ),
+    (
+        "missing-case-key",
+        _drop(["cases", 0, "ess"]),
+        r"cases\[0\] is missing fields: \['ess'\]",
+    ),
+    (
+        "case-index-bool",
+        _set(["cases", 1, "case_index"], True),
+        r"cases\[1\]\.case_index must be an integer",
+    ),
+    (
+        "mean-0-int",
+        _set(["cases", 0, "mean", 0], 1),
+        r"cases\[0\]\.mean\[0\] must be a finite number",
+    ),
+    (
+        "schema-version-2",
+        _set(["schema_version"], 2),
+        "schema_version must be 1, got 2",
+    ),
+    (
+        "study-version-2",
+        _set(["study_version"], 2),
+        "study_version must be 1, got 2",
+    ),
+    (
+        "wrong-study",
+        _set(["study"], "echolocation_population"),
+        "study must be 'echolocation_population_uncertainty_diagnostic'",
+    ),
+    ("status-release", _set(["status"], "release"), "status must be one of"),
     (
         "revision-short",
         _set(["generating_revision"], "a" * 39),
-        "generating_revision",
+        "generating_revision must be 40 lowercase hex characters",
     ),
     (
         "revision-long",
         _set(["generating_revision"], "a" * 41),
-        "generating_revision",
+        "generating_revision must be 40 lowercase hex characters",
     ),
     (
         "revision-uppercase",
         _set(["generating_revision"], "A" * 40),
-        "generating_revision",
+        "generating_revision must be 40 lowercase hex characters",
     ),
     (
         "controls-changed",
         _set(["controls", "n_particles"], 5999),
-        "n_particles",
+        r"controls\.n_particles must be 6000, got 5999",
     ),
     (
         "diagnostic-max-mean-diff-subnormal",
         _set(["max_mean_diff_vs_release"], 5e-324),
-        "max_mean_diff_vs_release",
+        "max_mean_diff_vs_release must be 0.0 in a diagnostic",
     ),
     (
         "diagnostic-nonzero-mean-diff",
         _diagnostic_nonzero_mean,
-        "max_mean_diff_vs_release",
+        "max_mean_diff_vs_release must be 0.0 in a diagnostic",
     ),
-    ("diagnostic-383-cases", lambda d: d["cases"].pop(), "384"),
-    ("diagnostic-out-of-order", _swap_first_two, "case_index"),
-    ("mean-mass-zero", _set(["cases", 0, "mean", 3], 0.0), "mean"),
-    ("mean-mass-negative-zero", _set(["cases", 0, "mean", 3], -0.0), "mean"),
-    ("mean-mass-negative", _set(["cases", 0, "mean", 3], -0.01), "mean"),
-    ("negative-std", _set(["cases", 0, "std", 1], -0.01), "std"),
-    ("pos-std-outside-tolerance", _bump_pos_std, "pos_std"),
+    (
+        "diagnostic-383-cases",
+        lambda d: d["cases"].pop(),
+        "cases must hold 384 entries, got 383",
+    ),
+    (
+        "diagnostic-out-of-order",
+        _swap_first_two,
+        r"cases\[0\]\.case_index must be 0, got 1",
+    ),
+    (
+        "mean-mass-zero",
+        _set(["cases", 0, "mean", 3], 0.0),
+        r"cases\[0\]\.mean\[3\] \(the mass\) must be positive",
+    ),
+    (
+        "mean-mass-negative-zero",
+        _set(["cases", 0, "mean", 3], -0.0),
+        r"cases\[0\]\.mean\[3\] \(the mass\) must be positive",
+    ),
+    (
+        "mean-mass-negative",
+        _set(["cases", 0, "mean", 3], -0.01),
+        r"cases\[0\]\.mean\[3\] \(the mass\) must be positive",
+    ),
+    (
+        "negative-std",
+        _negate_std_y,
+        r"cases\[0\]\.std\[1\] must be nonnegative",
+    ),
+    (
+        "pos-std-outside-tolerance",
+        _bump_pos_std,
+        r"cases\[0\]\.pos_std must match hypot\(\*std\[:3\]\)",
+    ),
     (
         "mass-std-mismatch",
         lambda d: d["cases"][0].update(mass_std=d["cases"][0]["std"][3] + 1e-6),
-        "mass_std",
+        r"cases\[0\]\.mass_std must equal std\[3\]",
     ),
-    ("radial-lower-gt-upper", _invert_radial, "radial_95"),
-    ("radial-lower-negative", _set(["cases", 0, "radial_95_lower"], -0.1), "radial_95"),
-    ("marginal-lower-gt-upper", _invert_marginal, "marginal_95"),
+    (
+        "radial-lower-gt-upper",
+        _invert_radial,
+        r"cases\[0\]\.radial_95_lower .* must not exceed radial_95_upper",
+    ),
+    (
+        "radial-lower-negative",
+        _set(["cases", 0, "radial_95_lower"], -0.1),
+        r"cases\[0\]\.radial_95_lower must be nonnegative",
+    ),
+    (
+        "marginal-lower-gt-upper",
+        _invert_marginal,
+        r"cases\[0\]\.marginal_95_lower\[1\] .* must not exceed marginal_95_upper\[1\]",
+    ),
     (
         "flip-radial-covered",
         _flip(["cases", 0, "radial_95_covered"]),
-        "radial_95_covered",
+        r"cases\[0\]\.radial_95_covered must be True, got False",
     ),
     (
         "flip-marginal-0",
         _flip(["cases", 0, "marginal_95_covered", 0]),
-        "marginal_95_covered",
+        r"cases\[0\]\.marginal_95_covered must be \[True, True, True, True\]",
     ),
     (
         "flip-marginal-1",
         _flip(["cases", 0, "marginal_95_covered", 1]),
-        "marginal_95_covered",
+        r"cases\[0\]\.marginal_95_covered must be \[True, True, True, True\]",
     ),
     (
         "flip-marginal-2",
         _flip(["cases", 0, "marginal_95_covered", 2]),
-        "marginal_95_covered",
+        r"cases\[0\]\.marginal_95_covered must be \[True, True, True, True\]",
     ),
     (
         "flip-marginal-3",
         _flip(["cases", 0, "marginal_95_covered", 3]),
-        "marginal_95_covered",
+        r"cases\[0\]\.marginal_95_covered must be \[True, True, True, True\]",
     ),
-    ("flip-3sigma", _flip(["cases", 0, "covered_3sigma"]), "covered_3sigma"),
-    ("ess-zero-float", _set(["cases", 0, "ess"], 0.0), "ess"),
-    ("ess-zero-int", _set(["cases", 0, "ess"], 0), "ess"),
-    ("ess-above-n-particles", _set(["cases", 0, "ess"], 6000.1), "ess"),
-    ("distinct-zero", _set(["cases", 0, "distinct"], 0), "distinct"),
-    ("distinct-6001", _set(["cases", 0, "distinct"], 6001), "distinct"),
-    ("distinct-bool", _set(["cases", 0, "distinct"], True), "distinct"),
+    (
+        "flip-3sigma",
+        _flip(["cases", 0, "covered_3sigma"]),
+        r"cases\[0\]\.covered_3sigma must be True, got False",
+    ),
+    (
+        "ess-zero-float",
+        _set(["cases", 0, "ess"], 0.0),
+        r"cases\[0\]\.ess must lie in \(0, 6000 \+ 1e-09\]",
+    ),
+    (
+        "ess-zero-int",
+        _set(["cases", 0, "ess"], 0),
+        r"cases\[0\]\.ess must be a finite number",
+    ),
+    (
+        "ess-above-upper-tolerance",
+        _set(["cases", 0, "ess"], math.nextafter(6000.0 + 1e-9, math.inf)),
+        r"cases\[0\]\.ess must lie in \(0, 6000 \+ 1e-09\]",
+    ),
+    (
+        "ess-above-n-particles",
+        _set(["cases", 0, "ess"], 6000.1),
+        r"cases\[0\]\.ess must lie in \(0, 6000 \+ 1e-09\]",
+    ),
+    (
+        "distinct-zero",
+        _set(["cases", 0, "distinct"], 0),
+        r"cases\[0\]\.distinct must lie in \[1, 6000\]",
+    ),
+    (
+        "distinct-6001",
+        _set(["cases", 0, "distinct"], 6001),
+        r"cases\[0\]\.distinct must lie in \[1, 6000\]",
+    ),
+    (
+        "distinct-bool",
+        _set(["cases", 0, "distinct"], True),
+        r"cases\[0\]\.distinct must be an integer",
+    ),
 ]
 
 _ALL_LOADER_REFUSALS: list[tuple[str, Callable[[], bytes], str]] = [
@@ -587,27 +714,27 @@ _ALL_LOADER_REFUSALS: list[tuple[str, Callable[[], bytes], str]] = [
     (
         "reproduction-mismatched-diff",
         lambda: encode(_repro_mismatched_diff()),
-        "max_mean_diff_vs_release",
+        "max_mean_diff_vs_release must equal recomputed",
     ),
     (
         "reproduction-ulp-mismatched-diff",
         lambda: encode(_repro_ulp_mismatched_diff()),
-        "max_mean_diff_vs_release",
+        "max_mean_diff_vs_release must equal recomputed",
     ),
     (
         "reproduction-empty-subset",
         lambda: encode(diagnostic_document(status="reproduction", cases=[])),
-        "empty",
+        "cases must not be empty in a reproduction",
     ),
     (
         "reproduction-unsorted-subset",
         lambda: encode(_repro_unsorted()),
-        "out of order",
+        r"cases\[1\]\.case_index is out of order or duplicated",
     ),
     (
         "reproduction-duplicate-index",
         lambda: encode(_repro_duplicate_index()),
-        "out of order",
+        r"cases\[1\]\.case_index is out of order or duplicated",
     ),
 ]
 
@@ -626,57 +753,57 @@ _PROVENANCE_MUTATIONS: list[tuple[str, Callable[[dict], None], str]] = [
     (
         "raw-manifest-digest",
         _set(["manifest_semantic_sha256"], _RAW_MANIFEST_SHA256),
-        "manifest_semantic_sha256",
+        "manifest_semantic_sha256 must be",
     ),
     (
         "wrong-release-sha256",
         _set(["release_sha256"], "0" * 64),
-        "release_sha256",
+        "release_sha256 must equal",
     ),
     (
         "uppercase-release-sha256",
         _set(["release_sha256"], RELEASE_SHA256.upper()),
-        "release_sha256",
+        "release_sha256 must be 64 lowercase hex characters",
     ),
     (
         "env-python-path",
         _set(["environment", "python"], "/usr/bin/python3"),
-        "environment.python",
+        r"environment\.python does not match the allowed format",
     ),
     (
         "env-python-local-suffix",
         _set(["environment", "python"], "3.12.1+alice"),
-        "environment.python",
+        r"environment\.python does not match the allowed format",
     ),
     (
         "env-user-at-host",
         _set(["environment", "os"], "user@host"),
-        "environment.os",
+        r"environment\.os does not match the allowed format",
     ),
     (
         "env-os-release-hostname",
         _set(["environment", "os_release"], "6.10-workstation.local"),
-        "environment.os_release",
+        r"environment\.os_release does not match the allowed format",
     ),
     (
         "env-os-release-username",
         _set(["environment", "os_release"], "6.8.0-1017-alice"),
-        "environment.os_release",
+        r"environment\.os_release does not match the allowed format",
     ),
     (
         "env-machine-hostname",
         _set(["environment", "machine"], "my-mac.local"),
-        "environment.machine",
+        r"environment\.machine does not match the allowed format",
     ),
     (
         "env-os-lowercase",
         _set(["environment", "os"], "darwin"),
-        "environment.os",
+        r"environment\.os does not match the allowed format",
     ),
     (
         "env-seventh-key",
         _set(["environment", "hostname"], "workstation"),
-        "unknown",
+        r"environment has unknown fields: \['hostname'\]",
     ),
 ]
 

@@ -45,6 +45,14 @@ _VALID_STATUSES = {"diagnostic", "reproduction"}
 
 _QUANTILE_LOWER = 0.025
 _QUANTILE_UPPER = 0.975
+if not (
+    math.isclose(_QUANTILE_LOWER, (1.0 - COVERAGE_LEVEL) / 2.0, rel_tol=1e-12)
+    and math.isclose(_QUANTILE_UPPER, (1.0 + COVERAGE_LEVEL) / 2.0, rel_tol=1e-12)
+):
+    raise ValueError(
+        "quantile constants must match COVERAGE_LEVEL "
+        f"({COVERAGE_LEVEL!r}), got ({_QUANTILE_LOWER!r}, {_QUANTILE_UPPER!r})"
+    )
 _POS_STD_REL_TOL = 1e-12
 _POS_STD_ABS_TOL = 1e-15
 _ESS_UPPER_TOL = 1e-9
@@ -165,6 +173,8 @@ class MassSplit(NamedTuple):
 
 def _radial_norms(positions: NDArray[np.float64]) -> NDArray[np.float64]:
     """Euclidean norms via NumPy's ``axis=-1`` ufunc path."""
+    # Particles and truth share np.linalg.norm on purpose; _scenarios.py uses math.hypot
+    # for truth radius, which can differ by 1 ULP and flip a flag in Task 10's rerun.
     return np.linalg.norm(positions, axis=-1)
 
 
