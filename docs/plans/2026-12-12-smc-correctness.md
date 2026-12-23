@@ -1262,7 +1262,7 @@ that once, for information; it does not gate the merge.
 
 ## Mutation acceptance
 
-Mutation acceptance run at `1f5df085fcf11e82dfe3f18659409f09451b7540`: 27 of 27 KILLED.
+Mutation acceptance run at `e8930c23438e0ea84c4df5545f43cb587551aa6f`: 27 of 27 KILLED.
 Both baselines passed with 810 testcases.
 
 | # | Mutant | Verdict | Failed | Failed tests |
@@ -1295,4 +1295,5 @@ Both baselines passed with 810 testcases.
 | 27 | no whitespace folding | KILLED | 1 | test_prose_contract_catches_line_wrapped_stale_claims |
 | 28 | searchsorted left | KILLED | 2 | test_single_positive_weight_is_always_selected[zero-_systematic_indices], test_residual_fraction_draw_at_zero_skips_a_zero_fraction |
 
-The per-mutant logs and junit files were written to `<scratchpad>/smc-mutants`.
+The per-mutant logs and junit files were written to `<scratchpad>/smc-mutants-r2`.
+Negative control: a docstring-only mutant was reported SURVIVED (exit 1), and with a one-second mutant timeout NO RESULT (exit 1).
