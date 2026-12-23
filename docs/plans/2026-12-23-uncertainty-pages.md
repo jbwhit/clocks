@@ -48,7 +48,7 @@ Revision 2 fixes every finding of Codex's plan round 1 on `b50ce52` (NOT SOUND: 
 ## Plan decisions (the design is silent)
 
 - **D1: the rerun record.** The verifier's 384-case rerun script and its output go under `docs/audits/2026-12-23-uncertainty-rerun/`. That directory is excluded from ruff and is a historical prefix.
-  - The script is kept verbatim except that its two absolute path constants become `sys.argv[2]`/`[3]`. The output is kept byte for byte, with SHA-256 `a90d4723f2a66b9be849105a16d90f265dc363c9529ffcc1d8a67803c99d71fc`.
+  - The script is kept verbatim except that its two absolute path constants `OUT` and `REPO` become `Path(sys.argv[2])` and `Path(sys.argv[3])`, with the usage `uv run docs/audits/2026-12-23-uncertainty-rerun/rerun.py population <out-dir> <repo>` in its docstring. The output is kept byte for byte, with SHA-256 `a90d4723f2a66b9be849105a16d90f265dc363c9529ffcc1d8a67803c99d71fc`.
   - Its independence is partial. The verifier ran the filter and assembled the diagnostics before this implementation existed, normalising the weights before `_weighted_quantile`. It shares the library's filter and `_weighted_quantile`, so it cannot validate that algorithm; Task 7's analytic fixture does that.
   - A tested `scripts/compare_uncertainty_rerun.py` performs design step 3.
 - **D2: the final rebase onto PR #41.** O1 rebases onto `main` after PR #41 merges and is the last rebase. If #41 is still open when Task 10 is done, stop and wait.
@@ -127,7 +127,7 @@ Spec: the design's "Section 1".
 **Tests:**
 
 - **Existing tests to update.**
-  - `test_case_errors_by_hand` (around lines 85-95): drop `abs`. Case 0's signed error is `-0.01845464` (`rel=1e-12`).
+  - `test_case_errors_by_hand` (around lines 85-95): remove `abs` from its independent `expected_distance` calculation and keep its `rtol=1e-12, atol=0`. Do not assert a rounded literal (case 0 is about −0.018455, for orientation only).
   - `test_reach_figure_draws_every_case_and_band`: the distance ylabel becomes `"signed distance error (fraction of true)"`.
   - Audit every figure fixture for zero angles, and fix the fixture, never the guard.
 - **`test_distance_sentence`.** It equals design quote "Updated `distance_sentence`". The same test pins the unchanged `direction_sentence` whole: `"… brackets: 0.5° (0.4–0.9°); 0.9° (0.5–1.6°); 1.5° (0.9–2.5°); 2.3° (1.5–3.8°); 4.3° (2.5–6.7°); 6.7° (4.7–11.7°)."` Together they pin all six bands' IQRs (disposition #12).
@@ -297,6 +297,8 @@ Spec: the design's "Could a point mass pass for this blob?", item 1, and the pag
 
 **Implementation:** the design's solver, from `(truth_position, truth_mass)`, with `xtol=ftol=gtol=1e-14`.
 
+**Extra step:** put the archive and `+0.5` guard values (`max |J^T r|`, `optimality`) in the commit body; they are about `2.25e-9`/`1.46e-8` and `1.41e-8`/`1.39e-7`. O1 posts its before and after captures on PR #40.
+
 **Focused command:** `uv run --frozen pytest -q tests/test_blob_figures.py`.
 
 **Commit:** "Fit a point mass to the density demo's noise-free rates".
@@ -393,6 +395,7 @@ Spec: the design's "The new diagnostic asset".
   | `(2.5, 0, 0, 0.045)` | `(True, [T,T,T,T], True)` | same |
   | `(1.5, 0, 0, 0.03)` | `(False, [F,T,T,F], True)`: a 3σ pass with a 95% miss | `(True, [T,T,T,T], True)`, so the test fails |
   | `(2.5, 0, 0.1, 0.045)` | `(True, [T,T,F,T], False)` | — |
+  Assert every returned field against these numbers. Assert that `weights * 7` gives identical bounds and flags.
 - **`test_cloud_diagnostics_coverage_is_inclusive`.** A truth equal to a bound counts as covered.
 - **`test_run_diagnostic_case_validates_inputs`.** A negative seed, an interior truth and a non-positive mass each raise before `build_echolocation_filter` is called (monkeypatched to fail if called).
 - **`test_importing_the_module_loads_no_matplotlib`.** A subprocess `[sys.executable, "-c", "import sys, clocks._uncertainty_diagnostic; assert 'matplotlib' not in sys.modules"]` exits 0.
@@ -461,6 +464,7 @@ Spec: the design's "Section 3, item 3" and "Section 4 (`uncertainty_verdict_sent
   - a Band 2-4 rate ≥ 0.90.
 
   With equal 64-case bands, Bands 2-4 below 0.90 force overall coverage below 0.95, so the two overall guards need these unequal bands.
+- **`test_uncertainty_verdict_sentence_takes_unequal_bands`.** The positive control: `synthetic_diagnostic([(100, 93, 93), (100, 93, 93), (10, 8, 8), (10, 8, 8), (10, 8, 8), (100, 100, 100)])` gives both overall rates 310/330 = 0.939, and the sentence is returned.
 - **`test_coverage_figure_artists`.** In both themes, the axes, ylabel `"cases inside 95% interval"`, `nominal-95` line, per-band markers (`mid / 1.04` radial, `mid * 1.04` mass, y = covered/n), Wilson bars and legend follow the design; `off_palette == set()`; everything is drawn.
 - **`test_coverage_figure_keeps_matplotlib_lazy`.** Repeat the subprocess check.
 - **`test_new_page_8_patterns_fit_the_sentences`.**
@@ -501,7 +505,7 @@ Spec: the design's recording order, steps 2 and 5, and "New files". Model the te
 - **`test_reproduce_refuses_unknown_or_duplicate_cases`**, **`test_reproduce_defaults_to_the_six_diagnostic_cases`** and **`test_reproduce_runs_targeted_cases_in_case_order`.**
 - **`test_reproduce_prints_diffs_and_exits_zero`.**
   - The output starts with D6's three header lines, then shows per-case diffs on `mean`, `std`, the bounds, the flags, `ess` and `distinct`, and ends with D6's summary line.
-  - It exits 0 with a non-zero diff, and the output loads as `"reproduction"`.
+  - It exits 0 with a non-zero diff, and the written output loads as `"reproduction"` with `generating_revision == HEAD`.
 - **`test_environment_passes_d4`.**
 
 **Focused command:** `uv run --frozen pytest -q tests/test_run_echolocation_uncertainty_diagnostic.py`.
@@ -553,7 +557,8 @@ Spec: the design's step 3; D1.
   - each of the six flags flipped once;
   - a missing case and an extra case.
 - **`test_compare_rerun_bound_tolerance`.** Give case 0 `radial_95_lower = 0.0` (still schema-valid). Rerun `r_q[0] = 1e-12` passes, with `max_bound_diff == 1e-12` exactly; `math.nextafter(1e-12, math.inf)` fails.
-- **`test_compare_main_checks_identity`.** A wrong `--revision`, a reproduction-status file and an altered rerun byte each exit 1.
+- **`test_compare_main_exit_status`.** Isolated from the committed rerun: write a synthetic rerun built from `diagnostic_document()` to `tmp_path`, and monkeypatch `RERUN_SHA256` to its digest; pass the fixture's `generating_revision` as `--revision`. The matching baseline exits 0. Then, one at a time, each of these exits 1: a mean `nextafter`; a bound off by `nextafter(1e-12, inf)` at the zero endpoint; each flag flipped; a missing case; an extra case. The `1e-12` bound difference exits 0.
+- **`test_compare_main_checks_identity`.** A wrong `--revision`, a reproduction-status file and an altered rerun byte (against the real `RERUN_SHA256`) each exit 1. `test_committed_rerun_is_the_verifiers` stays the only test of the real committed digest.
 
 **Focused command:** `uv run --frozen pytest -q tests/test_compare_uncertainty_rerun.py`. `ruff check .` must not lint `docs/audits`.
 
@@ -571,7 +576,7 @@ Prefix every recording and reproduction command with `OMP_NUM_THREADS=1 OPENBLAS
    - `position`, `mass`, `point_gaps`, `twin_gaps` and both joint gaps;
    - `max |J^T r|` and `optimality`.
 2. **Rebase.** Wait until `gh pr view 41 --json state` reads `MERGED`. Then run `git fetch origin && git rebase origin/main`, resolve any conflicts, and run `git push --force-with-lease`. No revision has been recorded yet. This is the last rebase.
-3. **Capture again** to `<scratch>/fits-after.json`, and diff the two files. The expected shift is about `1e-12`.
+3. **Capture again** to `<scratch>/fits-after.json`, and diff the two files; post both on PR #40. The expected shift is about `1e-12`.
    - All Task 5 and 6 tests pass unchanged, including the four sentences' exact text and the `+1.5` `match="weak-field"`.
    - **STOP and investigate** if `x` or `M` moves by more than `1e-9`, if the exception changes, or if either guard margin falls below 50×. The 50× margin is an investigation threshold, not a design requirement.
 4. **Check the rest.** Run the gate and Task 7's slow tests. Inspect light and dark PNGs of `reach_figure`, `range_study_figure`, `paired_spread_figure` and `point_comparison_figure`.
@@ -581,7 +586,7 @@ Prefix every recording and reproduction command with `OMP_NUM_THREADS=1 OPENBLAS
 1. Push the branch. `<GEN_SHA>` is the full HEAD SHA.
 2. Run `gh pr ready 40`. Then wait for the **`ready_for_review`-event, non-skipped** jobs of `ci.yml` and `site-check.yml` on `<GEN_SHA>` to conclude `success`. Check with `gh run list --commit <GEN_SHA> --json workflowName,event,conclusion,databaseId`, then `gh run view <id> --json jobs`.
 3. Run `gh pr ready 40 --undo`.
-4. Run a two-family review of `<GEN_SHA>` (Codex xhigh), with the Task 7 analytic fixture named as a required check.
+4. Run a two-family review of `<GEN_SHA>` (Codex xhigh) covering the runner, the loader, the comparison script and the Task 7 analytic fixture. Post it on PR #40.
 5. **HARD STOP** until the review approves recording.
 
 ### O3: Record (design step 2)
@@ -728,7 +733,7 @@ Spec: the design's "Reader-facing changes: Page 8".
    - Reach caption, in both themes: after "Top: the angle between the estimated and true directions, in degrees", add ", on a logarithmic axis". Replace the "Bottom:" sentence with "Bottom: the signed error in the estimated distance, as a fraction of the true distance; positive means too far, and the dashed line marks zero."
    - Reach alt: after "direction error in degrees", add " on a logarithmic axis". Replace "by its distance error as a fraction of the true distance" with "by its signed distance error as a fraction of the true distance, with a dashed line at zero".
 3. **Section 2 (the signal cell).**
-   - The labels are `f"differential signal (M = {ECHO_M_TRUE:.3f})"` and `"one contrast’s noise s.d."`.
+   - The labels are `f"differential signal (M = {ECHO_M_TRUE:.3f})"` and `"one contrast’s noise s.d."`. Add `ECHO_M_TRUE` to the cell's `clocks._scenarios` import, and to the same import in the pinned `_PAGE_8_SIGNAL` program.
    - **`fig-cap`:** "The differential signal an exterior mass of 0.080 leaves on the head along the range study's off-axis direction, against range: the largest absolute component of the noise-free rates in the 26 orthonormal contrasts. The dashed line is one contrast's noise standard deviation, 0.001, a scale reference for one reading, and the shaded region lies below it. It is not a limit: averaging repeated observations can bring the noise below it."
    - **`fig-alt`:** "Line chart on a logarithmic vertical axis of the largest absolute component, in the 26 orthonormal contrasts, of the noise-free rates an exterior mass of 0.080 gives the head along the range study's off-axis direction, against range in circumradii. The curve, labeled differential signal with its mass, falls as the range grows. A dashed horizontal line, labeled with one contrast's noise standard deviation, marks 0.001, and the region below it is shaded."
    - Add six `PROSE_NUMBERS` rows, one per distinct-entry occurrence (`0.080`, `26`, `0.001` in each of the caption and the alt), bound to:
