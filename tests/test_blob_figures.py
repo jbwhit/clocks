@@ -1,3 +1,4 @@
+import dataclasses
 import math
 from pathlib import Path
 
@@ -15,6 +16,9 @@ from clocks._blob_figures import (
     RIDGE_SIZE,
     TWIN_PROFILE,
     TWIN_PROFILES_SIZE,
+    PointImpostor,
+    _point_jacobian,
+    fit_point_impostor,
     joint_gap,
     ridge_correlation,
     ridge_figure,
@@ -26,8 +30,8 @@ from clocks._blob_figures import (
 from clocks._figures import PROFILE_POINTS
 from clocks._replay import Replay, load_replay
 from clocks._style import THEMES, style
-from clocks.physics import clock_rates_density_gaussian
-from clocks.types import ClockArray
+from clocks.physics import PhysicsDomainError, clock_rates, clock_rates_density_gaussian
+from clocks.types import ClockArray, MassConfig
 
 SPEC_TWIN = (1.495, 1.0, 0.0191)
 
@@ -278,3 +282,207 @@ def test_blob_figures_use_only_the_palette(replay: Replay, theme: str, builder) 
             assert off_palette(fig, colors) == set()
         finally:
             plt.close(fig)
+
+
+def _shifted(replay: Replay, dx: float) -> Replay:
+    return Replay(
+        meta=replay.meta,
+        arrays={
+            **replay.arrays,
+            "clock_positions": replay.arrays["clock_positions"] + dx,
+        },
+    )
+
+
+@pytest.mark.parametrize("params", ((1.4989, 0.051), (2.0, 0.04)))
+def test_point_jacobian_matches_finite_differences(
+    replay: Replay, params: tuple[float, float]
+) -> None:
+    clock_x = replay.arrays["clock_positions"][:, 0]
+    track_offset = float(replay.meta["track_offset"])
+    noise_std = float(replay.meta["noise_std"])
+    clocks = ClockArray(
+        positions=replay.arrays["clock_positions"],
+        track_offset=track_offset,
+    )
+    truth, _ = _archive_rates(replay)
+
+    def residuals(values: NDArray[np.float64]) -> NDArray[np.float64]:
+        rates = clock_rates(
+            MassConfig(np.array([[values[0]]]), np.array([values[1]])),
+            clocks,
+        )
+        return (rates - truth) / noise_std
+
+    point = np.array(params, dtype=np.float64)
+    analytic = _point_jacobian(point, clock_x, track_offset, noise_std)
+    assert analytic.shape == (len(clock_x), 2)
+
+    step = 1e-7
+    numeric = np.empty_like(analytic)
+    for col in range(2):
+        delta = np.zeros(2, dtype=np.float64)
+        delta[col] = step
+        numeric[:, col] = (residuals(point + delta) - residuals(point - delta)) / (
+            2.0 * step
+        )
+
+    np.testing.assert_allclose(analytic, numeric, rtol=1e-6, atol=0)
+
+
+def test_fit_point_impostor_on_the_archive(replay: Replay) -> None:
+    impostor = fit_point_impostor(replay)
+    assert isinstance(impostor, PointImpostor)
+    assert tuple(field.name for field in dataclasses.fields(PointImpostor)) == (
+        "position",
+        "mass",
+        "truth_position",
+        "truth_mass",
+        "x_range",
+        "clock_x",
+        "point_gaps",
+        "twin_gaps",
+        "point_joint_gap",
+        "twin_joint_gap",
+        "n_observations",
+    )
+    assert impostor.position == pytest.approx(1.498918, abs=1e-6)
+    assert impostor.mass == pytest.approx(0.050992, abs=1e-6)
+    assert impostor.truth_mass == pytest.approx(0.050133, abs=1e-6)
+    assert impostor.truth_position == 1.5
+    assert impostor.point_joint_gap == pytest.approx(0.750282, abs=1e-6)
+    assert impostor.twin_joint_gap == pytest.approx(0.818885, abs=1e-6)
+    np.testing.assert_allclose(
+        impostor.point_gaps,
+        (0.0943, 0.4870, -0.2012, -0.1954, 0.4881),
+        rtol=0,
+        atol=1e-4,
+    )
+    np.testing.assert_allclose(
+        impostor.twin_gaps,
+        (0.1536, 0.5170, -0.2411, -0.2215, 0.5221),
+        rtol=0,
+        atol=1e-4,
+    )
+    assert impostor.x_range == (-8.0, 8.0)
+    np.testing.assert_array_equal(impostor.clock_x, (-6.0, -3.0, 0.0, 3.0, 6.0))
+    assert impostor.n_observations == 60
+    assert type(impostor.n_observations) is int
+
+
+def test_fitted_rates_match_an_independent_formula(replay: Replay) -> None:
+    impostor = fit_point_impostor(replay)
+    track_offset = float(replay.meta["track_offset"])
+    distances = np.hypot(impostor.clock_x - impostor.position, track_offset)
+    two_phi = -2.0 * impostor.mass / distances
+    assert np.all(np.abs(two_phi) <= 0.1)
+    independent_rates = np.sqrt(1.0 + two_phi)
+
+    clocks = ClockArray(
+        positions=replay.arrays["clock_positions"],
+        track_offset=track_offset,
+    )
+    library_rates = clock_rates(
+        MassConfig(np.array([[impostor.position]]), np.array([impostor.mass])),
+        clocks,
+    )
+    np.testing.assert_allclose(independent_rates, library_rates, rtol=1e-14, atol=0)
+
+    truth, _ = _archive_rates(replay)
+    np.testing.assert_allclose(
+        impostor.point_gaps,
+        (independent_rates - truth) / float(replay.meta["noise_std"]),
+        rtol=0,
+        atol=1e-12,
+    )
+
+
+def test_fit_is_stationary(replay: Replay) -> None:
+    impostor = fit_point_impostor(replay)
+    jac = _point_jacobian(
+        np.array([impostor.position, impostor.mass], dtype=np.float64),
+        impostor.clock_x,
+        float(replay.meta["track_offset"]),
+        float(replay.meta["noise_std"]),
+    )
+    assert float(np.max(np.abs(jac.T @ impostor.point_gaps))) < 1e-6
+
+
+def test_fit_on_shifted_clocks_recomputes_the_truth(replay: Replay) -> None:
+    shifted = _shifted(replay, 0.5)
+    impostor = fit_point_impostor(shifted)
+    assert impostor.position == pytest.approx(1.828275, abs=1e-6)
+    assert impostor.mass == pytest.approx(0.050604, abs=1e-6)
+    assert impostor.point_joint_gap == pytest.approx(0.927405, abs=1e-6)
+    assert abs(impostor.position - 1.998918) > 0.1
+    assert abs(impostor.point_joint_gap - 0.750282) > 0.1
+
+    jac = _point_jacobian(
+        np.array([impostor.position, impostor.mass], dtype=np.float64),
+        impostor.clock_x,
+        float(shifted.meta["track_offset"]),
+        float(shifted.meta["noise_std"]),
+    )
+    assert float(np.max(np.abs(jac.T @ impostor.point_gaps))) < 1e-6
+
+
+def test_fit_refuses_an_inadmissible_start(replay: Replay) -> None:
+    with pytest.raises(PhysicsDomainError, match="weak-field"):
+        fit_point_impostor(_shifted(replay, 1.5))
+
+
+def test_fit_guards(replay: Replay, monkeypatch: pytest.MonkeyPatch) -> None:
+    real_least_squares = _blob_figures.least_squares
+    x_low, x_high = replay.meta["prior_ranges"][0]
+
+    def run_with(alter) -> str:
+        def wrapped(*args, **kwargs):
+            result = real_least_squares(*args, **kwargs)
+            alter(result)
+            return result
+
+        monkeypatch.setattr(_blob_figures, "least_squares", wrapped)
+        with pytest.raises(ValueError) as exc_info:
+            fit_point_impostor(replay)
+        return str(exc_info.value)
+
+    cases = (
+        ("converge", lambda res: setattr(res, "success", False)),
+        ("optimality", lambda res: setattr(res, "optimality", 1e-4)),
+        (
+            "position",
+            lambda res: setattr(res, "x", np.array([x_high, res.x[1]])),
+        ),
+        (
+            "mass",
+            lambda res: setattr(res, "x", np.array([res.x[0], 0.0])),
+        ),
+        (
+            "gradient",
+            lambda res: setattr(res, "x", np.array([res.x[0] + 1e-3, res.x[1]])),
+        ),
+    )
+    messages: list[str] = []
+    for expected_fragment, alter in cases:
+        message = run_with(alter)
+        assert expected_fragment in message.lower()
+        messages.append(message)
+
+    assert len(set(messages)) == len(cases)
+    assert (
+        "position"
+        in run_with(lambda res: setattr(res, "x", np.array([x_low, res.x[1]]))).lower()
+    )
+    assert (
+        "mass"
+        in run_with(lambda res: setattr(res, "x", np.array([res.x[0], -0.01]))).lower()
+    )
+
+    def wrapped_strong_field(*args, **kwargs):
+        result = real_least_squares(*args, **kwargs)
+        result.x = np.array([result.x[0], 0.2])
+        return result
+
+    monkeypatch.setattr(_blob_figures, "least_squares", wrapped_strong_field)
+    with pytest.raises(PhysicsDomainError, match="weak-field"):
+        fit_point_impostor(replay)

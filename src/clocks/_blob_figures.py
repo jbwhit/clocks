@@ -1,22 +1,51 @@
-"""Draw the density replay's twin profiles and final width-amplitude cloud."""
+"""Draw the density replay's twin profiles, point impostor, and final cloud."""
 
+import math
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import cast
 
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.figure import Figure
 from numpy.typing import NDArray
+from scipy.optimize import least_squares
 
 from clocks._figures import PROFILE_POINTS, _gaussian_profiles
 from clocks._grid_posterior import clock_array_of
 from clocks._replay import Replay
 from clocks._style import Palette
-from clocks.physics import clock_rates_density_gaussian
+from clocks.physics import (
+    clock_rates,
+    clock_rates_density_gaussian,
+    time_dilation_factor,
+)
+from clocks.types import MassConfig
 
 TWIN_PROFILE = (1.495, 1.0, 0.0191)
 TWIN_PROFILES_SIZE = (7.5, 5.4)
 RIDGE_SIZE = (7.5, 4.2)
+
+_POINT_FIT_TOL = 1e-14
+_POINT_GRAD_LIMIT = 1e-6
+_POINT_OPTIMALITY_LIMIT = 1e-5
+
+
+@dataclass(frozen=True)
+class PointImpostor:
+    """Best-fitting single point mass against the density replay's noise-free rates."""
+
+    position: float
+    mass: float
+    truth_position: float
+    truth_mass: float
+    x_range: tuple[float, float]
+    clock_x: NDArray[np.float64]
+    point_gaps: NDArray[np.float64]
+    twin_gaps: NDArray[np.float64]
+    point_joint_gap: float
+    twin_joint_gap: float
+    n_observations: int
 
 
 def _profile_rates(replay: Replay) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
@@ -35,6 +64,109 @@ def twin_gaps(replay: Replay) -> NDArray[np.float64]:
 def joint_gap(replay: Replay) -> float:
     """Return the Euclidean distance between the predicted rates in noise units."""
     return float(np.linalg.norm(twin_gaps(replay)))
+
+
+def _point_jacobian(
+    params: NDArray[np.float64],
+    clock_x: NDArray[np.float64],
+    track_offset: float,
+    noise_std: float,
+) -> NDArray[np.float64]:
+    """Return the (n_clocks, 2) analytic Jacobian of normalized point-mass residuals."""
+    x0, mass = float(params[0]), float(params[1])
+    diff = np.asarray(clock_x, dtype=np.float64) - x0
+    distance = np.hypot(diff, float(track_offset))
+    potential = -mass / distance
+    rate = time_dilation_factor(potential)
+    d_x0 = -mass * diff / (noise_std * distance**3 * rate)
+    d_mass = -1.0 / (noise_std * distance * rate)
+    return np.column_stack((d_x0, d_mass))
+
+
+def fit_point_impostor(replay: Replay) -> PointImpostor:
+    """Fit a single point mass to the replay's noise-free Gaussian-blob rates."""
+    clocks = clock_array_of(replay)
+    truth_rates, twin_rates = _profile_rates(replay)
+    mu, sigma, amplitude = (float(value) for value in replay.arrays["true_params"])
+    truth_mass = amplitude * sigma * math.sqrt(2.0 * math.pi)
+    x_low, x_high = (
+        float(value)
+        for value in cast(Sequence[Sequence[float]], replay.meta["prior_ranges"])[0]
+    )
+    noise_std = float(cast(float, replay.meta["noise_std"]))
+    clock_x = clocks.positions[:, 0].copy()
+
+    def residuals(params: NDArray[np.float64]) -> NDArray[np.float64]:
+        rates = clock_rates(
+            MassConfig(np.array([[params[0]]]), np.array([params[1]])),
+            clocks,
+        )
+        return (rates - truth_rates) / noise_std
+
+    def jacobian(params: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _point_jacobian(params, clock_x, clocks.track_offset, noise_std)
+
+    result = least_squares(
+        residuals,
+        x0=np.array([mu, truth_mass], dtype=np.float64),
+        jac=jacobian,
+        bounds=([x_low, 0.0], [x_high, np.inf]),
+        xtol=_POINT_FIT_TOL,
+        ftol=_POINT_FIT_TOL,
+        gtol=_POINT_FIT_TOL,
+    )
+    if not result.success:
+        raise ValueError(f"point-mass fit did not converge: {result.message}")
+    optimality = float(result.optimality)
+    if not optimality < _POINT_OPTIMALITY_LIMIT:
+        raise ValueError(
+            f"point-mass fit optimality {optimality!r} is not below "
+            f"{_POINT_OPTIMALITY_LIMIT:g}"
+        )
+    position, mass = float(result.x[0]), float(result.x[1])
+    if not (x_low < position < x_high):
+        raise ValueError(
+            f"fitted point-mass position {position!r} is not strictly inside "
+            f"({x_low!r}, {x_high!r})"
+        )
+    if not (math.isfinite(mass) and mass > 0.0):
+        raise ValueError(f"fitted point-mass mass {mass!r} must be positive")
+
+    point_rates = clock_rates(
+        MassConfig(
+            np.array([[position]], dtype=np.float64),
+            np.array([mass], dtype=np.float64),
+        ),
+        clocks,
+    )
+    point_gaps = (point_rates - truth_rates) / noise_std
+    jac = _point_jacobian(
+        np.array([position, mass], dtype=np.float64),
+        clock_x,
+        clocks.track_offset,
+        noise_std,
+    )
+    grad_inf = float(np.max(np.abs(jac.T @ point_gaps)))
+    if not grad_inf < _POINT_GRAD_LIMIT:
+        raise ValueError(
+            f"point-mass fit gradient norm {grad_inf!r} is not below "
+            f"{_POINT_GRAD_LIMIT:g}"
+        )
+
+    twin_gaps_array = (twin_rates - truth_rates) / noise_std
+    return PointImpostor(
+        position=position,
+        mass=mass,
+        truth_position=mu,
+        truth_mass=truth_mass,
+        x_range=(x_low, x_high),
+        clock_x=clock_x,
+        point_gaps=point_gaps,
+        twin_gaps=twin_gaps_array,
+        point_joint_gap=float(np.linalg.norm(point_gaps)),
+        twin_joint_gap=float(np.linalg.norm(twin_gaps_array)),
+        n_observations=int(cast(int, replay.meta["n_observations"])),
+    )
 
 
 def twin_gap_sentence(replay: Replay) -> str:
