@@ -8,11 +8,12 @@ them back. Exit 0: every mutant KILLED; 1: a mutant SURVIVED or gave NO RESULT;
 import argparse
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from typing import NamedTuple
+from typing import NamedTuple, NoReturn
 
 ROOT = Path(__file__).resolve().parents[2]
 DROPPED_ENV = ("PYTEST_ADDOPTS", "PYTHONPYCACHEPREFIX")
@@ -177,6 +178,15 @@ ACCEPTANCE_FILES = (
 )
 
 
+class Mutant(NamedTuple):
+    number: int
+    name: str
+    path: str
+    old: str
+    new: str
+    must_redden: tuple[str, ...]
+
+
 class Run(NamedTuple):
     exit_code: int
     cases: int
@@ -184,7 +194,7 @@ class Run(NamedTuple):
     failed: list[str]
 
 
-def stop(code: int, message: str) -> None:
+def stop(code: int, message: str) -> NoReturn:
     print(message, flush=True)
     sys.exit(code)
 
@@ -199,7 +209,7 @@ def guard(sha: str, code: int) -> None:
         stop(code, f"guard: HEAD is {head}, not {sha}")
     if capture("git", "symbolic-ref", "-q", "HEAD").returncode != 1:
         stop(code, "guard: HEAD is not detached")
-    status = capture("git", "status", "--porcelain")
+    status = capture("git", "status", "--porcelain", "--untracked-files=all")
     if status.returncode != 0 or status.stdout:
         stop(code, f"guard: tree is not clean:\n{status.stdout}{status.stderr}")
 
@@ -212,8 +222,9 @@ def guard_imports() -> None:
     )  # fmt: skip
     paths = [Path(line).resolve() for line in probe.stdout.splitlines()]
     package = ROOT / "src/clocks"
-    if probe.returncode != 0 or [p.parent for p in paths] != [package, package]:
-        stop(2, f"import guard: {paths} not in {package}\n{probe.stderr}")
+    wanted = [package / "inference.py", package / "_weight_normalization.py"]
+    if probe.returncode != 0 or paths != wanted:
+        stop(2, f"import guard: {paths}, not {wanted}\n{probe.stderr}")
 
 
 def run_tests(out: Path, label: str, whole_suite: bool) -> Run | str:
@@ -224,21 +235,30 @@ def run_tests(out: Path, label: str, whole_suite: bool) -> Run | str:
     command += ["-rf", f"--junitxml={junit}"]
     command += ["-m", "slow or not slow"] if whole_suite else ACCEPTANCE_FILES
     with (out / f"{label}.log").open("w") as log:
+        # Its own process group, so a timeout also kills pytest, not only uv.
+        process = subprocess.Popen(
+            command, cwd=ROOT, env=ENV, stdout=log, stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )  # fmt: skip
         try:
-            done = subprocess.run(
-                command, cwd=ROOT, env=ENV, stdout=log, stderr=subprocess.STDOUT,
-                timeout=7200 if whole_suite else 900,
-            )  # fmt: skip
+            exit_code = process.wait(timeout=7200 if whole_suite else 900)
         except subprocess.TimeoutExpired:
             return "timed out"
+        finally:
+            if process.poll() is None:
+                os.killpg(process.pid, signal.SIGKILL)
+                process.wait()
     if not junit.exists():
-        return f"no junit file (exit {done.returncode})"
-    tree = ET.parse(junit).getroot()
+        return f"no junit file (exit {exit_code})"
+    try:
+        tree = ET.parse(junit).getroot()
+    except ET.ParseError as error:
+        return f"junit unreadable: {error}"
     cases = list(tree.iter("testcase"))
     errors = sum(int(s.get("errors", "0")) for s in tree.iter("testsuite"))
     errors += len(list(tree.iter("error")))
     failed = [c.get("name", "") for c in cases if c.find("failure") is not None]
-    return Run(done.returncode, len(cases), errors, failed)
+    return Run(exit_code, len(cases), errors, failed)
 
 
 def baseline(args: argparse.Namespace, label: str, reference: int | None) -> int:
@@ -270,7 +290,7 @@ def judge(run: Run | str, reference: int, must_redden: tuple[str, ...]) -> str:
     return "KILLED" if run.exit_code == 1 and reddened else "SURVIVED"
 
 
-def run_mutant(args: argparse.Namespace, mutant: tuple, reference: int) -> tuple:
+def run_mutant(args: argparse.Namespace, mutant: Mutant, reference: int) -> tuple:
     number, name, path, old, new, must_redden = mutant
     for cache in list(ROOT.rglob("__pycache__")):
         if ".venv" not in cache.relative_to(ROOT).parts:
@@ -290,8 +310,12 @@ def run_mutant(args: argparse.Namespace, mutant: tuple, reference: int) -> tuple
         else:
             run = run_tests(args.out, f"mutant-{number}", args.whole_suite)
     finally:
-        target.write_bytes(original)
-        if target.read_bytes() != original:
+        try:
+            target.write_bytes(original)
+            restored = target.read_bytes() == original
+        except OSError as error:
+            stop(3, f"mutant {number}: {path} was not restored: {error}")
+        if not restored:
             stop(3, f"mutant {number}: {path} was not restored")
         guard(args.sha, 3)
     verdict = judge(run, reference, must_redden)
@@ -323,13 +347,17 @@ def main() -> None:
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--whole-suite", action="store_true")
     args = parser.parse_args()
+    mutants = [Mutant(*row) for row in MUTANTS]
+    unnamed = [m.number for m in mutants if not m.must_redden]
+    if unnamed:
+        stop(2, f"mutants with an empty must_redden: {unnamed}")
     if not args.out.is_absolute():
         stop(2, f"--out must be absolute: {args.out}")
     args.out.mkdir(parents=True, exist_ok=True)
     guard(args.sha, 2)
     guard_imports()
     reference = baseline(args, "baseline-opening", None)
-    rows = [run_mutant(args, mutant, reference) for mutant in MUTANTS]
+    rows = [run_mutant(args, mutant, reference) for mutant in mutants]
     baseline(args, "baseline-closing", reference)
     write_report(args, reference, rows)
     sys.exit(0 if all(row[2] == "KILLED" for row in rows) else 1)
