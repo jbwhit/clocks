@@ -3,6 +3,7 @@
 import copy
 import math
 import warnings
+from collections.abc import Sequence
 
 import numpy as np
 import pytest
@@ -837,6 +838,124 @@ def test_model_comparison_combines_evidence_with_model_prior() -> None:
     expected = np.exp(np.array([-2.0 + np.log(0.25), -1.0 + np.log(0.75)]))
     expected /= expected.sum()
     assert result["posterior"] == pytest.approx({1: expected[0], 2: expected[1]})
+
+
+def _comparison_with_evidence(
+    log_evidence: Sequence[float], prior: Sequence[float] | None = None
+) -> ModelComparison:
+    def filter_with_evidence(value: float) -> ParticleFilter:
+        particle_filter = ParticleFilter(
+            2,
+            lambda rng, n: np.zeros((n, 1)),
+            lambda parameter: parameter,
+            1.0,
+            log_prior_density=lambda parameters: np.zeros(len(parameters)),
+        )
+        particle_filter.log_evidence = value
+        return particle_filter
+
+    return ModelComparison(
+        {k: filter_with_evidence(value) for k, value in enumerate(log_evidence, 1)},
+        model_prior=None if prior is None else dict(enumerate(prior, 1)),
+    )
+
+
+def test_model_posterior_returns_the_prior_for_equal_enormous_evidences() -> None:
+    comparison = _comparison_with_evidence((np.float64(-1e18), -1e18), (0.25, 0.75))
+
+    result = comparison.evidence()
+
+    assert result["posterior"] == pytest.approx({1: 0.25, 2: 0.75}, abs=1e-12)
+    assert sum(result["posterior"].values()) == pytest.approx(1.0, abs=1e-12)
+    assert result["log_evidence"] == {1: -1e18, 2: -1e18}
+    assert all(type(value) is float for value in result["log_evidence"].values())
+
+
+def test_model_posterior_depends_only_on_evidence_differences() -> None:
+    assert (-1e16 - 2.0) - (-1e16) == -2.0
+    expected = {1: 0.043164532979996256, 2: 0.9568354670200038}
+
+    large = _comparison_with_evidence((-1e16 - 2.0, -1e16), (0.25, 0.75)).evidence()
+    small = _comparison_with_evidence((-2.0, 0.0), (0.25, 0.75)).evidence()
+
+    assert large["posterior"] == pytest.approx(expected, abs=1e-12)
+    assert large["log_evidence"] == {1: -1e16 - 2.0, 2: -1e16}
+    assert small["posterior"] == pytest.approx(expected, abs=1e-12)
+
+
+def test_model_posterior_gives_an_impossible_model_exactly_zero() -> None:
+    comparison = _comparison_with_evidence(
+        (-math.inf, -1e18, -1e18), (0.5, 0.125, 0.375)
+    )
+
+    result = comparison.evidence()
+
+    posterior = result["posterior"]
+    assert posterior[1] == 0.0
+    assert posterior[2] == pytest.approx(0.25, abs=1e-12)
+    assert posterior[3] == pytest.approx(0.75, abs=1e-12)
+    assert sum(posterior.values()) == pytest.approx(1.0, abs=1e-12)
+    assert result["log_evidence"] == {1: -math.inf, 2: -1e18, 3: -1e18}
+
+
+def test_model_posterior_shifts_by_the_largest_evidence() -> None:
+    comparison = _comparison_with_evidence((0.0, 0.0, -1e18), (0.125, 0.375, 0.5))
+
+    result = comparison.evidence()
+
+    posterior = result["posterior"]
+    assert posterior[3] == 0.0
+    assert posterior[1] == pytest.approx(0.25, abs=1e-12)
+    assert posterior[2] == pytest.approx(0.75, abs=1e-12)
+    assert result["log_evidence"] == {1: 0.0, 2: 0.0, 3: -1e18}
+
+
+def test_model_posterior_normalizes_in_log_space_for_extreme_priors() -> None:
+    first = _comparison_with_evidence((0.0, -745.0), (5e-324, 1.0)).evidence()
+    second = _comparison_with_evidence((0.0, -746.0), (5e-324, 1.0)).evidence()
+
+    assert first["posterior"] == pytest.approx(
+        {1: 0.6364358988983844, 2: 0.36356410110155896}, rel=1e-9
+    )
+    assert second["posterior"] == pytest.approx(
+        {1: 0.8263430324888247, 2: 0.1736569675111634}, rel=1e-9
+    )
+
+
+def test_model_posterior_tolerates_evidences_spanning_the_float_range() -> None:
+    comparison = _comparison_with_evidence((-1e308, 1e308))
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        result = comparison.evidence()
+
+    assert result["posterior"] == {1: 0.0, 2: 1.0}
+
+
+def test_model_posterior_of_a_single_model() -> None:
+    assert _comparison_with_evidence((-5.0,)).evidence()["posterior"] == {1: 1.0}
+
+
+@pytest.mark.parametrize(
+    ("log_evidence", "shown"),
+    [
+        ((-math.inf, -math.inf), "{1: -inf, 2: -inf}"),
+        ((-1.0, math.nan), "{1: -1.0, 2: nan}"),
+        ((math.nan, -1.0), "{1: nan, 2: -1.0}"),
+        ((-1.0, math.inf), "{1: -1.0, 2: inf}"),
+        ((-math.inf,), "{1: -inf}"),
+    ],
+    ids=["all-minus-inf", "nan-second", "nan-first", "plus-inf", "single-minus-inf"],
+)
+def test_model_comparison_rejects_unusable_evidence(
+    log_evidence: tuple[float, ...], shown: str
+) -> None:
+    comparison = _comparison_with_evidence(log_evidence)
+
+    with pytest.raises(ValueError) as error:
+        comparison.evidence()
+
+    assert shown in str(error.value)
 
 
 def _assert_filter_matches_snapshot(

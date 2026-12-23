@@ -913,15 +913,25 @@ class ModelComparison:
             raise
 
     def evidence(self) -> ModelComparisonResult:
-        log_evidence = {k: pf.log_evidence for k, pf in self.filters.items()}
-        keys = list(self.filters)
+        log_evidence = {k: float(pf.log_evidence) for k, pf in self.filters.items()}
+        values = list(log_evidence.values())
+        unusable = any(math.isnan(value) or value == math.inf for value in values)
+        if unusable or all(value == -math.inf for value in values):
+            raise ValueError(
+                "cannot compare models: every log evidence must be finite or -inf, "
+                f"with at least one finite; got {log_evidence}"
+            )
+        shift = max(value for value in values if math.isfinite(value))
         log_joint = np.array(
-            [log_evidence[k] + math.log(self.model_prior[k]) for k in keys]
+            [
+                (log_evidence[k] - shift) + math.log(self.model_prior[k])
+                for k in log_evidence
+            ]
         )
         log_norm = float(logsumexp(log_joint))
         posterior = {
             k: float(math.exp(value - log_norm))
-            for k, value in zip(keys, log_joint, strict=True)
+            for k, value in zip(log_evidence, log_joint, strict=True)
         }
         return {"log_evidence": log_evidence, "posterior": posterior}
 
