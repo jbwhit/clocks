@@ -3310,6 +3310,10 @@ def test_page_7_impersonator_copy_follows_the_solution() -> None:
     imp = impersonate(demo_setup())
     setup, world = imp.setup, imp.world
     truth = setup.truth
+    # "Occam's razor, automatic" links to its own heading on this page
+    page = (SITE / PAGE_7).read_text(encoding="utf-8")
+    assert "](#occams-razor-automatic)" in page
+    assert "\n## Occam's razor, automatic\n" in page
     clocks_x = setup.clock_array.positions[:, 0]
     x = world.positions[:, 0]
     true_x = truth.positions[:, 0]

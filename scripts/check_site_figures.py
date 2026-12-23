@@ -686,10 +686,12 @@ _HORIZON = re.compile(
     rf"center, that term is only {_VALUE}, {_ORDER} times beneath the floor\."
 )
 
-# Page 7's impersonator sentences (`clocks._impersonator`): masses to four
-# decimals, positions as `:g` prints them for the truth and to four decimals
-# for the solved world, a power of ten as superscripts, and the sixth clock's
-# gap to one decimal with its direction.
+# Page 7's impersonator sentences (`clocks._impersonator`): the solved world's
+# masses, their total and its positions to four decimals; the truth's masses,
+# their total and its positions, the fixed light mass and the sixth clock's
+# position as `:g` prints them; a power of ten as superscripts; the rounded
+# world's gap bound to two decimals; and the sixth clock's gap to one decimal
+# with its direction.
 _FOUR = r"\d\.\d{4}"
 _X4 = r"-?\d+\.\d{4}"
 _COUNTING = re.compile(

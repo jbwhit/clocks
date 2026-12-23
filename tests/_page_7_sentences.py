@@ -101,7 +101,8 @@ def slower_impersonator() -> Impersonator:
 def sentences(
     one: CaseStudy, two: CaseStudy, replay: Replay, impersonator: Impersonator
 ) -> list[str]:
-    """Page 7's eleven run-dependent sentences, in rendered order."""
+    """Page 7's eleven computed sentences, in rendered order: seven from the
+    runs, then four from the solved world."""
     return [
         spread_sentence(one),
         ranking_sentence(one),

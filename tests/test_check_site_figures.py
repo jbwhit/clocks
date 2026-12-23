@@ -1549,7 +1549,7 @@ LEAK = "<p><code>{python} spread_sentence(one_mass)</code></p>\n"
 
 
 def _paragraphs(found: Sequence[str]) -> list[str]:
-    """Page 7's five paragraphs of run-dependent sentences, as Pandoc writes them."""
+    """Page 7's five paragraphs of computed sentences, as Pandoc writes them."""
     groups = (found[:3], found[3:4], found[4:7], found[7:8], found[8:])
     return [f"<p>{' '.join(group)}</p>\n" for group in groups]
 

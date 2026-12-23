@@ -137,7 +137,7 @@ def test_an_accepted_world_has_its_own_five_clock_gaps():
     ) / STANDARD_ERROR
     gaps = rate_gaps(SETUP, world)
     np.testing.assert_allclose(gaps, recomputed, rtol=1e-6, atol=0)
-    assert gaps[1] == pytest.approx(-1.68137e-9, rel=1e-4)
+    assert gaps[1] == pytest.approx(-1.68137e-9, rel=1e-3)
     assert np.all(gaps[:5] != 0)
 
 

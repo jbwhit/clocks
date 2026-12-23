@@ -2,11 +2,12 @@
 
 The truth has two masses. With five clocks, three masses leave five equations
 (one per clock) in six unknowns (three positions, three masses); fixing the
-lightest mass leaves five unknowns, so a world exists that matches the truth's
-noise-free clock rates exactly. This module finds that world by Newton's
-method and refuses it unless it is ordered, inside the prior box, inside the
-weak field, an exact match at the five clocks, and a regular solution of the
-five equations. No inference is run: the world is solved, not sampled.
+lightest mass leaves five unknowns for five readings, so there is room for a
+world that matches the truth's noise-free clock rates. This module finds one by
+Newton's method and refuses it unless it is ordered, inside the prior box,
+inside the weak field, an exact match at the five clocks, a regular solution of
+the five equations, and no lighter anywhere than the mass it fixed. No inference
+is run: the world is solved, not sampled.
 
 The solve works on potentials, Phi_i = -sum_j M_j / r_ij with
 r_ij = sqrt((c_i - x_j)^2 + offset^2). Matching potentials matches rates, since
@@ -126,7 +127,9 @@ def check_world(setup: Setup, world: MassConfig) -> None:
     """Raise ValueError at the first failing guard; return None if all pass."""
     xs = world.positions[:, 0]
     if not np.all(np.diff(xs) > 0):
-        raise ValueError(f"the world's positions are not ordered: {tuple(xs)}")
+        raise ValueError(
+            f"the world's positions are not ordered: {tuple(float(x) for x in xs)}"
+        )
     (x_low, x_high), (m_low, m_high) = setup.prior_ranges
     if (
         np.any(xs < x_low)
@@ -136,7 +139,8 @@ def check_world(setup: Setup, world: MassConfig) -> None:
     ):
         raise ValueError(
             f"the world is outside the prior box {setup.prior_ranges}: "
-            f"positions {tuple(xs)}, masses {tuple(world.masses)}"
+            f"positions {tuple(float(x) for x in xs)}, "
+            f"masses {tuple(float(m) for m in world.masses)}"
         )
     six = setup.six_clocks()
     try:
