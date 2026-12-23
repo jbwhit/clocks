@@ -633,13 +633,28 @@ _REACH_VERDICT = re.compile(
 )
 
 # Page 8's range-study sentences (`clocks._echo_study`): a whole-number fold,
-# the farthest range as `:g` prints it and run counts; the mass guess and its
-# error to four decimals, the true mass to three, and the tolerance.
+# ranges as `:g` prints them, run counts, error/spread values to two decimals;
+# the mass guess and its error to four decimals, the true mass to three, and
+# the tolerance.
 _LOST = re.compile(
     r"From the closest range to the farthest, the filter’s median position "
     r"uncertainty grows about \d+-fold, and at the farthest range, "
     rf"{_TOLERANCE} circumradii, the truth lay within three posterior standard "
     r"deviations, coordinate by coordinate and in mass, in \d+ of the \d+ runs\."
+)
+_RANGE_SPREAD = re.compile(
+    r"From the closest range to the farthest, the filter’s median claimed "
+    r"position spread grows about \d+-fold alongside rising median position "
+    r"error\."
+)
+_PAIRED_SPREAD = re.compile(
+    r"Pairing each run’s error with its own claimed spread reverses the story "
+    r"inside the two farthest ranges\. Overall across all \d+ runs, larger "
+    r"errors go with wider spreads, yet inside both far ranges larger errors "
+    rf"tend to come with smaller spreads\. At {_TOLERANCE} circumradii, the "
+    r"run with the largest position error \(\d+\.\d{2} model units\) claimed "
+    r"the smallest spread \(\d+\.\d{2}\), while the run with the smallest "
+    r"error \(\d+\.\d{2}\) claimed the largest spread \(\d+\.\d{2}\)\."
 )
 _RANGE_MASS = re.compile(
     r"In the range study, a fixed guess halfway across the prior’s nominal mass "

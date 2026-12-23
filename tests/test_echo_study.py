@@ -21,6 +21,7 @@ from _figure_artists import (
     visible_colours,
 )
 from matplotlib.colors import to_hex, to_rgb
+from matplotlib.ticker import NullLocator
 
 import clocks._echo_study
 import clocks.viz
@@ -151,6 +152,20 @@ def test_summarize_medians_per_range(tmp_path: Path) -> None:
     assert summary[0]["n_pass"] == 3
     assert summary[1]["med_position_error"] == 4.0
     assert summary[1]["n_pass"] == 0
+
+
+def test_summarize_takes_true_medians_of_all_four_keys() -> None:
+    results = [
+        _run(2.0, 1.0, 3.0, 5.0, 7.0, True),
+        _run(2.0, 2.0, 4.0, 6.0, 8.0, False),
+        _run(2.0, 10.0, 20.0, 30.0, 40.0, False),
+        _run(2.0, 100.0, 200.0, 300.0, 400.0, False),
+    ]
+    (row,) = summarize(results)
+    assert row["med_position_error"] == 6.0
+    assert row["med_mass_error"] == 12.0
+    assert row["med_pos_std"] == 18.0
+    assert row["med_mass_std"] == 24.0
 
 
 def test_write_summary_figure_creates_png(tmp_path: Path) -> None:
@@ -295,6 +310,226 @@ def test_range_mass_sentence_rejects_a_guess_outside_the_tolerance(
         clocks._echo_study.range_mass_sentence(study)
 
 
+def test_committed_pos_std_is_the_quadrature_of_std(
+    committed_study: dict[str, Any],
+) -> None:
+    results = committed_study["results"]
+    assert len(results) == 72
+    for run in results:
+        assert math.isclose(
+            run["pos_std"],
+            math.hypot(*run["std"][:3]),
+            rel_tol=1e-12,
+            abs_tol=1e-15,
+        )
+
+
+def test_error_spread_correlations_on_the_committed_study(
+    committed_study: dict[str, Any],
+) -> None:
+    overall = clocks._echo_study.error_spread_correlations(committed_study)
+    at_6_1 = clocks._echo_study.error_spread_correlations(committed_study, 6.1)
+    at_8_0 = clocks._echo_study.error_spread_correlations(committed_study, 8.0)
+    assert tuple(round(value, 3) for value in overall) == (0.887, 0.664)
+    assert tuple(round(value, 3) for value in at_6_1) == (-0.965, -0.986)
+    assert tuple(round(value, 3) for value in at_8_0) == (-0.545, -0.965)
+
+
+def test_range_spread_sentence_on_the_committed_study(
+    committed_study: dict[str, Any],
+) -> None:
+    assert clocks._echo_study.range_spread_sentence(committed_study) == (
+        "From the closest range to the farthest, the filter’s median claimed "
+        "position spread grows about 67-fold alongside rising median position "
+        "error."
+    )
+
+
+@pytest.mark.parametrize(
+    ("ratio", "fold"),
+    [
+        pytest.param(0.5, None, id="a_fall"),
+        pytest.param(1.0, None, id="no_growth"),
+        pytest.param(1.4, None, id="growth_that_prints_as_one_fold"),
+        pytest.param(1.6, "2", id="growth_that_prints_as_two_fold"),
+    ],
+)
+def test_range_spread_sentence_folds(
+    committed_study: dict[str, Any], ratio: float, fold: str | None
+) -> None:
+    study = deepcopy(committed_study)
+    results = study["results"]
+    ranges = sorted({run["range_r"] for run in results})
+    closest = median(run["pos_std"] for run in results if run["range_r"] == ranges[0])
+    targets = {
+        range_r: closest * (1.0 + (ratio - 1.0) * i / (len(ranges) - 1))
+        for i, range_r in enumerate(ranges)
+    }
+    for run in results:
+        run["pos_std"] = targets[run["range_r"]]
+
+    if fold is None:
+        with pytest.raises(ValueError, match="2-fold"):
+            clocks._echo_study.range_spread_sentence(study)
+    else:
+        sentence = clocks._echo_study.range_spread_sentence(study)
+        assert f"grows about {fold}-fold alongside" in sentence
+
+
+@pytest.mark.parametrize(
+    "farthest_error",
+    [
+        pytest.param(1.0, id="equal_to_closest"),
+        pytest.param(0.9, id="below_closest"),
+    ],
+)
+def test_range_spread_sentence_needs_rising_error(
+    committed_study: dict[str, Any], farthest_error: float
+) -> None:
+    study = deepcopy(committed_study)
+    ranges = sorted({run["range_r"] for run in study["results"]})
+    # Intermediate values stay below closest so the Spearman trend with range
+    # stays positive while farthest <= closest fails the endpoint guard alone.
+    targets = dict(zip(ranges, [1.0, 0.2, 0.3, 0.4, 0.5, farthest_error], strict=True))
+    for run in study["results"]:
+        run["position_error"] = targets[run["range_r"]]
+
+    with pytest.raises(ValueError, match="median position error"):
+        clocks._echo_study.range_spread_sentence(study)
+
+
+@pytest.mark.parametrize("key", ["pos_std", "position_error"])
+def test_range_spread_sentence_needs_positive_trend(
+    committed_study: dict[str, Any], key: str
+) -> None:
+    study = deepcopy(committed_study)
+    ranges = sorted({run["range_r"] for run in study["results"]})
+    # Farthest (2.0) is 2x closest (1.0), so the endpoint and fold guards pass
+    # while the Spearman rank correlation with range is negative (-1/7).
+    targets = dict(zip(ranges, [1.0, 10.0, 9.0, 8.0, 7.0, 2.0], strict=True))
+    for run in study["results"]:
+        run[key] = targets[run["range_r"]]
+
+    with pytest.raises(ValueError, match="positively correlated with range"):
+        clocks._echo_study.range_spread_sentence(study)
+
+
+def test_paired_spread_sentence_on_the_committed_study(
+    committed_study: dict[str, Any],
+) -> None:
+    assert clocks._echo_study.paired_spread_sentence(committed_study) == (
+        "Pairing each run’s error with its own claimed spread reverses the "
+        "story inside the two farthest ranges. Overall across all 72 runs, "
+        "larger errors go with wider spreads, yet inside both far ranges "
+        "larger errors tend to come with smaller spreads. At 6.1 circumradii, "
+        "the run with the largest position error (2.66 model units) claimed "
+        "the smallest spread (1.33), while the run with the smallest error "
+        "(0.29) claimed the largest spread (2.41)."
+    )
+
+
+def test_paired_spread_sentence_refuses_the_408_409_swap(
+    committed_study: dict[str, Any],
+) -> None:
+    study = deepcopy(committed_study)
+    at_6_1 = [run for run in study["results"] if run["range_r"] == 6.1]
+    run_408 = next(run for run in at_6_1 if run["seed"] == 408)
+    run_409 = next(run for run in at_6_1 if run["seed"] == 409)
+    run_408["pos_std"], run_409["pos_std"] = run_409["pos_std"], run_408["pos_std"]
+
+    pos_corr, mass_corr = clocks._echo_study.error_spread_correlations(study, 6.1)
+    assert round(pos_corr, 3) == -0.951
+    assert mass_corr < 0
+
+    with pytest.raises(ValueError, match="largest position error.*smallest spread"):
+        clocks._echo_study.paired_spread_sentence(study)
+
+
+def test_paired_spread_sentence_refuses_the_405_410_swap(
+    committed_study: dict[str, Any],
+) -> None:
+    study = deepcopy(committed_study)
+    at_6_1 = [run for run in study["results"] if run["range_r"] == 6.1]
+    run_405 = next(run for run in at_6_1 if run["seed"] == 405)
+    run_410 = next(run for run in at_6_1 if run["seed"] == 410)
+    run_405["pos_std"], run_410["pos_std"] = run_410["pos_std"], run_405["pos_std"]
+
+    pos_corr, mass_corr = clocks._echo_study.error_spread_correlations(study, 6.1)
+    assert pos_corr < 0
+    assert mass_corr < 0
+
+    with pytest.raises(ValueError, match="smallest position error.*largest spread"):
+        clocks._echo_study.paired_spread_sentence(study)
+
+
+@pytest.mark.parametrize("range_r", [6.1, 8.0])
+@pytest.mark.parametrize(
+    ("error_key", "spread_key"),
+    [
+        pytest.param("position_error", "pos_std", id="position"),
+        pytest.param("mass_error", "mass_std", id="mass"),
+    ],
+)
+def test_paired_spread_sentence_needs_negative_far_correlations(
+    committed_study: dict[str, Any],
+    range_r: float,
+    error_key: str,
+    spread_key: str,
+) -> None:
+    study = deepcopy(committed_study)
+    for run in study["results"]:
+        if run["range_r"] == range_r:
+            run[spread_key] = 2.0 * run[error_key]
+
+    with pytest.raises(ValueError, match=rf"{range_r:g}.*negative"):
+        clocks._echo_study.paired_spread_sentence(study)
+
+
+@pytest.mark.parametrize(
+    "spread_key",
+    [
+        pytest.param("pos_std", id="position"),
+        pytest.param("mass_std", id="mass"),
+    ],
+)
+def test_paired_spread_sentence_needs_positive_overall_correlations(
+    committed_study: dict[str, Any], spread_key: str
+) -> None:
+    study = deepcopy(committed_study)
+    for run in study["results"]:
+        if run["range_r"] < 6.1:
+            run[spread_key] = 100.0 / run["range_r"]
+
+    with pytest.raises(ValueError, match="overall.*positive"):
+        clocks._echo_study.paired_spread_sentence(study)
+
+
+@pytest.mark.parametrize(
+    ("key", "want_max"),
+    [
+        pytest.param("position_error", True, id="max_position_error"),
+        pytest.param("position_error", False, id="min_position_error"),
+        pytest.param("pos_std", False, id="min_pos_std"),
+        pytest.param("pos_std", True, id="max_pos_std"),
+    ],
+)
+def test_paired_spread_sentence_refuses_a_tied_extreme(
+    committed_study: dict[str, Any], key: str, want_max: bool
+) -> None:
+    study = deepcopy(committed_study)
+    at_6_1 = sorted(
+        (run for run in study["results"] if run["range_r"] == 6.1),
+        key=lambda run: run[key],
+    )
+    if want_max:
+        at_6_1[-2][key] = at_6_1[-1][key]
+    else:
+        at_6_1[1][key] = at_6_1[0][key]
+
+    with pytest.raises(ValueError, match=rf"tied.*{key}"):
+        clocks._echo_study.paired_spread_sentence(study)
+
+
 def _run(range_r, position_error, mass_error, pos_std, mass_std, passed):
     return {
         "range_r": range_r,
@@ -361,8 +596,8 @@ def test_range_study_figure_size_and_axes(theme: str) -> None:
     assert top.get_title() == ""
     assert bottom.get_title() == ""
     assert fig.get_suptitle() == ""
-    assert top.get_ylabel() == "position error"
-    assert bottom.get_ylabel() == "mass error"
+    assert top.get_ylabel() == "position error (model units)"
+    assert bottom.get_ylabel() == "mass error (model units)"
     assert bottom.get_xlabel() == "range (circumradii)"
     assert gid_census(fig) == {
         "runs": BOTH,
@@ -372,6 +607,21 @@ def test_range_study_figure_size_and_axes(theme: str) -> None:
         "pass-count": ["position-error", "position-error"],
         "pass-count-label": ["position-error"],
     }
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_range_study_figure_axes(theme: str, committed_study: dict[str, Any]) -> None:
+    fig, _ = _drawn(committed_study, theme)
+    top, bottom = _axes(fig)
+    expected_ranges = [2.0, 2.6, 3.5, 4.6, 6.1, 8.0]
+    for ax in (top, bottom):
+        assert ax.get_xscale() == "log"
+        np.testing.assert_array_equal(ax.get_xticks(), expected_ranges)
+        assert isinstance(ax.xaxis.get_minor_locator(), NullLocator)
+        assert len(ax.get_xticks(minor=True)) == 0
+    assert [t.get_text() for t in bottom.get_xticklabels()] == [
+        f"{range_r:g}" for range_r in expected_ranges
+    ]
 
 
 @pytest.mark.parametrize("theme", THEMES)
@@ -555,6 +805,27 @@ def test_range_study_on_the_committed_study(committed_study: dict[str, Any]) -> 
     assert list(one(bottom, "median-error").get_ydata()) == [
         r["med_mass_error"] for r in summary
     ]
+
+
+def test_plotted_median_spread_is_statistics_median(
+    committed_study: dict[str, Any],
+) -> None:
+    fig, _ = _drawn(committed_study, "light")
+    top, bottom = _axes(fig)
+    results = committed_study["results"]
+    ranges = sorted({run["range_r"] for run in results})
+    expected_pos = [
+        median(run["pos_std"] for run in results if run["range_r"] == range_r)
+        for range_r in ranges
+    ]
+    expected_mass = [
+        median(run["mass_std"] for run in results if run["range_r"] == range_r)
+        for range_r in ranges
+    ]
+    assert list(one(top, "median-spread").get_xdata()) == ranges
+    assert list(one(top, "median-spread").get_ydata()) == expected_pos
+    assert list(one(bottom, "median-spread").get_xdata()) == ranges
+    assert list(one(bottom, "median-spread").get_ydata()) == expected_mass
 
 
 @pytest.mark.parametrize("theme", THEMES)

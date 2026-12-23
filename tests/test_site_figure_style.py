@@ -101,7 +101,13 @@ from clocks._coda import (
     jupiter_sentence,
     sun_sentence,
 )
-from clocks._echo_study import load_study, lost_sentence, range_mass_sentence
+from clocks._echo_study import (
+    load_study,
+    lost_sentence,
+    paired_spread_sentence,
+    range_mass_sentence,
+    range_spread_sentence,
+)
 from clocks._figures import PROFILE_BAND, trace_decimals
 from clocks._grid_posterior import clock_array_of, twin_of_truth
 from clocks._impersonator import demo_setup, impersonate
@@ -5106,6 +5112,21 @@ def test_lost_pattern_refuses_a_fractional_fold() -> None:
     edited = _replace_match(sentence, r"\d+(?=-fold)", 0, "66.5")
     assert edited != sentence
     assert not check_site_figures._LOST.fullmatch(edited)
+
+
+def test_range_spread_pattern_refuses_a_fractional_fold() -> None:
+    sentence = range_spread_sentence(
+        load_study(REPO / "assets" / "echolocation_range_study.json")
+    )
+    edited = _replace_match(sentence, r"\d+(?=-fold)", 0, "66.5")
+    assert edited != sentence
+    assert not check_site_figures._RANGE_SPREAD.fullmatch(edited)
+
+
+def test_range_and_paired_patterns_fit_the_sentences() -> None:
+    study = load_study(REPO / "assets" / "echolocation_range_study.json")
+    assert check_site_figures._RANGE_SPREAD.fullmatch(range_spread_sentence(study))
+    assert check_site_figures._PAIRED_SPREAD.fullmatch(paired_spread_sentence(study))
 
 
 def test_page_8_head_is_the_lattice() -> None:

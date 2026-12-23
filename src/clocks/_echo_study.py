@@ -5,6 +5,7 @@ import it; the scan script stays a thin CLI (same reasoning as
 clocks._scenarios).
 """
 
+import math
 import statistics
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -14,6 +15,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
+from matplotlib.ticker import NullLocator
+from scipy.stats import spearmanr
 
 from clocks._calibration import (
     build_study_document,
@@ -124,6 +127,181 @@ def summarize(results: list[dict]) -> list[dict]:
     return summary
 
 
+def _spearman(xs: Sequence[float], ys: Sequence[float], label: str) -> float:
+    if len(xs) < 2:
+        raise ValueError(f"{label} needs at least 2 observations, got {len(xs)}")
+    if len(set(xs)) < 2 or len(set(ys)) < 2:
+        raise ValueError(f"{label} correlation is undefined on constant input")
+    value = float(spearmanr(xs, ys).statistic)
+    if not math.isfinite(value):
+        raise ValueError(f"{label} Spearman correlation is not finite: {value!r}")
+    return value
+
+
+def error_spread_correlations(
+    study: Mapping[str, Any], range_r: float | None = None
+) -> tuple[float, float]:
+    """Spearman correlations of position and mass error with posterior s.d.
+
+    Computed across all runs when ``range_r`` is None, or across the runs at
+    that single range.
+    """
+    results = study["results"]
+    if range_r is None:
+        runs = list(results)
+        scope = ""
+    else:
+        runs = [run for run in results if run["range_r"] == range_r]
+        scope = f" at range {range_r:g}"
+    pos_corr = _spearman(
+        [run["position_error"] for run in runs],
+        [run["pos_std"] for run in runs],
+        f"position error vs spread{scope}",
+    )
+    mass_corr = _spearman(
+        [run["mass_error"] for run in runs],
+        [run["mass_std"] for run in runs],
+        f"mass error vs spread{scope}",
+    )
+    return pos_corr, mass_corr
+
+
+def range_spread_sentence(study: Mapping[str, Any]) -> str:
+    """Report the growth in median claimed position spread alongside rising error."""
+    summary = summarize(study["results"])
+    if len(summary) < 2:
+        raise ValueError(
+            f"range_spread_sentence needs at least 2 ranges, got {len(summary)}"
+        )
+    closest, farthest = summary[0], summary[-1]
+    if closest["med_pos_std"] <= 0:
+        raise ValueError(
+            "the closest range's median position spread must be positive, got "
+            f"{closest['med_pos_std']!r}"
+        )
+    spread_ratio = farthest["med_pos_std"] / closest["med_pos_std"]
+    if not math.isfinite(spread_ratio) or float(f"{spread_ratio:.0f}") < 2:
+        raise ValueError(
+            "the median claimed position spread does not grow at least about "
+            f"2-fold from the closest range to the farthest: its ratio is "
+            f"{spread_ratio!r} ({closest['med_pos_std']!r} at "
+            f"{closest['range_r']:g} circumradii, {farthest['med_pos_std']!r} "
+            f"at {farthest['range_r']:g})"
+        )
+    if not (farthest["med_position_error"] > closest["med_position_error"]):
+        raise ValueError(
+            "the median position error is not strictly higher at the farthest "
+            f"range than at the closest: {farthest['med_position_error']!r} at "
+            f"{farthest['range_r']:g} vs {closest['med_position_error']!r} at "
+            f"{closest['range_r']:g}"
+        )
+    ranges = [row["range_r"] for row in summary]
+    std_trend = _spearman(
+        ranges,
+        [row["med_pos_std"] for row in summary],
+        "median position spread vs range",
+    )
+    if not (std_trend > 0):
+        raise ValueError(
+            "median position spread is not positively correlated with range: "
+            f"Spearman correlation is {std_trend!r}"
+        )
+    error_trend = _spearman(
+        ranges,
+        [row["med_position_error"] for row in summary],
+        "median position error vs range",
+    )
+    if not (error_trend > 0):
+        raise ValueError(
+            "median position error is not positively correlated with range: "
+            f"Spearman correlation is {error_trend!r}"
+        )
+    return (
+        "From the closest range to the farthest, the filter’s median claimed "
+        f"position spread grows about {spread_ratio:.0f}-fold alongside "
+        "rising median position error."
+    )
+
+
+def _unique_extreme_index(
+    runs: Sequence[Mapping[str, Any]], key: str, *, want_max: bool
+) -> int:
+    values = [run[key] for run in runs]
+    target = max(values) if want_max else min(values)
+    indices = [i for i, value in enumerate(values) if value == target]
+    if len(indices) != 1:
+        kind = "maximum" if want_max else "minimum"
+        raise ValueError(f"tied {kind} {key} ({target!r}) across {len(indices)} runs")
+    return indices[0]
+
+
+def paired_spread_sentence(study: Mapping[str, Any]) -> str:
+    """Report the error-vs-spread reversal inside the two farthest ranges."""
+    results = study["results"]
+    summary = summarize(results)
+    if len(summary) < 2:
+        raise ValueError(
+            f"paired_spread_sentence needs at least 2 ranges, got {len(summary)}"
+        )
+    ranges = [row["range_r"] for row in summary]
+    far_near, farthest = ranges[-2:]
+
+    overall_pos, overall_mass = error_spread_correlations(study)
+    if not (overall_pos > 0):
+        raise ValueError(
+            "overall position error-vs-spread Spearman correlation must be "
+            f"positive, got {overall_pos!r}"
+        )
+    if not (overall_mass > 0):
+        raise ValueError(
+            "overall mass error-vs-spread Spearman correlation must be "
+            f"positive, got {overall_mass!r}"
+        )
+
+    for far_range in (far_near, farthest):
+        far_pos, far_mass = error_spread_correlations(study, far_range)
+        if not (far_pos < 0):
+            raise ValueError(
+                f"position error-vs-spread Spearman correlation at range "
+                f"{far_range:g} must be negative, got {far_pos!r}"
+            )
+        if not (far_mass < 0):
+            raise ValueError(
+                f"mass error-vs-spread Spearman correlation at range "
+                f"{far_range:g} must be negative, got {far_mass!r}"
+            )
+
+    far_near_runs = [run for run in results if run["range_r"] == far_near]
+    max_err_idx = _unique_extreme_index(far_near_runs, "position_error", want_max=True)
+    min_std_idx = _unique_extreme_index(far_near_runs, "pos_std", want_max=False)
+    if max_err_idx != min_std_idx:
+        raise ValueError(
+            f"at range {far_near:g}, the run with the largest position error "
+            "did not claim the smallest spread"
+        )
+    min_err_idx = _unique_extreme_index(far_near_runs, "position_error", want_max=False)
+    max_std_idx = _unique_extreme_index(far_near_runs, "pos_std", want_max=True)
+    if min_err_idx != max_std_idx:
+        raise ValueError(
+            f"at range {far_near:g}, the run with the smallest position error "
+            "did not claim the largest spread"
+        )
+
+    worst = far_near_runs[max_err_idx]
+    best = far_near_runs[min_err_idx]
+    return (
+        "Pairing each run’s error with its own claimed spread reverses the "
+        f"story inside the two farthest ranges. Overall across all "
+        f"{len(results)} runs, larger errors go with wider spreads, yet "
+        "inside both far ranges larger errors tend to come with smaller "
+        f"spreads. At {far_near:g} circumradii, the run with the largest "
+        f"position error ({worst['position_error']:.2f} model units) claimed "
+        f"the smallest spread ({worst['pos_std']:.2f}), while the run with "
+        f"the smallest error ({best['position_error']:.2f}) claimed the "
+        f"largest spread ({best['pos_std']:.2f})."
+    )
+
+
 def lost_sentence(study: Mapping[str, Any]) -> str:
     """Report the rise in position uncertainty and farthest-range coverage.
 
@@ -197,8 +375,20 @@ def range_study_figure(study: Mapping[str, Any], colors: Palette) -> Figure:
     ranges = [row["range_r"] for row in summary]
     fig, (ax_pos, ax_mass) = plt.subplots(2, 1, figsize=(7.5, 5.4), sharex=True)
     panels = (
-        (ax_pos, "position-error", "position error", "position_error", "pos_std"),
-        (ax_mass, "mass-error", "mass error", "mass_error", "mass_std"),
+        (
+            ax_pos,
+            "position-error",
+            "position error (model units)",
+            "position_error",
+            "pos_std",
+        ),
+        (
+            ax_mass,
+            "mass-error",
+            "mass error (model units)",
+            "mass_error",
+            "mass_std",
+        ),
     )
     for ax, gid, label, key, spread_key in panels:
         ax.set_gid(gid)
@@ -247,6 +437,9 @@ def range_study_figure(study: Mapping[str, Any], colors: Palette) -> Figure:
             ha="left",
             va="bottom",
         )
+    ax_mass.set_xscale("log")
+    ax_mass.xaxis.set_minor_locator(NullLocator())
+    ax_mass.set_xticks(ranges, [f"{range_r:g}" for range_r in ranges])
     ax_mass.set_xlabel("range (circumradii)")
     _label_lines(ax_pos, colors, summary)
     _label_pass_counts(ax_pos, colors, results, tolerances, ranges)
