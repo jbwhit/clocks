@@ -1049,6 +1049,11 @@ def test_paired_spread_figure_axes(theme: str, committed_study: dict[str, Any]) 
         assert ax.get_xscale() == "linear"
         assert ax.get_yscale() == "linear"
 
+    for ax in (ax_pos_all, ax_pos_far):
+        assert ax.get_xlabel() == "claimed position s.d. (model units)"
+    for ax in (ax_mass_all, ax_mass_far):
+        assert ax.get_xlabel() == "claimed mass s.d. (model units)"
+
     assert ax_pos_far.get_xlim() == pytest.approx(expected_pos_x, rel=1e-12, abs=0)
     assert ax_pos_far.get_ylim() == pytest.approx(expected_pos_y, rel=1e-12, abs=0)
     assert ax_mass_far.get_xlim() == pytest.approx(expected_mass_x, rel=1e-12, abs=0)
@@ -1081,7 +1086,12 @@ def test_paired_spread_figure_axes(theme: str, committed_study: dict[str, Any]) 
     fig.canvas.draw()
     legend = ax_pos_all.get_legend()
     assert legend is not None
-    assert "error = spread" in [t.get_text() for t in legend.get_texts()]
+    assert [t.get_text() for t in legend.get_texts()] == [
+        "2–4.6 circumradii",
+        "6.1 circumradii",
+        "8 circumradii",
+        "error = spread",
+    ]
     for other in (ax_mass_all, ax_pos_far, ax_mass_far):
         assert other.get_legend() is None
     leg_box = legend.get_window_extent()
@@ -1117,7 +1127,7 @@ def test_paired_spread_figure_omits_equality_when_disjoint_from_zoom(
     ],
 )
 def test_zoom_bounds_refuses_non_positive(values: list[float]) -> None:
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="zoom bounds require"):
         clocks._echo_study._zoom_bounds(values)
 
 
@@ -1138,7 +1148,9 @@ def test_paired_spread_figure_refuses_non_positive_values(
     target[key] = bad_value
     before = set(plt.get_fignums())
     with style("light") as colors:
-        with pytest.raises(ValueError):
+        with pytest.raises(
+            ValueError, match=rf"paired_spread_figure requires finite positive {key}"
+        ):
             clocks._echo_study.paired_spread_figure(study, colors)
     assert set(plt.get_fignums()) == before
 

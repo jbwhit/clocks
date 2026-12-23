@@ -676,6 +676,7 @@ def paired_spread_figure(study: Mapping[str, Any], colors: Palette) -> Figure:
         ax_all.set_xlim(top_x_lo, top_x_hi)
         ax_all.set_ylim(top_y_lo, top_y_hi)
         ax_all.set_title(f"{quantity} (all ranges)")
+        ax_all.set_xlabel(xlabel)
         ax_all.set_ylabel(ylabel)
 
         ax_far.scatter(
