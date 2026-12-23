@@ -1,1488 +1,735 @@
 # Honesty on uncertainty and impostors (Pages 5 and 8) — design
 
-Status: revised draft for owner review (revision 2, addressing R1 design review).
-Source: two independent reviews of page 8
-(`site/story/gravitational-echolocation.qmd`) and page 5
-(`site/story/point-or-blob.qmd`) at `main` `0c9cc79`, cross-checked by
-independent verification reports and a full 384-case / 72-run rerun of the
-shipped filter. Every number marked "measured" below was reproduced directly
-from the committed assets, the verifier's full rerun, and the package at
+Status: revision 3 for owner review, addressing round-2 design review.
+Baseline: `main` `0c9cc79`. Every value marked "measured" was reproduced from
+committed assets, the verifier's 384-case / 72-run rerun, and the package at
 `0c9cc79`.
 
 ## Intent
 
-Nothing printed on page 5 or page 8 is false. Every count, median, spread and
-figure reproduces from the shipped code and committed files. The problem is
-what a careful reader walks away believing from what the pages choose to show
-and omit.
+Nothing printed on page 5 (`site/story/point-or-blob.qmd`) or page 8
+(`site/story/gravitational-echolocation.qmd`) is false; the issue is what
+readers infer from what each page omits.
 
-**On page 8 ("Gravitational Echolocation")**, the three Important findings in
-the verified review are one story:
+- **Page 8 ("Gravitational Echolocation")** has one connected uncertainty
+  story: (1) unsigned distance error drops from 44% in Band 4 to 28% in Band 5,
+  which looks like better sensing even though far-band estimates mostly
+  overshoot and track true distance only weakly; (2) "Does it know when it's
+  lost?" claims to pair each run's error with its spread while plotting
+  unpaired per-range medians, hiding that inside the two farthest ranges larger
+  errors tend to come with smaller spreads; (3) its only coverage check (12/12
+  within 3 s.d.) is far wider than the prior's half-widths, while actual 95%
+  population coverage dips to 77–83% in Bands 2–4.
+- **Page 5 ("Point or Blob?")** asks "Is it even a point?" yet tests the blob
+  only against a narrower Gaussian twin, never an actual point mass — which
+  fits the five clocks closer than the twin at every clock.
 
-1. **Far-range saturation looks like improvement.** The bottom panel of the
-   reach figure plots unsigned distance error and reports band medians of 2%,
-   4%, 16%, 23%, 44% and 28%. Without explanation, the drop from 44% to 28% in
-   the farthest band invites the reader to think distance recovery somehow gets
-   better at 6.35–8.00 head circumradii. In fact, errors become one-sided
-   overestimates (126 of 128 cases in the two farthest bands). When the weak
-   range signal fades, the uniform prior over the 3-D search cube and mass
-   range favors distant, heavier solutions along the ambiguous $M/R^2$
-   trade-off, so estimates cluster near a typical far-range distance (~8.95
-   head circumradii in the farthest band). The farthest band's relative error
-   falls only because the true mass sits closer to where those prior-pulled
-   estimates already cluster (even a constant guess of 8.95 head circumradii
-   drops its own median error from +57% in Band 4 to +26% in Band 5).
-2. **Claimed spreads track range across bands, but tend to invert within far
-   ranges.** The section "Does it know when it's lost?" says its figure "sets
-   each run's errors against the spread the filter claims for itself." In fact,
-   the figure plots individual run errors beside two separate per-range medians,
-   discarding the run-level pairing. Across all six ranges, median spread rises
-   67-fold alongside median error. Within the two farthest ranges (6.1 and 8.0
-   circumradii), however, larger errors tend to come with *smaller* claimed
-   spreads (at 6.1, Spearman −0.97 for position and −0.99 for mass; at 8.0,
-   −0.55 for position and −0.97 for mass): runs whose estimates drift farthest
-   outward run up against the prior's mass ceiling and search-box boundaries,
-   which cuts off the outer tail of the posterior and narrows its reported
-   spread even as the error grows.
-3. **The only coverage check shown is too forgiving to detect undercoverage,
-   while real 95% coverage dips on the population.** Page 8 reports that at 8
-   circumradii the truth lay within three posterior standard deviations in 12
-   of 12 range-study runs. That check is very forgiving — a blind prior-only
-   filter with no data at all also passes 12 of 12 on the range study (the
-   prior's 3 s.d. half-widths exceed the whole search box), and at 8
-   circumradii all 12 mass intervals extend past the prior's upper bound of
-   0.15 (the 3 s.d. check can still fail on rare cases: 9 of the 384 rerun
-   population cases fail it). When the filter's actual 95% intervals are
-   evaluated across all 384 population cases, overall coverage is 88.8% for
-   distance (341/384) and 87.8% for mass (337/384), staying at 94–95% in the
-   two nearest bands, dipping to 77–83% in bands 2–4, and hitting 100% (64/64)
-   in band 5 because of the same far-range saturation.
-
-**On page 5 ("Point or Blob?")**, the page asks "Is it even a point?" and
-compares the demo's Gaussian blob (`sigma = 2.0`, total mass `0.0501`) only
-against a narrower Gaussian twin (`sigma = 1.0`, joint gap `0.82` in
-one-reading noise units). It never tests an actual point mass on the demo's
-five clocks. A point mass fitted to those same five clocks is a *closer*
-impostor than the Gaussian twin (joint gap `0.75` against `0.82`, and closer at
-every single clock), though averaging repeated readings over the demo's 60
-observations separates both from the blob.
-
-The aim of this design is to tell general readers those exact truths in plain,
-short sentences and legible figures, with zero run-dependent results in fixed
-prose, while keeping the frozen preregistered population study untouched and
-keeping CI build time modest.
+This design tells both truths in short, plain sentences and legible figures,
+keeps every run-dependent claim inside a strictly guarded function, leaves the
+frozen preregistered population release untouched, and adds under 2 s to the CI
+site build.
 
 ## Measured facts (baseline `0c9cc79`)
 
-All values below were verified against `assets/echolocation_population_manifest.json`,
-`assets/echolocation_population_study.json`, `assets/echolocation_range_study.json`,
-`assets/replays/demo_density.npz`, and the verifier's full 384-case / 72-run
-filter rerun (which reproduced every posterior mean in
-`assets/echolocation_population_study.json` with maximum coordinate difference
+Verified against `assets/echolocation_population_manifest.json`,
+`assets/echolocation_population_study.json`,
+`assets/echolocation_range_study.json`, `assets/replays/demo_density.npz`, and
+the verifier's rerun (max posterior-mean coordinate difference vs release:
 `0.0`).
 
 ### Page 8: population study and 384-case uncertainty diagnostic
 
-Head circumradius `ECHO_R_HEAD = sqrt(3) ≈ 1.7321`; prior cube half-width
-`ECHO_POSITION_HALFWIDTH = 16.0` (cube boundary lies at `16 / sqrt(3) ≈ 9.24`
-head circumradii along the coordinate axes and up to `16.0` toward the corners;
-median true-direction boundary distance in Band 5 is `10.85` head circumradii,
-and the median largest absolute coordinate of Band 5 estimates is `81.8%` of
-`16.0`); prior mass range `[0.005, 0.15]` (nominal midpoint `0.0775`);
-population mass distribution log-uniform on `[0.02, 0.08]` (distribution median
-`sqrt(0.02 * 0.08) = 0.04`, observed sample median `0.04127`, arithmetic
-midpoint `0.05`, heaviest sampled mass `0.079925` against upper bound `0.080`).
+`ECHO_R_HEAD = sqrt(3) ≈ 1.7321`; search cube `[-16, 16]^3` (boundary `9.24`
+circumradii on-axis to `16.0` at corners; Band 5 median true-direction boundary
+`10.85`, median max-coordinate `81.8%` of `16.0`); prior mass `[0.005, 0.15]`
+(midpoint `0.0775`); population mass log-uniform `[0.02, 0.08]` (distribution
+median `0.04`, sample median `0.04127`, arithmetic midpoint `0.05`, max
+`0.079925`). Unconditioned uniform prior 3 s.d. half-widths are `27.71` per
+coordinate and `0.1256` for mass, exceeding the prior's half-widths (`16` and
+`0.0725`), not its full widths (`32` and `0.145`).
 
-| Band (head circumradii) | Pass count (Wilson 95%) | Signed dist. error med (IQR) | Overest. dist. | Med est. radius (head circ.) | Distance 95% cov (Wilson 95%) | Mass 95% cov (Wilson 95%) | 3 s.d. cov |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| 0 (2.00–2.52) | 64/64 (94–100%) | +1% (−1 to +3%) | 34/64 | 2.21 | 61/64 (95%, 87–98%) | 61/64 (95%, 87–98%) | 63/64 |
-| 1 (2.52–3.17) | 58/64 (81–96%) | +2% (−2 to +6%) | 43/64 | 2.83 | 61/64 (95%, 87–98%) | 60/64 (94%, 85–98%) | 64/64 |
-| 2 (3.17–4.00) | 33/64 (40–63%) | +16% (+3 to +50%) | 54/64 | 4.19 | 52/64 (81%, 70–89%) | 49/64 (77%, 65–85%) | 60/64 |
-| 3 (4.00–5.04) | 17/64 (17–38%) | +23% (+11 to +64%) | 58/64 | 5.89 | 53/64 (83%, 72–90%) | 53/64 (83%, 72–90%) | 62/64 |
-| 4 (5.04–6.35) | 2/64 (1–11%) | +44% (+27 to +64%) | 63/64 | 8.12 | 50/64 (78%, 67–86%) | 50/64 (78%, 67–86%) | 62/64 |
-| 5 (6.35–8.00) | 0/64 (0–6%) | +28% (+16 to +39%) | 63/64 | 8.95 | 64/64 (100%, 94–100%) | 64/64 (100%, 94–100%) | 64/64 |
-| **All 384** | **174/384 (45.3%)** | — | **315/384** | — | **341/384 (88.8%)** | **337/384 (87.8%)** | **375/384** |
+|Band (circ.)|Pass (Wilson 95%)|Signed dist. err (IQR)|Over|Med est. `r`|Est–true `r` (P / S)|Dist. 95% (Wilson)|Mass 95% (Wilson)|3 s.d.|
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+|0 (2.00–2.52)|64/64 (94–100%)|+1% (−1 to +3%)|34/64|2.21|+0.917 / +0.911|61/64 (95%, 87–98%)|61/64 (95%, 87–98%)|63/64|
+|1 (2.52–3.17)|58/64 (81–96%)|+2% (−2 to +6%)|43/64|2.83|+0.707 / +0.780|61/64 (95%, 87–98%)|60/64 (94%, 85–98%)|64/64|
+|2 (3.17–4.00)|33/64 (40–63%)|+16% (+3 to +50%)|54/64|4.19|+0.494 / +0.538|52/64 (81%, 70–89%)|49/64 (77%, 65–85%)|60/64|
+|3 (4.00–5.04)|17/64 (17–38%)|+23% (+11 to +64%)|58/64|5.89|+0.113 / +0.175|53/64 (83%, 72–90%)|53/64 (83%, 72–90%)|62/64|
+|4 (5.04–6.35)|2/64 (1–11%)|+44% (+27 to +64%)|63/64|8.12|+0.335 / +0.293|50/64 (78%, 67–86%)|50/64 (78%, 67–86%)|62/64|
+|5 (6.35–8.00)|0/64 (0–6%)|+28% (+16 to +39%)|63/64|8.95|+0.289 / +0.249|64/64 (100%, 94–100%)|64/64 (100%, 94–100%)|64/64|
+|**All 384**|**174/384 (45.3%)**|—|**315/384**|—|—|**341/384 (88.8%)**|**337/384 (87.8%)**|**375/384**|
 
-- **Bands 4–5 combined:** distance overestimated in 126/128 cases (63/64 in
-  each); mass overestimated in the same 126/128 cases. Along the true
-  direction, the cube boundary is reached before the `0.15` mass cap in 28/64
-  cases in Band 4 and 48/64 cases in Band 5 (the mass cap is reached first in
-  the remaining 36/64 and 16/64 cases).
-- **Constant-distance benchmark:** guessing Band 5's median estimated radius
-  (`8.95` head circumradii) for every case yields a median signed distance
-  error of `+57.4%` (`+57%`) in Band 4 and `+25.6%` (`+26%`) in Band 5 (and a
-  constant `8.90` gives `25.0%` in Band 5).
-- **Coverage split at the log-uniform distribution median (`M = 0.04`):** for
-  `M < 0.04` (`n = 182`), radial 95% coverage is `149/182` (`81.9%`) and mass
-  95% coverage is `146/182` (`80.2%`). For `M >= 0.04` (`n = 202`), radial 95%
-  coverage is `192/202` (`95.0%`) and mass 95% coverage is `191/202` (`94.6%`).
-- **Direction error bounds:** strictly positive across all 384 cases, minimum
-  `0.077702°` (rounds to `0.078°`), maximum `23.17°`.
-- **Signed distance error bounds:** `-19.9%` to `+120.9%` (69 negative values;
-  33 lie below `-0.02 * peak = -2.42%`, where the existing lower plot limit
-  would clip them).
-- **Mass baselines on the 384 population cases:** the oracle population
-  arithmetic midpoint (`0.05`) passes 384/384; the filter's own nominal prior
-  midpoint (`0.0775`) passes 212/384; the filter itself passes mass in 278/384
-  (rejecting 106/384).
-- **Frozen asset SHA-256 digests:**
-  - `assets/echolocation_population_study.json`:
-    `3fd9836a84ad396ce4e4527c743ca52a14c5cc21375643227c80cc6d2468a87b`
-  - `assets/echolocation_population_manifest.json`:
-    `3ea0247f8dc1fa4e09b59e9d472d0c4ab005f4a4c4ed9ee07bb96bc189ae11e2`
+- **Bands 4–5:** median true `r` `5.6861` / `7.1218`; median est `r` `8.1203` /
+  `8.9481`; distance and mass overestimated in the same 126/128 cases. Cube
+  boundary precedes the `0.15` mass cap along the true direction in 28/64
+  (Band 4) and 48/64 (Band 5). Guessing fixed `r = 8.9481` gives median signed
+  error `+57.37%` (Band 4) and `+25.65%` (Band 5).
+- **Mass-median split (`M = 0.04`):** `M < 0.04` (`n = 182`): radial 95%
+  `149/182` (`81.9%`), mass `146/182` (`80.2%`). `M >= 0.04` (`n = 202`):
+  radial `192/202` (`95.0%`), mass `191/202` (`94.6%`).
+- **Extrema & baselines:** direction error `[0.077702°, 23.17°]`; signed
+  distance error `[-19.9%, +120.9%]` (69 negative; 33 below `-2.42%`, clipped
+  by the current `-0.02 * peak` limit). Mass pass counts: oracle `0.05`
+  `384/384`, prior midpoint `0.0775` `212/384`, filter `278/384` (106 rejected).
+- **Diagnostic spot-check cases:** `echolocation-population-v1-release-s00-c027`
+  misses radial 95%, all 4 marginals, and 3 s.d.;
+  `echolocation-population-v1-release-s03-c005` misses radial 95% and all 4
+  marginals while passing 3 s.d. All six default `s0N-c000` cases cover both.
+- **Frozen SHA-256 digests:** study
+  `3fd9836a84ad396ce4e4527c743ca52a14c5cc21375643227c80cc6d2468a87b`; manifest
+  `3ea0247f8dc1fa4e09b59e9d472d0c4ab005f4a4c4ed9ee07bb96bc189ae11e2`.
 
-### Page 8: range study (72 runs, `M = 0.080`, fixed off-axis direction)
+### Page 8: range study (72 runs, `M = 0.080`, `ECHO_DIRECTION = (2, 3, 6)/7`)
 
-- **Overall rank correlation** across all 72 runs: Spearman `(position_error,
-  pos_std) = +0.887`, `(mass_error, mass_std) = +0.664`. Across the six range
-  medians, median position spread rises `66.524`-fold (`67-fold`) and median
-  position error rises `62.55`-fold (both strictly increasing across ranges).
-- **Prior bounds along `ECHO_DIRECTION = (2, 3, 6)/7`:** cube boundary sits at
-  `10.78` head circumradii (`18.67` model units). At `6.1` circumradii, the
-  `M <= 0.15` mass ceiling caps the $M/R^2$ ridge at `8.35` circumradii — well
-  inside the cube boundary (even the largest-error run has max coordinate
-  `11.34` against `16.0`, while 97.5th-percentile masses reach `0.144–0.149`).
-  At `8.0` circumradii, both bounds engage (`10.78` cube boundary vs `10.95`
-  mass cap).
-- **Within-range rank correlation** (`n = 12` per range):
+- **Across ranges:** overall Spearman `(pos_err, pos_std) = +0.887`,
+  `(mass_err, mass_std) = +0.664`. Across the 6 range medians, `med_pos_std`
+  rises `66.524`-fold (`0.0419` to `2.7897`), `med_position_error` `62.55`-fold,
+  and `med_mass_std` `16.35`-fold (`0.001841` to `0.030094`), all Spearman
+  `+1.0`.
+- **Approximate ridge bounds:** cube at `10.7772` circumradii; constant-$M/R^2$
+  mass cap (`0.15`) at `8.3528` (for `6.1`) and `10.9545` (for `8.0`). Four of
+  twelve `6.1` radial 97.5% quantiles exceed `8.3528` (up to `8.4923`).
+- **Within-range Spearman (`n = 12`):**
 
-| Range (circumradii) | Spearman(pos err, pos s.d.) | Spearman(mass err, mass s.d.) | Spearman(est. radius, pos s.d.) | Med est. radius (circ.) |
+|Range|`(pos err, pos s.d.)`|`(mass err, mass s.d.)`|`(est. r, pos s.d.)`|Med est. `r`|
 |---:|---:|---:|---:|---:|
-| 2.0 | +0.007 | +0.154 | +0.902 | 2.00 |
-| 2.6 | +0.112 | +0.077 | +0.902 | 2.61 |
-| 3.5 | +0.413 | +0.476 | +0.979 | 3.58 |
-| 4.6 | −0.657 | −0.154 | −0.476 | 5.04 |
-| 6.1 | −0.965 | −0.986 | −0.993 | 6.96 |
-| 8.0 | −0.545 | −0.965 | −0.958 | 8.97 |
+|2.0|+0.007|+0.154|+0.902|2.00|
+|2.6|+0.112|+0.077|+0.902|2.61|
+|3.5|+0.413|+0.476|+0.979|3.58|
+|4.6|−0.657|−0.154|−0.476|5.04|
+|6.1|−0.965|−0.986|−0.993|6.96|
+|8.0|−0.545|−0.965|−0.958|8.97|
 
-- **Exact extrema at 6.1 circumradii:** the unique smallest position error is
-  `0.286` model units, which is also the unique largest claimed spread
-  `2.407` (seed 405, estimated radius `6.00`); the unique largest position
-  error is `2.657` model units, which is also the unique smallest claimed
-  spread `1.333` (seed 409, estimated radius `7.63`).
-- **Counterexample to strict monotonicity at 8.0 circumradii:** seed 408 has
-  the largest position error (`2.706`, spread `2.506`) while seed 409 has the
-  smallest spread (`2.371`, error `2.563`), so the within-range pattern across
-  both far ranges is described as a tendency rather than a strict ordering.
-- **3 s.d. check at 8.0 circumradii:** passes 12/12, while all 12 mass
-  3 s.d. intervals extend past the prior's upper bound (`0.15`) and 8 of 12
-  span the entire population mass range (`[0.02, 0.08]`).
+- **Extrema & zoom overlap:** at `6.1`, seed 405 has unique min `position_error`
+  (`0.286`) and unique max `pos_std` (`2.407`); seed 409 has unique max error
+  (`2.657`) and unique min `pos_std` (`1.333`). At `8.0`, seed 408 has max error
+  (`2.706`, s.d. `2.506`) while seed 409 has min s.d. (`2.371`, error `2.563`).
+  Inside the `6.1`–`8.0` bounding boxes (`mass_std ∈ [0.0200, 0.0375]`,
+  `mass_error ∈ [0.00116, 0.0449]`; `pos_std ∈ [1.333, 3.823]`,
+  `position_error ∈ [0.286, 2.706]`): 9/12 `4.6` runs fall in the mass box,
+  0/12 in the position box.
+- **Other checks:** 12/72 stored `pos_std` values (`np.linalg.norm`) differ from
+  `math.hypot(*std[:3])` by up to `4.44e-16`. At `8.0`, 3 s.d. passes 12/12
+  while all 12 mass intervals exceed `0.15` and 8/12 span `[0.02, 0.08]`.
+  Centred Gaussian median `|error|/s.d.` is `0.6745` (1-D) and `0.8881` (3-D
+  independent equal-variance coordinates using combined `pos_std`).
 
-### Page 5: point-mass comparison on the density demo's five clocks
+### Page 5: point-mass comparison on `assets/replays/demo_density.npz`
 
-Demo truth (`assets/replays/demo_density.npz`): Gaussian line density with
-`mu = 1.5`, `sigma = 2.0`, `A = 0.01` (total mass `M = A * sigma * sqrt(2*pi)
-= 0.050133`), clocks at `x = -6, -3, 0, 3, 6`, `track_offset = 1.0`,
-`noise_std = 0.005`, `n_observations = 60`. (The earlier equal-mass spreading
-plot on page 5 uses `total_mass = 0.02` so a point mass on its dense track
-stays inside `|2Φ| <= 0.1` directly above `x = 1.5`.)
+Truth: Gaussian `mu = 1.5`, `sigma = 2.0`, `A = 0.01` (`M = 0.050133`), clocks
+`(-6, -3, 0, 3, 6)`, `track_offset = 1.0`, `noise_std = 0.005`, `n_obs = 60`.
 
-| Candidate | Parameters | Largest 1-clock gap (1-obs σ) | Joint gap (1-obs σ) | Joint gap (60-obs mean noise) | Archived 60-obs Δ log-L |
+|Candidate|Parameters|Max 1-clock gap|Joint gap (1-obs σ)|60-obs mean units|Archived Δ log-L|
 |---|---|---:|---:|---:|---:|
-| Gaussian twin (`TWIN_PROFILE`) | `mu=1.495, sigma=1.0, A=0.0191` (`M=0.047877`) | 0.5221 (at `x = 6`) | 0.8189 | 6.34 | −27.91 |
-| Equal-mass point at truth centre | `x = 1.5, M = 0.050133` | 0.5253 (at `x = -3, 6`) | 0.7652 | 5.93 | −25.23 |
-| **Fitted point mass** (analytic-Jacobian least squares on `clock_rates`) | **`x = 1.498918, M = 0.050992`** | **0.4881 (at `x = 6`)** | **0.7503** | **5.81** | **−24.18** |
+|Gaussian twin (`TWIN_PROFILE`)|`mu=1.495, σ=1.0, A=0.0191` (`M=0.047877`)|0.5221 (`x=6`)|0.8189|6.343|−27.91|
+|Equal-mass point at truth|`x=1.5, M=0.050133`|0.5253 (`x=-3,6`)|0.7652|5.927|−25.23|
+|**Fitted point mass**|**`x=1.498918, M=0.050992`**|**0.4881 (`x=6`)**|**0.7503**|**5.812**|**−24.18**|
 
-- Signed per-clock residuals `(model_rate - truth_rate) / noise_std` at
-  `x = (-6, -3, 0, 3, 6)`:
-  - Twin: `(+0.1536, +0.5170, −0.2411, −0.2215, +0.5221)`
-  - Fitted point: `(+0.0943, +0.4870, −0.2012, −0.1954, +0.4881)`
-  - The fitted point sits strictly closer to the truth than the twin at
-    **every single one** of the five clocks.
-- **Against the 60-reading mean noise scale** (`1 / sqrt(60) = 0.12910`):
-  - **Four of five** fitted point-mass residuals exceed `0.12910` (only the
-    leftmost clock at `x = -6`, residual `+0.0943`, sits inside).
-  - **All five** Gaussian twin residuals exceed `0.12910` (`x = -6` is
-    `+0.1536`).
-- **Weak-field validity** of the fitted point at the five clocks: max `|2Φ| =
-  0.0566 <= 0.1` (valid; directly above `x = 1.50` it would be `0.102`, so a
-  dense track curve is intentionally not drawn for it).
-- **Clock-geometry effect:** the demo places no clock directly over the blob's
-  centre at `x = 1.5` (the nearest clocks are at `0` and `3`, each `1.5` units
-  away along the track). Shifting the clocks so one sits directly above `1.5`
-  raises the point-vs-blob joint gap by 2.5× (to `1.91`).
-- **Pixel separation on `twin_profiles_figure`:** `|point_rate - twin_rate|` is
-  only `0.9–2.1` pixels on the absolute-rate panel (220 px tall), which is why
-  the comparison uses a residual plot instead of a third marker there.
+- Signed gaps `(model - truth) / noise_std`: twin `(+0.1536, +0.5170, −0.2411,
+  −0.2215, +0.5221)` (5/5 exceed `1/√60 = 0.12910`); fitted point `(+0.0943,
+  +0.4870, −0.2012, −0.1954, +0.4881)` (closer at **all 5 clocks**; 4/5 exceed
+  `0.12910`, `x = -6` inside).
+- Weak-field & shifts: at the 5 clocks max `|2Φ| = 0.0566 <= 0.1`; directly
+  above `x = 1.50` gives `|2Φ| = 0.101984 > 0.1` (inadmissible). Shifted `+0.5`
+  fixture (`[-5.5..6.5]`): valid start (`|2Φ| = 0.0709`), converges to
+  `x = 1.828275`, `M = 0.050604`, joint gap `0.927405`, `||J^T r||_inf =
+  1.41e-8`, `optimality = 1.39e-7`. Shifted `+1.5` (`[-4.5..7.5]`): start
+  `(1.5, 0.050133)` violates `|2Φ| = 0.100265 > 0.1` (off-centre start gives
+  `x = 2.535009`, `M = 0.047643`, joint gap `1.905590`). On
+  `twin_profiles_figure` (220 px tall), `|point - twin|` is `0.9–2.1` px.
 
 ## Goals, non-goals, and anti-goals
 
-### Goals
-
-- Tell the unified uncertainty and saturation story on page 8 with legible,
-  tested figures and short, plain, strictly guarded computed sentences: signed
-  distance error and prior-driven far-range saturation, paired run-level error
-  vs claimed spread (with zoomed linear far-range panels), and empirical 95%
-  interval coverage by range band across the 384 population cases.
-- Produce, independently validate, content-pin, and disclose a separate
-  post-release diagnostic asset
-  (`assets/echolocation_population_uncertainty.json`) from the frozen
-  population manifest without touching any of the four frozen population-study
-  files.
-- Add a fitted point-mass comparison on page 5, showing that a point mass is a
-  closer impostor for the demo's blob than the Gaussian twin at all five clocks
-  (joint gap `0.75` against `0.82` in one-reading noise units) and showing how
-  60 repeated readings separate both from the truth.
-- Close the selected Minor page-8 items cleanly where they fit: verdict-band
-  Wilson interval, signal-figure mass and noise reference, range-figure log
-  x-axis and model-unit labels, nominal-prior mass baseline context, log y-axis
-  on direction errors, even-sample median tests, and a SHA-256 pin on the
-  frozen population release file.
-- Keep CI build-time overhead modest (budget `< 2` seconds), keep all story
-  prose short and plain for general readers, and keep provenance vocabulary
-  strictly on `site/reproduce/reproducibility.qmd`.
-
-### Non-goals
-
-- Modifying any of the four frozen population-study files
-  (`assets/echolocation_population_manifest.json`,
-  `assets/echolocation_population_study.json`,
-  `scripts/run_echolocation_population.py`, `src/clocks/_population_study.py`).
-- Launching a `study_version: 2` population study or re-recording any replay
-  archive (`assets/replays/*.npz`) or `assets/echolocation_range_study.json`.
-- Computing the preregistered stratified-bootstrap interval in
-  `_population_study.py` (would violate the freeze on that file; omission is
-  already disclosed).
-- Changing `demo_density`'s prior (amplitude cap or `(mu, sigma, M)`
-  reparameterization), adding a constant-mass curve overlay to `ridge_figure`,
-  or running an SMC model comparison of point vs blob on page 5 (page 5
-  precedes model comparison on page 7).
-- Separating prior-vs-population mismatch from finite-particle Monte Carlo
-  error in the 95% coverage shortfall (we state both candidly rather than
-  running a separate prior-drawn SBC study).
-- Overhauling `scripts/check_site_figures.py`'s `EXPECTED_PROSE` architecture
-  site-wide or adding a rendered-HTML parser for `coda_table`.
-- Changing the public API surface in `clocks/__init__.py` or `clocks.viz.__all__`.
-
-### Anti-goals
-
-- Never assert any run-dependent result — numerical *or* qualitative — in fixed
-  prose on a story page. Every run-dependent claim comes from a tested sentence
-  or figure function whose guards enforce every assertion in its wording. Fixed
-  prose holds only definitions, model structure, and general conditional
-  explanations.
-- Never claim that matching posterior means proves identical posterior clouds.
-- Never describe the cubic search box `[-16, 16]^3` as a spherical wall at
-  radius `9.24`.
-- Never overstate statistical properties: never say the 3 s.d. check "cannot
-  fail" (9 of 384 population cases fail it), never say Bayesian 95% intervals
-  are unconditionally "guaranteed" to cover 95% in every band or finite sample,
-  and never claim unbiasedness alone implies a `0.67–0.89` median-to-s.d. ratio.
-- Never present the 384 stratified population cases as a single homogeneous
-  binomial sample (no pooled binomial Wilson interval on overall 341/384 or
-  337/384 coverage; use per-band pointwise 95% Wilson intervals where each band
-  is an i.i.d. stratum draw, and equal-weighted stratified summaries overall).
-- Never present the post-release uncertainty diagnostic as a preregistered
-  primary endpoint, let provenance terminology (`PROVENANCE_VOCABULARY`) appear
-  on story pages, or write the banned two-word phrase checked by
-  `test_only_historical_records_still_say_exactly_once` into any current-facing
-  `.md` or `.qmd` file.
+- **Goals:** show page 8's signed far-range error/saturation, paired run-level
+  error vs spread, and 384-case 95% coverage; produce, verify, reproduce, pin,
+  and disclose `assets/echolocation_population_uncertainty.json`; add page 5's
+  fitted point-mass comparison; close selected Minor page-8 items (verdict
+  Wilson interval, signal labels, range-figure log x/units, prior mass baseline,
+  log direction axis, median tests, release SHA-256 pin).
+- **Non-goals:** editing the four frozen population-study files; launching
+  `study_version: 2`; re-recording replays or the range study; adding the
+  stratified bootstrap; altering `demo_density`'s prior or `ridge_figure`;
+  running SMC model comparison on page 5 or SBC; refactoring `EXPECTED_PROSE`
+  site-wide; changing public APIs (`clocks/__init__.py`, `clocks.viz.__all__`).
+- **Anti-goals:** run-dependent claims in fixed prose; computed prose asserting
+  more than its guards check; equating matching posterior means with identical
+  clouds; calling `[-16, 16]^3` a spherical wall; claiming 3 s.d. "cannot fail";
+  pooled binomial Wilson intervals on stratified cases; predicting fitted-point
+  rates at inadmissible clock locations (`|2Φ| > 0.1`); provenance terms
+  (`PROVENANCE_VOCABULARY`) on story pages; writing the banned phrase checked by
+  `test_only_historical_records_still_say_exactly_once` into current-facing
+  `.md`/`.qmd` files.
 
 ## Reader-facing changes: Page 8 (`site/story/gravitational-echolocation.qmd`)
 
-All prose below is written in short, plain sentences for general readers. Every
-digit that appears in fixed prose, captions, or alt text is listed in the
-`PROSE_NUMBERS` contract under "Modules, site files, and tests that change".
+All story prose is short and plain; secondary metrics (Spearman/Pearson
+coefficients, Gaussian reference ratios) live on Reproducibility.
 
 ### Section 1: "How far does the sense reach?"
 
-**Changed figure — `reach_figure(population, colors)` (`src/clocks/_reach_figure.py`):**
-
-- Size stays `7.5 × 5.4` inches (height 540 CSS px), two stacked panels sharing
-  the logarithmic range x-axis (`2.00` to `8.00` head circumradii, ticks at the
-  seven `RELIABILITY_RANGE_STRATUM_EDGES`, vertical band rules in `colors.grid`).
-- **Underlying calculation change (`src/clocks/_reach_figure.py:65`):**
-  update `angle_and_distance_error(truth, estimate)` to return **signed**
-  relative radial error `(estimate_norm - true_norm) / true_norm` instead of
-  `np.abs(estimate_norm - true_norm) / true_norm`, updating `CaseErrors`,
-  `BandErrors.distance`, and `tests/test_reach_figure.py` accordingly.
-- **Top panel (`direction`):**
-  - Plots angle between estimated and true direction in degrees for all 384
-    cases, with per-band median dots and IQR vertical bars.
-  - **Change:** switch y-axis from linear to **logarithmic** (`ax.set_yscale("log")`),
-    with limits padded multiplicatively below `min(direction_deg)` (`0.077702°`)
-    and above `max(direction_deg)` (`23.17°`), e.g. `(lo / 1.4, hi * 1.4)`.
-  - Guard: `reach_figure` checks `errors.direction_deg.min() > 0` and raises
-    `ValueError` naming the offending `case_id` if any plotted case has zero
-    angle (`angle_and_distance_error` itself still returns `0.0` for parallel
-    vectors so `test_angle_is_stable_when_parallel` remains unchanged).
-  - Why: stops Bands 0–1 from being crushed into the bottom 2–4% of the panel
-    (Minor #9).
-- **Bottom panel (`distance`):**
-  - **Change:** plot signed relative distance error `(est_r - true_r) / true_r`
-    on a **linear** y-axis, replacing the old shared y-limit formula
-    (`ax.set_ylim(-0.02 * peak, 1.08 * peak)` at line 163, which would clip 33
-    negative release errors!) with panel-specific padded bounds that include
-    `0.0` and all negative values:
-    `lo = min(0.0, float(values.min()))`, `hi = max(0.0, float(values.max()))`,
-    `span = (hi - lo) or 1.0`, `ax.set_ylim(lo - 0.06 * span, hi + 0.08 * span)`.
-  - Add a horizontal dashed zero reference line (`ax.axhline(0.0,
-    color=colors.threshold, linestyle="--", gid="zero-distance")`).
-  - Label: `"signed distance error (fraction of true)"`.
-  - Per-band median dots and IQR vertical bars summarize the signed errors
-    (`+1%`, `+2%`, `+16%`, `+23%`, `+44%`, `+28%`), showing the whole middle
-    half lifting strictly above zero from Band 2 onward.
-- Caption and alt text updated to state: logarithmic vertical axis for
-  direction error; signed relative distance error with a dashed zero line,
-  where positive values mean the estimate sits farther from the head than the
-  truth.
-
-**Changed and new sentences in this section (`src/clocks/_reach_figure.py`):**
-
-- `band_passes_sentence(population)`: **unchanged.**
-- `direction_sentence(population)`: **unchanged.**
-- `distance_sentence(population)`: **changed** to report signed relative
-  distance error, explaining the sign in plain words.
-  - Data: `band_errors(population)` (whose `.distance` field holds signed
-    `(q25, median, q75)`).
-  - Formatting helper: explicit `+` for positive rounded percentages, Unicode
-    minus `−` for negative, unsigned `0%` for zero.
-  - Sentence shape:
+- **Changed `reach_figure(population, colors)` (`src/clocks/_reach_figure.py`):**
+  `7.5 × 5.4` in (540 px), shared log range x-axis (`2.00`–`8.00` circumradii,
+  stratum ticks/dividers). Switch `angle_and_distance_error` to **signed**
+  relative radial error `(est_r - true_r) / true_r` (updating `CaseErrors` and
+  `BandErrors.distance`).
+  - *Top (`direction`):* log y-axis, limits `(lo / 1.4, hi * 1.4)`. Guard:
+    raise `ValueError` naming `case_id` if any plotted angle is `<= 0`
+    (`angle_and_distance_error` keeps returning `0.0` for parallel vectors).
+  - *Bottom (`distance`):* linear y-axis, dashed zero line (`colors.threshold`,
+    `gid="zero-distance"`), label `"signed distance error (fraction of true)"`,
+    negative-safe limits replacing `-0.02 * peak`:
+    `lo = min(0.0, values.min())`, `hi = max(0.0, values.max())`,
+    `span = (hi - lo) or 1.0`, `ylim(lo - 0.06 * span, hi + 0.08 * span)`.
+  - Update caption/alt for log direction axis and signed error with zero line.
+- **Sentences (`src/clocks/_reach_figure.py`):** `band_passes_sentence` and
+  `direction_sentence` unchanged.
+  - *Updated `distance_sentence(population)`* (explicit `+`, `−`, `0%`):
     > Median signed distance error, as a share of the true distance (positive
     > means too far), nearest band first, with the middle half in brackets:
     > +1% (−1 to +3%); +2% (−2 to +6%); +16% (+3 to +50%); +23% (+11 to +64%);
     > +44% (+27 to +64%); +28% (+16 to +39%).
-- **New sentence — `saturation_sentence(population)`:** placed immediately
-  after `distance_sentence(population)`. Explains the Band 5 drop directly from
-  `population` (using `ECHO_R_HEAD`) without making spherical-wall claims, and
-  demonstrates the arithmetic with the constant-distance benchmark.
-  - Data: `population` (Bands 4 and 5 signed distance errors, estimated radii
-    `||mean[:3]|| / ECHO_R_HEAD`, and true radii `range_r`).
-  - Constant-distance benchmark computed from `population`: let `r_far` be
-    Band 5's median estimated radius (`8.95` head circumradii); compute the
-    median signed relative error `(r_far - true_r) / true_r` of guessing that
-    fixed distance `r_far` for every case in Band 4 (`+57%`) and Band 5
-    (`+26%`).
-  - Strict guards (every qualitative claim checked; raises `ValueError`
-    otherwise):
-    - In both Band 4 and Band 5 individually, strictly more than half of cases
-      overestimate distance (`over_b4 > n_b4 / 2` and `over_b5 > n_b5 / 2`);
-    - Band 5's median signed distance error is strictly positive and strictly
-      smaller than Band 4's (`0 < med_err_b5 < med_err_b4`);
-    - Band 5's median estimated radius is strictly larger than Band 4's
-      (`med_est_b5 > med_est_b4`), and Band 5's median true distance sits
-      strictly above Band 4's and below `r_far` (`med_true_b4 < med_true_b5 <
-      r_far`);
-    - The constant-`r_far` benchmark's median signed error is strictly positive
-      in both bands and strictly drops from Band 4 to Band 5
-      (`0 < const_err_b5 < const_err_b4`).
-  - Sentence shape:
-    > The smaller error in the farthest band is not a real improvement. In the
-    > two farthest bands, the filter placed the mass too far out in 126 of the
-    > 128 cases, with median estimated distances of 8.12 and 8.95 head
-    > circumradii. Simply guessing a fixed 8.95 head circumradii for every case
-    > in those two bands would itself drop the median error from +57% to +26%,
-    > because truths in the farthest band sit closer to where the far-range
-    > estimates already cluster.
-- Followed by one short fixed mechanism sentence (purely general/conditional,
-  zero run-dependent claims):
-  > When the range signal becomes ambiguous, a uniform prior over the wide
-  > search cube and mass range favors distant, heavier worlds that keep the
-  > leading gradient unchanged, pulling weak-signal estimates outward until the
-  > box and mass bounds cap them.
+  - *New `saturation_sentence(population)`* (uses `ECHO_R_HEAD`; guards raise
+    `ValueError` unless `over_b4 > n_b4 / 2`, `over_b5 > n_b5 / 2`,
+    `0 < med_err_b5 < med_err_b4`, `med_est_b5 > med_est_b4`,
+    `med_true_b4 < med_true_b5 < r_far`, `0 < const_err_b5 < const_err_b4`, and
+    Band 5 `|pearson| < 0.5` and `|spearman| < 0.5`, treating zero-variance
+    `est_r_b5` as `0.0` and refusing degenerate `true_r_b5` or `NaN`):
+    > A smaller percentage error in the farthest band need not mean the head has
+    > learned to judge distance better. In the two farthest bands, the filter
+    > placed the mass too far out in 126 of 128 cases, with median estimates of
+    > 8.12 and 8.95 head circumradii, and estimates in the farthest band track
+    > true distance only weakly. Guessing a fixed 8.95 head circumradii for
+    > every case in those two bands would itself drop the median error from +57%
+    > to +26%, simply because farther truths sit closer to that distance.
+  - *Fixed conditional note* immediately after:
+    > When the range signal becomes ambiguous, a uniform prior over the search
+    > cube and mass range favors distant, heavier worlds along the
+    > leading-gradient trade-off, which can pull weak-signal estimates outward
+    > toward the prior bounds.
+- **Removed:** unsigned distance panel and unsigned `distance_sentence`.
 
-**Removed content in this section:** the unsigned wording of `distance_sentence`
-and the unsigned bottom panel of `reach_figure`.
+### Section 2: "What an exterior mass shows the head"
 
-### Section 2: "What an exterior mass shows the head" (Minor #6 — Open Question 3 resolved)
-
-Resolved per recommendation: keep the single `M = 0.080` curve rather than
-adding a second `M = 0.020` curve, and label its mass and noise reference
-clearly.
-
-- Keep the existing inline signal plot cell (`7.5 × 4.2`, height 420 CSS px)
-  plotting `np.max(np.abs(q @ rates))` on a log y-axis against linear range
-  `2.0` to `10.0` head circumradii.
-- **Changes to the cell and its caption/alt:**
-  - Curve annotation: `f"differential signal (M = {ECHO_M_TRUE:.3f})"`
-    (`"differential signal (M = 0.080)"`).
-  - Horizontal dashed line annotation: `"one contrast’s noise s.d."` (replacing
-    `"noise of one observation"`).
-  - Caption and alt text explicitly state:
-    - the fixed mass `M = 0.080` (the upper bound of the population's mass
-      range) along the range study's off-axis direction (avoiding the banned
-      phrase `"one fixed direction"` tested by
-      `test_page_8_range_study_paragraph_is_the_studys`);
-    - that the curve is the largest absolute component across 26 orthonormal
-      contrasts, while the dashed line marks one contrast component's noise
-      standard deviation (`0.001`), not the largest noise across all 26
-      contrasts — a one-reading scale reference rather than a detection limit.
-  - Bind the caption/alt literals `0.080`, `26`, and `0.001` in `PROSE_NUMBERS`
-    with dedicated caption/alt location checks (see Minor #10 contract below).
-- **Removed content:** the label `"noise of one observation"` on the dashed
-  line and in the caption/alt (added in pieces to `FORBIDDEN_CURRENT_CLAIMS` in
-  `scripts/check_site_links.py`).
+*(Settled: single `M = 0.080` curve.)* Keep the `7.5 × 4.2` in (420 px) semilog
+plot; change labels to `f"differential signal (M = {ECHO_M_TRUE:.3f})"` and
+`"one contrast’s noise s.d."` (banning `"noise of one observation"` in
+`FORBIDDEN_CURRENT_CLAIMS`). Caption/alt state fixed mass `0.080` along the
+range study's off-axis direction (avoiding banned `"one fixed direction"`), 26
+orthonormal contrasts, and one contrast's noise s.d. `0.001` as a one-reading
+scale reference; bind `0.080`, `26`, `0.001` in `PROSE_NUMBERS`.
 
 ### Section 3: "Does it know when it's lost?"
 
-*(Resolved per Open Question 1: replace the 3 s.d. check on page 8 with the
-384-case population 95% coverage check, leaving the frozen 12/12 block-400
-record on Reproducibility. Open Question 2 — three plots vs two — remains open
-for the owner; the specification below details the recommended three-plot
-layout.)*
+*(Settled: replace 3 s.d. check on page 8 with 384-case 95% coverage, keeping
+the 12/12 record on Reproducibility. Open Question 1 below asks whether to keep
+all three plots or drop `range_study_figure` from page 8; recommended
+three-plot layout specified here.)*
 
-**1. Lead-in prose + upgraded `range_study_figure(study, colors)` (`src/clocks/_echo_study.py`):**
+**1. Lead-in + upgraded `range_study_figure(study, colors)` (`src/clocks/_echo_study.py`):**
 
-- Lead-in paragraph fixes the misdescription (Important #2) and adds a properly
-  qualified Gaussian reference caveat (Important #5, Minor #7) using plain words
-  (no unbound digits):
-  - Keeps the opening sentence pinned by
-    `test_page_8_range_study_paragraph_is_the_studys` (`"These are the range
-    study's runs: the mass placed at each of the study's ranges, and the whole
-    experiment repeated at each with different random seeds. They describe this
-    setup, not a general success rate; [Reproducibility](...) describes the
-    settings and how they were fixed before these seeds were run."`).
-  - Replaces the inaccurate final sentence with:
-    > The figure compares each range’s median error with its median claimed
-    > spread. Even for a well-behaved Gaussian error bar, the median error sits
-    > below one standard deviation — roughly two-thirds of it in one dimension
-    > and nine-tenths in three equal dimensions — and comparing per-range
-    > medians alone cannot show whether a single run’s claimed spread tracks
-    > its own error.
-- **Changes to `range_study_figure(study, colors)`** (public facade
-  `clocks.viz.range_study_figure`, signature unchanged, size stays `7.5 × 5.4`,
-  height 540 CSS px):
-  - Shared x-axis switched to **logarithmic scale** (`ax_mass.set_xscale("log")`)
-    with ticks at the study's exact ranges (`ranges`, formatted `{r:g}`) and
-    `NullLocator()` for minor ticks, matching `reach_figure` and the geometric
-    sweep grid `(2.0, 2.6, 3.5, 4.6, 6.1, 8.0)`.
-  - Explicit units added to both y-axis labels:
-    - Top: `"position error (model units)"`
-    - Bottom: `"mass error (model units)"`
-  - Keep individual error dots, median error circles, median spread squares,
-    dashed pass limits, direct line labels, and pass counts along the top.
-  - Caption and alt text updated to state logarithmic range axis, model units,
-    and that the lines compare per-range medians rather than pairing individual
-    runs.
-- **New sentence right below `range_study_figure` — `range_spread_sentence(study)`**
-  (retiring `lost_sentence(study)` since page 8 replaces the 3 s.d. check):
-  - Data: `study` (`assets/echolocation_range_study.json`).
-  - Strict guards (matching every claim in the words):
-    - Keeps the existing **rounded** growth guard
-      `float(f"{spread_ratio:.0f}") < 2` (consistent with `lost_sentence`'s
-      exact contract: `1.4` refused, `1.6` accepted as `2-fold`, `Minor #10`);
-    - Guards the median-error claim explicitly: verifies that `med_position_error`
-      strictly increases from closest to farthest range
-      (`farthest["med_position_error"] > closest["med_position_error"]`) and
-      has positive Spearman rank correlation across the study's ranges for both
-      `med_position_error` and `med_pos_std` (raising `ValueError` otherwise);
-    - Preserves compatibility with synthetic fixtures that mutate `pos_std`
-      without mutating `std` (`pos_std == hypot(*std[:3])` is checked directly
-      on the committed asset in `tests/test_echo_study.py`).
-  - Sentence shape:
-    > From the closest range to the farthest, the filter’s median claimed
-    > position spread grows about 67-fold alongside the rising median error.
+- Keep the sentences pinned by
+  `test_page_8_range_study_paragraph_is_the_studys`, replacing the misdescriptive
+  final sentence (omitting Gaussian ratios from story prose):
+  > The figure compares each range’s median error with its median claimed
+  > spread, not each individual run’s error with its own spread.
+- `range_study_figure` (`7.5 × 5.4` in, 540 px; signature unchanged): log
+  shared x-axis (`ranges` ticks, `NullLocator()` minor ticks), y-labels
+  `"position error (model units)"` and `"mass error (model units)"`; update
+  caption/alt.
+- **New `range_spread_sentence(study)`** (retires `lost_sentence`; guards:
+  rounded fold `float(f"{spread_ratio:.0f}") >= 2` so `1.4` fails and `1.6`
+  passes; both `med_pos_std` and `med_position_error` strictly higher at
+  farthest than closest and positively Spearman-correlated with range):
+  > From the closest range to the farthest, the filter’s median claimed position
+  > spread grows about 67-fold alongside rising median position error.
 
-**2. New figure — `paired_spread_figure(study, colors)` (`src/clocks/_echo_study.py`):**
+**2. New `paired_spread_figure(study, colors)` (`src/clocks/_echo_study.py`):**
 
-- Directly answers the paired run-level requirement while resolving the
-  legibility issue identified in review (on a single log-log panel spanning two
-  decades of `pos_std`, the 12 runs at `8.0` occupy only ~30 horizontal pixels
-  and the 12 runs at `6.1` occupy ~37 pixels).
-- **Layout:** `7.5 × 5.4` inches (height 540 CSS px), **`2 × 2` panels**
-  (left column position, right column mass):
-  - **Top row — all 72 runs, log-log** (`gid="paired-position-all"`,
-    `gid="paired-mass-all"`):
-    - Top-left: x = `"claimed position spread (model units)"` (`pos_std`),
-      y = `"position error (model units)"` (`position_error`), log-log.
-    - Top-right: x = `"claimed mass spread (model units)"` (`mass_std`),
-      y = `"mass error (model units)"` (`mass_error`), log-log.
-    - Dashed diagonal `y = x` (`colors.threshold`, `linestyle="--"`,
-      `gid="equality"`), labeled `"error = spread"`, plus a subtle dashed
-      rectangle (`colors.grid`, `linestyle=":"`, `gid="far-zoom-box"`) marking
-      the axis limits of the zoomed bottom panel directly beneath it.
-  - **Bottom row — zoomed view of the two farthest ranges (`6.1` and `8.0`),
-    linear axes** (`gid="paired-position-far"`, `gid="paired-mass-far"`):
-    - Bottom-left: linear `pos_std` vs linear `position_error` for the 24 runs
-      at `6.1` and `8.0` circumradii (measured horizontal spans with `style()`
-      constrained layout: `123 px` for `6.1`, `167 px` for `8.0` — 4–5× wider
-      than the unzoomed log panel).
-    - Bottom-right: linear `mass_std` vs linear `mass_error` for the same 24
-      runs (measured horizontal spans: `225 px` for `6.1`, `222 px` for `8.0`).
-    - Dashed diagonal `y = x` (`colors.threshold`, `linestyle="--"`) drawn
-      where it intersects the zoomed box.
-  - **Series encoding (strictly `Palette` colours + distinct marker shapes for
-    colourblind safety in both themes):**
-    - Four nearer ranges (`2.0–4.6`, 48 runs, top row only): circles (`"o"`),
-      `colors.belief`, `alpha=0.45`, `gid="near-runs"`, legend `"nearer ranges"`.
-    - Second-farthest range (`6.1`, 12 runs, top & bottom): squares (`"s"`),
-      `colors.belief_alt`, `alpha=0.9`, `zorder=3`, `gid="far-near-runs"`,
-      legend `"6.1 circumradii"` (formatted from `ranges[-2]`).
-    - Farthest range (`8.0`, 12 runs, top & bottom): diamonds (`"D"`),
-      `colors.truth`, `alpha=0.9`, `zorder=4`, `gid="farthest-runs"`, legend
-      `"8.0 circumradii"` (formatted from `ranges[-1]`).
-    - Legend placed in the open upper-left of the top-left panel.
-- **Visual check required during implementation:** inspect rendered light and
-  dark PNGs at 750×540 to verify that markers, labels, and the zoom box do not
-  collide.
-- **New sentence right below `paired_spread_figure` — `paired_spread_sentence(study)`:**
-  - Data: `study` (`assets/echolocation_range_study.json`).
-  - Plain words for general readers: omits `"rank correlation"` / Spearman
-    jargon on the story page (exact Spearman coefficients are recorded on
-    Reproducibility under `#sec-figures`) and describes the within-range
-    relationship accurately as a **tendency** across both far ranges, anchored
-    by the concrete `6.1` extrema.
-  - Strict guards (every single claim enforced; raises `ValueError` otherwise):
-    - Overall across all runs: `spearman(position_error, pos_std) > 0` AND
-      `spearman(mass_error, mass_std) > 0`;
-    - Within **both** far ranges (`ranges[-2]` and `ranges[-1]`, i.e., `6.1`
-      and `8.0`): `spearman(position_error, pos_std) < 0` AND
-      `spearman(mass_error, mass_std) < 0`;
-    - At the second-farthest range (`ranges[-2]`, `6.1`): checks the **actual
-      unique extrema** — the run with the unique maximum `position_error` must
-      be the exact same run as the unique minimum `pos_std`, AND the run with
-      the unique minimum `position_error` must be the exact same run as the
-      unique maximum `pos_std` (a swap of two runs' spreads that breaks either
-      extremum fails the guard).
-  - Sentence shape:
-    > Pairing each run’s error with its own claimed spread reverses the story
-    > inside the two farthest ranges. Overall across all 72 runs, larger errors
-    > go with wider claimed spreads, yet inside both far ranges the pattern
-    > tilts the other way: runs with larger errors tend to claim smaller
-    > spreads. At 6.1 circumradii, the run with the largest position error
-    > (2.66 model units) claimed the smallest spread (1.33), while the run with
-    > the smallest error (0.29) claimed the largest spread (2.41).
-- Followed by one short fixed conditional mechanism sentence (zero
-  run-dependent assertions):
-  > When a weak-signal estimate drifts outward toward the prior’s mass ceiling
-  > or the sides of the search cube, those bounds cut off the far tail of the
-  > filter’s cloud of guesses, narrowing the claimed spread even as the
-  > estimate moves farther from the truth.
+- `7.5 × 5.4` in (540 px), **`2 × 2` panels** (position left, mass right):
+  - *Top row (all 72 runs, log-log):* `gid="paired-position-all"` (`pos_std` vs
+    `position_error`) and `gid="paired-mass-all"` (`mass_std` vs `mass_error`),
+    dashed `y = x` (`colors.threshold`, `gid="equality"`, `"error = spread"`),
+    and dotted zoom box (`colors.grid`, `linestyle=":"`, `gid="far-zoom-box"`)
+    matching the bottom axes.
+  - *Bottom row (only the 24 runs at `6.1` and `8.0`, linear):*
+    `gid="paired-position-far"` and `gid="paired-mass-far"` (123–225 px far-run
+    widths vs 30–37 px unzoomed), with `y = x` where it intersects each box.
+  - *Positive zoom bounds (shared by bottom axes and top box):* verify all
+    plotted spreads and errors are strictly positive (raising `ValueError`
+    otherwise); from the 24 far-range points `[lo, hi]` with `span = hi - lo`,
+    set lower bound `max(0.5 * lo, lo - 0.05 * span)` and upper bound
+    `hi + 0.05 * span`, keeping every top-panel box edge strictly positive on
+    log axes (mass error lower limit `0.000581 > 0`, not `-0.00103`).
+  - *Palette & shapes:* nearer `2.0–4.6` (top only): `"o"`, `colors.belief`,
+    `alpha=0.45`, `gid="near-runs"`; `ranges[-2]` (`6.1`, both rows): `"s"`,
+    `colors.belief_alt`, `alpha=0.9`, `zorder=3`, `gid="far-near-runs"`;
+    `ranges[-1]` (`8.0`, both rows): `"D"`, `colors.truth`, `alpha=0.9`,
+    `zorder=4`, `gid="farthest-runs"`. Legend upper-left of top-left panel.
+  - *Caption/alt:* explicitly tell readers the lower panels repeat only the
+    squares and diamonds (the two farthest ranges), omitting nearer-range
+    circles that fall inside the box (no hardcoded range digits).
+  - *Figure-level pairing test:* extract plotted `(x, y)` coordinates from every
+    scatter artist in both rows, assert exact `(spread, error)` pairs per range
+    group, and assert that independently sorting the two arrays fails the figure
+    test directly. Visually inspect light/dark 750×540 PNGs before finalizing.
+- **New `paired_spread_sentence(study)`** (guards: overall positive Spearman
+  for both position and mass; negative Spearman for both position and mass
+  inside **both** `ranges[-2]` and `ranges[-1]`; at `ranges[-2]`, unique max
+  `position_error` is exact unique min `pos_std` and unique min error is exact
+  unique max `pos_std`):
+  > Pairing each run’s error with its own claimed spread reverses the story
+  > inside the two farthest ranges. Overall across all 72 runs, larger errors go
+  > with wider spreads, yet inside both far ranges larger errors tend to come
+  > with smaller spreads. At 6.1 circumradii, the run with the largest position
+  > error (2.66 model units) claimed the smallest spread (1.33), while the run
+  > with the smallest error (0.29) claimed the largest spread (2.41).
+- *Fixed conditional note:*
+  > When a weak-signal estimate presses against the search box or mass limit,
+  > those bounds can cut off the outer tail of the filter’s cloud and narrow its
+  > claimed spread.
 
-**3. New figure — `coverage_figure(diagnostic, colors)` (`src/clocks/_uncertainty_diagnostic.py`):**
+**3. New `coverage_figure(diagnostic, colors)` (`src/clocks/_uncertainty_diagnostic.py`):**
 
-- Brief lead-in paragraph introduces the check in plain story voice (zero
-  provenance jargon, zero run-dependent claims), defines **both** intervals
-  before the reader sees them (Important #5, Minor #11), and links to
-  `../reproduce/reproducibility.qmd#sec-population-uncertainty`:
-  > Because the range study tests one heavy mass at a fixed direction, we also
-  > check the filter’s uncertainty intervals across the full randomized
-  > population study
+- *Lead-in* (links to `#sec-population-uncertainty`; `"95%"` bound in
+  `PROSE_NUMBERS` to `COVERAGE_LEVEL = 0.95`):
+  > Because the range study tests a single mass and direction, we also check the
+  > filter’s uncertainty intervals across the randomized population study
   > ([Reproducibility](../reproduce/reproducibility.qmd#sec-population-uncertainty)).
-  > For each case, the filter’s final cloud of guesses gives a central 95%
-  > interval for distance and one for mass. The figure plots the share of cases
-  > in each range band whose interval contains the truth; each vertical bar
-  > shows the sampling uncertainty (a 95% Wilson interval) in that band’s
-  > measured share, not the filter’s own error bar.
-  *(The `"95%"` literals in this paragraph and caption are bound in
-  `PROSE_NUMBERS` to `COVERAGE_LEVEL = 0.95`.)*
-- Size: `7.5 × 4.2` inches (height 420 CSS px), single panel mirroring
-  `population_study_figure` on Reproducibility:
-  - x-axis: `"range (head circumradii)"`, **logarithmic scale** from `2.00` to
-    `8.00`, ticks at `RELIABILITY_RANGE_STRATUM_EDGES`, vertical band dividers
-    in `colors.grid`, minor locator `NullLocator()`.
-  - y-axis: `"cases inside 95% interval"`, linear scale from `0.0` to `1.05`,
-    ticks at `[0.0, 0.25, 0.5, 0.75, 1.0]` formatted as
-    `["0%", "25%", "50%", "75%", "100%"]`.
-  - Horizontal dashed reference line at `0.95` (`colors.threshold`,
-    `linestyle="--"`, `gid="nominal-95"`), directly annotated `"95% nominal"`
-    above the line at the left edge.
-  - Per range band `i` (`0..5`), at geometric centre `mid = sqrt(lo * hi)` with
-    log-symmetric visual offsets `mid / 1.04` (distance) and `mid * 1.04`
-    (mass), explained in the caption as visual separation within each band:
-    - **Distance 95% interval:** `colors.belief`, circle marker `"o"`, vertical
-      nominal 95% pointwise Wilson score bar (`gid="radial-rate-{i}"`,
-      `gid="radial-interval-{i}"`).
-    - **Mass 95% interval:** `colors.belief_alt`, diamond marker `"D"`,
-      vertical nominal 95% pointwise Wilson score bar (`gid="mass-rate-{i}"`,
-      `gid="mass-interval-{i}"`).
-  - Legend in `loc="lower left"` (open space below 60%):
-    `"distance 95% interval"` and `"mass 95% interval"`.
-- **Two short, plain computed sentences right below `coverage_figure`
-  (`src/clocks/_uncertainty_diagnostic.py`), letting the figure carry the
-  band-by-band table (Minor #11):**
-  1. `coverage_summary_sentence(diagnostic)`:
-     - Data: all 384 cases in `diagnostic` (equal-weighted stratified overall
-       counts/percentages, plus per-band radial and mass coverage rates for
-       bands 0–1, bands 2–4, and band 5). No pooled binomial Wilson interval is
-       computed or printed.
-     - Strict guards (every qualitative and numerical clause checked; raises
-       `ValueError` otherwise):
-       - All six bands have equal size `n` (e.g. `64`);
-       - Bands 0–1 (both distance and mass): every rate is in `[0.90, 1.00]`
-         (near the 95% mark);
-       - Bands 2–4 (both distance and mass): every rate is strictly below `0.90`
-         and strictly below the minimum of Bands 0–1 (`max(mid) < min(near)` and
-         `max(mid) < 0.90`);
-       - Band 5: **exact equality** `radial_covered == n` AND `mass_covered == n`
-         (so `"100% (all 64 cases)"` is impossible to print if even one Band 5
-         case misses!).
-     - Sentence shape (computed min–max percentages, ~50 words across two short
-       sentences):
-       > Across all 384 population cases, the filter’s 95% interval held the
-       > true distance in 341 cases (89%) and the true mass in 337 (88%).
-       > Coverage stayed near the nominal mark in the two closest bands (94% to
-       > 95%), dipped to 77% to 83% in the middle three bands, and hit 100%
-       > (all 64 cases) in the farthest band.
-  2. `coverage_mass_split_sentence(diagnostic, manifest)`:
-     - Data: split of `diagnostic.cases` at `m_mid = math.sqrt(lo * hi)` from
-       `manifest["population"]["mass"]["bounds"]` (`0.04`), explicitly named as
-       the median of the study's mass distribution (distinguishing it from the
-       arithmetic midpoint `0.05` in the mass-check paragraph below, Minor #12).
-     - Strict guard: verifies both groups are non-empty and that the radial 95%
-       coverage rate for lighter masses (`M < m_mid`) is strictly below the
-       rate for heavier masses (`M >= m_mid`).
-     - Sentence shape:
-       > Splitting the cases at 0.04, the median of the study’s mass
-       > distribution, shows where the misses fall: the 95% distance interval
-       > caught 192 of 202 heavier masses (95%), against 149 of 182 lighter
-       > ones (82%).
-- Followed by a short fixed explanatory paragraph with **zero run-dependent
-  results** (Important #1, Important #5):
-  > A dip below nominal coverage on a chosen population is not automatically a
-  > bug in the filter. Exact Bayesian 95% intervals hit 95% on average across
-  > truths drawn from the filter’s own prior under the assumed model; that
-  > average does not automatically hold inside each individual range band, in a
-  > finite sample, or when a finite particle cloud approximates the posterior.
-  > Here the study draws masses from a narrower, lighter population than the
-  > filter’s wide search prior, so weak-signal intervals can lean outward away
-  > from lighter truths while covering truths that already sit near the outer
-  > prior region (finite-particle error may also contribute, and the two are
-  > not separated here).
+  > For each case, the final cloud gives a central 95% interval for distance and
+  > one for mass. The figure plots the share of cases in each band covering the
+  > truth; each vertical bar shows the sampling uncertainty (a 95% Wilson
+  > interval) in that band’s share, not the filter’s own error bar.
+- *Figure (`7.5 × 4.2` in, 420 px):* log x-axis `2.00`–`8.00` circumradii
+  (stratum ticks/dividers, `NullLocator()` minor); y-axis `0.0`–`1.05`
+  (`"cases inside 95% interval"`, `0%`–`100%`); dashed `0.95` line
+  (`colors.threshold`, `gid="nominal-95"`, `"95% nominal"`). At each band's
+  `mid = sqrt(lo * hi)`, offset `mid / 1.04` (distance: `colors.belief`, `"o"`,
+  pointwise 95% Wilson bar, `gid="radial-rate-{i}"`/`radial-interval-{i}`) and
+  `mid * 1.04` (mass: `colors.belief_alt`, `"D"`, `gid="mass-rate-{i}"`/
+  `mass-interval-{i}`), offset noted in caption. Legend `loc="lower left"`.
+- **Two short computed sentences:**
+  1. `coverage_summary_sentence(diagnostic)` (no pooled Wilson interval;
+     guards: equal band sizes `n`; Bands 0–1 all in `[0.90, 1.00]`; Bands 2–4
+     all `< 0.90` and `< min(Bands 0–1)`; Band 5 exact `radial_covered == n`
+     and `mass_covered == n`):
+     > Across all 384 population cases, the 95% interval covered the true
+     > distance in 341 cases (89%) and the true mass in 337 (88%). Coverage
+     > stayed near 95% in the two closest bands (94% to 95%), dipped to 77% to
+     > 83% in the middle three bands, and hit 100% (all 64 cases) in the
+     > farthest band.
+  2. `coverage_mass_split_sentence(diagnostic, manifest)` (guards: `m_mid =
+     sqrt(lo * hi)` from manifest; both groups non-empty;
+     `radial_rate_light < radial_rate_heavy`):
+     > Splitting at 0.04, the median of the study’s mass distribution, shows
+     > where the misses fall: the 95% distance interval covered the true
+     > distance in 192 of 202 heavier-mass cases (95%), against 149 of 182
+     > lighter-mass cases (82%).
+- *Fixed explanation* (observed effect before statistical interpretation; its
+  `"95%"` bound in `PROSE_NUMBERS` with a distinct anchor):
+  > The study draws masses from a narrower, lighter population than the filter’s
+  > wide search prior, so weak-signal intervals can lean outward away from
+  > lighter truths while covering truths near the outer prior region. Exact
+  > Bayesian 95% intervals average 95% only across truths drawn from the prior
+  > itself, and finite-particle error may also contribute.
 
-**4. Mass-check paragraph (`range_mass_sentence` + updated `population_mass_sentence`, Minor #8 & #11):**
+**4. Mass-check paragraph:** `range_mass_sentence(study)` unchanged; shorten
+`population_mass_sentence(population, manifest)` (guards: existing midpoint &
+position-pass checks plus `prior_passed < filter_passed` using `ECHO_MASS_RANGE`):
+> Guessing 0.05 — halfway between the study’s mass bounds of 0.02 and 0.08 —
+> passes every case on mass, though the filter is never given those bounds.
+> Guessing the middle of the filter’s own prior (0.0775) passes 212 of 384
+> cases, against 278 for the filter. Even so, every case that passed on position
+> also passed on mass.
 
-- `range_mass_sentence(study)`: **unchanged.**
-- `population_mass_sentence(population, manifest)` (`src/clocks/_reach_figure.py`):
-  **updated** to break the 100-word run-on into three short sentences, disclose
-  that the arithmetic midpoint (`0.05`) uses population bounds the filter is
-  never given, and contrast it against the filter's own nominal prior midpoint
-  (`0.0775`, read from `ECHO_MASS_RANGE`).
-  - Data: `population`, `manifest`, `ECHO_MASS_RANGE`.
-  - Guards: keeps all existing checks (arithmetic midpoint passes bounds, no
-    position-pass fails mass), plus verifies the filter passes strictly more
-    cases on mass than the nominal prior midpoint (`filter_passed > prior_passed`,
-    `278 > 212`).
-  - Sentence shape:
-    > In the population study, a fixed guess of 0.05 — halfway between the
-    > population’s mass bounds of 0.02 and 0.08 — would pass every case on
-    > mass, though it uses bounds the filter is never given. Guessing the
-    > middle of the filter’s own prior instead (0.0775) would pass 212 of the
-    > 384 cases on mass, compared with 278 for the filter (106 rejected). Even
-    > so, every case that placed the mass within 1 model unit of its true
-    > position also passed on mass, so in this study a case passed exactly when
-    > it passed on position.
+**Removed in Section 3:** `"sets each run's errors against the spread..."`
+(banned in `FORBIDDEN_CURRENT_CLAIMS`) and `lost_sentence` / 12-of-12 3 s.d.
+claim on page 8.
 
-**Removed content in this section:**
-- The misdescriptive sentence `"The figure sets each run's errors against the spread the filter claims for itself, which shows whether the two grow together, not by itself whether the filter is calibrated."` (added in pieces to `FORBIDDEN_CURRENT_CLAIMS` in `scripts/check_site_links.py`).
-- `lost_sentence(study)` and its 12-of-12 three-standard-deviation claim on
-  page 8 (the frozen 12/12 record stays on Reproducibility).
+### Section 4: "Verdict"
 
-### Section 4: "Verdict" (Important #1, Minor #4, Minor #10)
+- Extend `BandErrors` with `wilson_lower`, `wilson_upper` from `stratum_summary`.
+- *Updated `reach_verdict_sentence(population)`* (appends `"leaving it open..."`
+  iff `wilson_lower <= 0.5 <= wilson_upper`):
+  > In this sample, the farthest band where most cases passed was 3.17 to 4.00
+  > head circumradii: 33 of 64 passed (52%; 95% Wilson interval 40% to 63%),
+  > leaving it open whether the true rate beats half. The largest median
+  > direction error was 6.7°.
+- *New `uncertainty_verdict_sentence(study, diagnostic)`* (guards:
+  `farthest["med_pos_std"] > closest["med_pos_std"]` and `spearman(ranges,
+  med_pos_std) > 0`; negative position and mass error-vs-spread Spearman inside
+  both `ranges[-2]` and `ranges[-1]`; overall radial and mass 95% coverage
+  `< 0.95` and Bands 2–4 `< 0.90`):
+  > The uncertainty checks add a caution: median position spread widens with
+  > range, yet inside both far ranges larger errors tend to come with smaller
+  > spreads. Across the population, the 95% intervals covered 89% of distances
+  > and 88% of masses.
 
-- `BandErrors` (`src/clocks/_reach_figure.py:33-41`): **extended** with
-  `wilson_lower: float` and `wilson_upper: float`, copied from `summary` inside
-  `_band_errors` so `reach_verdict_sentence` reads them directly without a
-  second pass or mismatched type (`Minor #10`).
-- `reach_verdict_sentence(population)` (`src/clocks/_reach_figure.py`):
-  **changed** to include the verdict band's nominal 95% Wilson interval (in
-  plain words).
-  - Guard logic: checks whether `farthest.wilson_lower <= 0.5 <= farthest.wilson_upper`.
-    - When the interval straddles 50% (as in the release: `33/64 = 52%`,
-      95% Wilson interval `40% to 63%`), appends `", leaving it open whether
-      the true rate there is above half"`.
-    - When `farthest.wilson_lower > 0.5`, omits that clause so prose never
-      contradicts its interval.
-  - Sentence shape (on the committed release):
-    > In this sample, the farthest band in which most cases passed was 3.17 to
-    > 4.00 head circumradii, where 33 of 64 passed (52%, 95% Wilson interval
-    > 40% to 63%), leaving it open whether the true rate there is above half;
-    > the largest median direction error in any band was 6.7°.
-- **New sentence — `uncertainty_verdict_sentence(study, diagnostic)`**
-  (`src/clocks/_uncertainty_diagnostic.py`), placed right after
-  `reach_verdict_sentence(population)` so Verdict carries **zero** run-dependent
-  claims in fixed prose (Important #1):
-  - Data: `study` (`echolocation_range_study.json`) and `diagnostic`
-    (`echolocation_population_uncertainty.json`).
-  - Strict guards: verifies that in `study` median claimed position spread
-    widens across ranges (`farthest["med_pos_std"] > closest["med_pos_std"]`
-    and `spearman(ranges, med_pos_std) > 0`), that both far ranges
-    (`ranges[-2]` and `ranges[-1]`) have negative position and mass
-    error-vs-spread Spearman correlations, AND that in `diagnostic` overall
-    radial and mass 95% coverage sit below 95% while middle bands (2–4) dip
-    below 90%.
-  - Sentence shape:
-    > The uncertainty checks add a caution: claimed spreads widen with range
-    > overall yet tend to shrink as errors grow inside the two farthest ranges,
-    > and on this population the filter’s 95% intervals covered 89% of true
-    > distances and 88% of true masses overall.
-- Fixed Verdict prose stays concise and unchanged in structure (`"The surrogate
-  poses a coherent inverse problem..."` ... `"It comes with its conditions
-  attached: this noise level, this prior, this particle budget, this pass
-  rule."`), with `test_page_8_verdict_is_a_sample_result` updated to pin both
-  computed sentences.
+### Minor / Suggestion Page-8 dispositions (`track-c-verified.md`)
 
-### Explicit disposition of all Minor and Suggestion page-8 items (`track-c-verified.md`)
-
-| Verified report # | Issue | Decision | Why |
-|---|---|---|---|
-| #4 (Minor) | Verdict band is a majority by 1 case (33/64, Wilson 40–63%); no interval on page 8 | **Include** | Directly prevents over-reading a 1-case majority; computed from `BandErrors` (extended from `stratum_summary`), costs zero build time. |
-| #5 (Suggestion) | Preregistered stratified-bootstrap interval omitted on Reproducibility | **Exclude** | Hard constraint: `src/clocks/_population_study.py` is frozen and must not change; omission is already disclosed and pinned. |
-| #6 (Minor) | Signal figure omits mass (`0.080`) and direction; compares max of 26 contrasts against 1-contrast `1σ` | **Include** | Clarifying `"differential signal (M = 0.080)"`, `"one contrast’s noise s.d."`, and the caption fixes the ambiguity cleanly without matched-filter jargon. (Single curve retained per resolved Open Question 3.) |
-| #7 (Minor) | Range figure: no y units, linear x on geometric grid, median-vs-s.d. 0.67–0.89 Gaussian reference, far-range bias | **Include** | Log x-axis and `(model units)` y-labels match `reach_figure`; lead-in prose notes the qualified Gaussian reference; paired `2 × 2` figure + saturation prose expose the bias. |
-| #8 (Suggestion) | Mass baseline (`0.05`) uses population bounds the filter lacks (`0.0775` passes 212/384 vs filter 278/384) | **Include** | Three short sentences in `population_mass_sentence` make the comparison fair and show the filter beats its own prior midpoint on mass. |
-| #9 (Minor) | `reach_figure` linear y-axes flatten near bands; pass rule not shown | **Partial** | Switch top panel (`direction error`) to log y-axis so bands 0–1 are readable. Keep bottom panel linear because it now shows signed error crossing zero (with negative lower limit). Do not draw a 1-D pass line because the 3-D pass sphere couples angle and distance. |
-| #10 (Minor) | `summarize` median test gap (`median_low` and `mean` mutants survive) | **Include** | Targeted addition to `tests/test_echo_study.py` (even-sized asymmetric fixture + direct check of `median-spread` on committed data). |
-| #11 (Minor) | Rendered-page regex checks match shape only; `coda_table` unchecked | **Exclude** | Verified report rates risk low (no Quarto freeze; sentence functions unit-tested on committed data); refactoring `EXPECTED_PROSE` site-wide is a separate track. |
-| #12 (Minor) | `assets/echolocation_population_study.json` has no content pin; 11/12 IQRs unpinned | **Include** | Pinning the release's SHA-256 in `tests/test_generated_assets.py` does not touch the frozen file, and pinning all 6 bands' direction and signed-distance IQRs in `tests/test_reach_figure.py` is cheap and tight. |
-| #14 (Suggestion) | Range study shares observation/inference seed and reuses 400–411 across ranges | **Exclude** | `assets/echolocation_range_study.json` is a frozen block-400 record; changing seeds would require a new reserved-block run. |
+- **Include:** #4 (verdict Wilson interval), #6 (signal `0.080` mass & 1-of-26
+  noise label), #8 (prior `0.0775` vs oracle `0.05` mass baseline), #10
+  (even-sample `summarize` median test), #12 (release SHA-256 pin & all 6 band
+  IQRs).
+- **Partial:** #7 (log x & units on `range_study_figure`; move Gaussian
+  `0.67/0.89` ratios off story prose to Reproducibility), #9 (log y on
+  `reach_figure` direction panel; keep signed distance linear; no 1-D pass line
+  because 3-D pass couples angle and distance).
+- **Exclude:** #5 (stratified bootstrap violates `_population_study.py` freeze),
+  #11 (site-wide `EXPECTED_PROSE` refactor out of scope), #14 (block-400 seeds
+  frozen).
 
 ## Reader-facing changes: Page 5 (`site/story/point-or-blob.qmd`)
 
-### Opening and unchanged sections (Minor #9)
-
-- **Opening paragraph ("From particles to fields"):** update the penultimate
-  sentence so it stays accurate once a point mass is compared later on the page,
-  while keeping the opening question `"Is it even a point?"` required by
-  `scripts/check_site_story.py`:
-  - Old: `"The worlds this page compares are such profiles, Gaussian line densities of different widths, and the particle filter on top is the same one as before. Is it even a point?"`
-  - New: `"The filter on this page searches only such profiles, Gaussian line densities of different widths, using the same particle filter as before. Is it even a point?"`
-- `density_figure` (checked by `test_the_cloud_size_in_the_prose_is_the_archives`): **unchanged.**
-- **"What spreading the mass does to clocks":** plot stays unchanged; add a
-  brief phrase to its caption noting the illustrative total mass (`0.02`,
-  bound in `PROSE_NUMBERS` to the cell's `total_mass = 0.02` assignment,
-  distinguishing it cleanly from the demo's total mass `~0.0501`, addressing
-  verified issue #19).
-- "Two widths, nearly the same rates", `twin_profiles_figure`, and
-  `twin_gap_sentence`: **unchanged** (so existing readers see the two Gaussian
-  bell curves and absolute tick rates clearly without 1–2 px marker
-  collisions).
-- "A ridge in the final cloud", `ridge_figure`, `ridge_sentence`, and the
-  closing hand-off paragraph to page 6: **unchanged.**
+- **Opening:** change `"The worlds this page compares are such profiles,
+  Gaussian line densities of different widths, and the particle filter on top is
+  the same one as before. Is it even a point?"` to `"The filter on this page
+  searches only such profiles, Gaussian line densities of different widths,
+  using the same particle filter as before. Is it even a point?"` (preserves
+  `"Is it even a point?"`).
+- **Spreading caption:** add `(0.02)` total mass (bound in `PROSE_NUMBERS`).
+- `density_figure`, `twin_profiles_figure`, `twin_gap_sentence`, `ridge_figure`,
+  `ridge_sentence`, closing hand-off: unchanged.
 
 ### New subsection: "Could a point mass pass for this blob?"
 
-Placed immediately after the closing paragraph of "Two widths, nearly the same
-rates" ("The twin is one Gaussian against another, which is all this model can
-draw...") and before "## A ridge in the final cloud".
+Placed after "Two widths, nearly the same rates" and before "## A ridge in the
+final cloud". Setup cell calls `point_impostor = fit_point_impostor(replay)`
+once for the figure and both sentences.
 
-**1. Build-time solver and contract (`src/clocks/_blob_figures.py`, Important #6):**
+**1. Solver (`src/clocks/_blob_figures.py`):**
 
-- New frozen dataclass `PointImpostor`:
-  - `position: float` (fitted `x`)
-  - `mass: float` (fitted `M`)
-  - `truth_position: float` (`mu` from `replay.arrays["true_params"]`)
-  - `truth_mass: float` (`A * sigma * sqrt(2 * pi)` from `replay.arrays["true_params"]`)
-  - `x_range: tuple[float, float]` (`replay.meta["prior_ranges"][0]`, so
-    `point_comparison_figure(impostor, colors)` takes one data argument,
-    matching `PRIVATE_FIGURE_INPUTS`)
-  - `clock_x: NDArray[np.float64]`
-  - `point_gaps: NDArray[np.float64]` (`(point_rates - truth_rates) / noise_std`)
-  - `twin_gaps: NDArray[np.float64]` (`(twin_rates - truth_rates) / noise_std`)
-  - `point_joint_gap: float` (`||point_gaps||_2`)
-  - `twin_joint_gap: float` (`||twin_gaps||_2`)
-  - `n_observations: int`
-- New function `fit_point_impostor(replay: Replay) -> PointImpostor`:
-  - Performs a local nonlinear least-squares fit of `(x0, M)` starting from
-    `(true_mu, truth_mass)` to minimize the normalized residual vector
-    `r(x0, M) = (clock_rates(MassConfig([[x0]], [M]), clocks) - truth_rates) / noise_std`
-    over bounds `x0 in [x_low, x_high]`, `M in [0, inf)`.
-  - **Analytic Jacobian (mandatory):** rather than finite differences (which
-    gave bound-scaled optimality `2.8e-6` in testing and would fail a tight
-    guard), supply the exact analytic Jacobian of `r(x0, M)` (verified against
-    complex-step differentiation to `1.4e-14`):
-    for each clock $c_i$ at perpendicular offset $h$, with
-    $d_i = \sqrt{(c_i - x_0)^2 + h^2}$, $\Phi_i = -M / d_i$, and
-    $y_i = \sqrt{1 + 2\Phi_i}$:
-    $$\frac{\partial r_i}{\partial x_0} = \frac{-M (c_i - x_0)}{\sigma_{\text{obs}} \, d_i^3 \, y_i}, \qquad \frac{\partial r_i}{\partial M} = \frac{-1}{\sigma_{\text{obs}} \, d_i \, y_i}.$$
-  - Solver settings: `scipy.optimize.least_squares(..., jac=jac, bounds=([x_low, 0.0], [x_high, np.inf]), xtol=1e-14, ftol=1e-14, gtol=1e-14)`.
-  - **Measured performance on `demo_density.npz`:** `0.83 ms` (6 evaluations),
-    `x = 1.498917757`, `M = 0.050992139`, unscaled analytic gradient norm
-    `||J^T r||_inf = 2.25e-09`, SciPy bound-scaled `result.optimality = 1.46e-08`.
-    (Because the residual is nonzero at the optimum, `ftol=1e-14` terminates
-    once `||x - x*|| ~ 1e-10`, where `||J^T r||_inf ~ 2e-9`.)
-  - **Loud acceptance guards** (every guard fails with `ValueError` or
-    `PhysicsDomainError` and a clear message):
-    - `result.success` is `True`;
-    - unscaled analytic gradient `float(np.max(np.abs(jac(result.x).T @ result.fun))) < 1e-6`
-      and SciPy `result.optimality < 1e-5` (2+ orders of magnitude margin above
-      measured `2.25e-9` / `1.46e-8` on the archive and `1.41e-8` / `1.39e-7`
-      on the shifted-clock test fixture);
-    - solved `x` lies strictly inside `prior_ranges[0]` (`x_low < x < x_high`)
-      and `M > 0`;
-    - explicit final evaluation of `clock_rates(MassConfig([[x]], [M]), clocks)`
-      succeeds inside the weak-field domain (`|2Φ| <= 0.1`).
-  - **Shifted-clock test fixture (Important #6):** shifting clocks by `+1.5`
-    places a clock directly above `mu = 1.5`, where the initial point
-    `(1.5, 0.050133)` already violates the weak-field limit (`|2Φ| = 0.100265 >
-    0.1`) and sits on a symmetry saddle point. Therefore:
-    - Use a **`+0.5` clock shift** (`[-5.5, -2.5, 0.5, 3.5, 6.5]`, initial
-      `|2Φ| = 0.0709 <= 0.1`) as the valid non-archive test fixture to kill
-      hardcoded constants (measured solution: `x = 1.828275`, `M = 0.050604`,
-      joint gap `0.9274`, `||J^T r||_inf = 1.41e-08`, `opt = 1.39e-07`);
-    - Use the **`+1.5` clock shift** (`[-4.5, -1.5, 1.5, 4.5, 7.5]`) as an
-      explicit loud-failure test asserting `PhysicsDomainError` with `match=...`.
-  - Exercise this exact solver configuration and tolerances on both macOS arm64
-    and Linux CI (`ci.yml`) via `tests/test_blob_figures.py`.
-- Page 5's setup cell builds `point_impostor = fit_point_impostor(replay)` once
-  and passes that single object to the new figure and sentence functions.
+- Frozen dataclass `PointImpostor`: `position`, `mass`, `truth_position`,
+  `truth_mass`, `x_range`, `clock_x`, `point_gaps`, `twin_gaps`,
+  `point_joint_gap`, `twin_joint_gap`, `n_observations`.
+- `fit_point_impostor(replay)`: minimizes normalized residuals
+  `r(x0, M) = (clock_rates(MassConfig([[x0]], [M]), clocks) - truth_rates) /
+  noise_std` from `(true_mu, truth_mass)` via `scipy.optimize.least_squares(...,
+  jac=jac, bounds=([x_low, 0.0], [x_high, np.inf]), xtol=1e-14, ftol=1e-14,
+  gtol=1e-14)` (`0.83 ms`, 6 evals measured).
+- **Analytic Jacobian (verified to `1.4e-14`):** with
+  $d_i = \sqrt{(c_i - x_0)^2 + h^2}$, $\Phi_i = -M/d_i$,
+  $y_i = \sqrt{1 + 2\Phi_i}$:
+  $$\frac{\partial r_i}{\partial x_0} = \frac{-M (c_i - x_0)}{\sigma_{\text{obs}}\, d_i^3\, y_i}, \qquad \frac{\partial r_i}{\partial M} = \frac{-1}{\sigma_{\text{obs}}\, d_i\, y_i}.$$
+- **Loud guards:** `result.success`; `||J^T r||_inf < 1e-6` and
+  `result.optimality < 1e-5` (margins `>400×` on archive's `2.25e-9`/`1.46e-8`,
+  `~71×` on `+0.5` fixture's `1.41e-8`/`1.39e-7`); `x_low < x < x_high` and
+  `M > 0`; final `clock_rates` passes `|2Φ| <= 0.1`. Verified locally on macOS
+  arm64 and on Linux CI (`ci.yml`, `ubuntu-latest`) with the archive, the `+0.5`
+  shifted-clock fixture, and the `+1.5` `PhysicsDomainError` fixture.
 
-**2. New figure — `point_comparison_figure(impostor: PointImpostor, colors: Palette)` (`src/clocks/_blob_figures.py`, Minor #8 — Open Question 4 resolved):**
+**2. `point_comparison_figure(impostor, colors)` (`src/clocks/_blob_figures.py`):**
 
-Resolved per recommendation: include both the `±1` single-reading noise band
-and the narrower `±1/√60` 60-reading average noise band.
+*(Settled: show both `±1` and `±1/√60` bands.)* `7.5 × 4.2` in (420 px), single
+panel: x-axis `"position along the track"` (`x_range`, ticks `clock_x`); y-axis
+`"rate minus truth (one-reading noise σ)"`, symmetric `[-lim, +lim]` with
+`lim = max(1.15, 1.15 * max(|twin_gaps|, |point_gaps|))`. Elements: dashed zero
+line (`colors.truth`, `gid="truth-zero"`), `"v"` truth-centre marker at
+`truth_position` (`gid="truth-centre"`, `"blob centre"`), outer band `[-1, +1]`
+(`colors.threshold`, `alpha=0.10`, `gid="one-reading-band"`), inner band
+`[-1/sqrt(n_obs), +1/sqrt(n_obs)]` (`colors.ordered[0]`, `alpha=0.18`,
+`gid="mean-reading-band"`), and offset stems at each clock `c`: twin at
+`c - 0.22` (`colors.belief_alt`, dashed, open `"D"`, `gid="twin-stems"`/
+`twin-gaps`) and fitted point at `c + 0.22` (`colors.belief`, solid, filled
+`"o"`, `gid="point-stems"`/`point-gaps`). Caption/alt disclose the visual offset
+without hardcoded counts. Legend `loc="lower left"`.
 
-- Size: `7.5 × 4.2` inches (height 420 CSS px), single panel:
-  - x-axis: `"position along the track"`, limits matching `impostor.x_range`
-    (`[-8, 8]`), ticks at the five clocks `[-6, -3, 0, 3, 6]`.
-  - y-axis: `"rate minus truth (one-reading noise σ)"`, linear scale spanning
-    `[-lim, +lim]` where `lim = max(1.15, 1.15 * max(|twin_gaps|, |point_gaps|))`.
-  - Horizontal dashed zero line (`colors.truth`, `linestyle="--"`,
-    `gid="truth-zero"`), marking exact agreement with the true Gaussian blob.
-  - Outer shaded band from `-1` to `+1` (`colors.threshold`, `alpha=0.10`,
-    `linewidth=0`, `zorder=0`, `gid="one-reading-band"`), labeled
-    `"±1 single-reading noise"`.
-  - Inner shaded band from `-1/sqrt(n_obs)` to `+1/sqrt(n_obs)` (`±0.129` for
-    60 readings; `colors.ordered[0]`, `alpha=0.18`, `linewidth=0`, `zorder=1`,
-    `gid="mean-reading-band"`), labeled `f"±1 noise of {n_obs}-reading mean"`.
-  - At each clock position `c` in `clock_x`, two stems nudged horizontally by
-    `±0.22` strictly for visual separation (so markers never collide, explicitly
-    disclosed in caption and alt text as visual offset rather than different
-    clock positions, Minor #8):
-    - Left (`c - 0.22`): **Gaussian twin (`σ = 1`)**, `colors.belief_alt`,
-      dashed stem (`gid="twin-stems"`) topped with open diamond `"D"`
-      (`gid="twin-gaps"`, matching `twin_profiles_figure`).
-    - Right (`c + 0.22`): **fitted point mass**, `colors.belief`, solid stem
-      (`gid="point-stems"`) topped with filled circle `"o"` (`gid="point-gaps"`).
-  - Marker on the zero line at `x = impostor.truth_position` (`1.5`,
-    `colors.truth`, `"v"`, labeled `"blob centre"`, `gid="truth-centre"`) so
-    the reader sees that the blob sits halfway between the clocks at `0` and
-    `3`.
-  - Legend placed in `loc="lower left"` (verified clear of stems in both
-    themes).
-- **What the reader sees (Minor #8):** at every clock, both candidates stay
-  well inside the `±1` single-reading noise band, and the fitted point mass has
-  a shorter stem than the Gaussian twin at all five clocks. Against the
-  narrower 60-reading band (`±0.129`), **four of the five** point-mass
-  residuals sit outside (only the leftmost clock at `x = -6`, `+0.094`, stays
-  inside), while **all five** twin residuals sit outside (`x = -6` is
-  `+0.154`), showing how averaging 60 readings separates both from the blob.
+**3. Computed sentences + fixed note:**
 
-**3. New computed sentences (`src/clocks/_blob_figures.py`, Important #6 & Minor #11):**
+- `point_impostor_sentence(impostor)` (guards: `point_joint_gap < twin_joint_gap`;
+  appends `" — closer at every clock"` iff `all(|point_gaps| < |twin_gaps|)`;
+  secondary values move to Reproducibility):
+  > An actual point mass comes even closer than the Gaussian twin. Fitted to
+  > these 5 clocks (at x = 1.50, mass 0.0510), its joint gap is 0.75 noise units
+  > against 0.82 for the twin — closer at every clock.
+- `point_repeated_readings_sentence(impostor)` (guards: `point_joint_gap < 1.0`,
+  `twin_joint_gap < 1.0`, `n_observations > 1`):
+  > Across all 5 clocks, both gaps are smaller than one reading’s noise scale.
+  > Averaging 60 readings reduces that scale by √60, putting the fitted point
+  > 5.8 and the twin 6.3 average-reading noise units from the truth.
+- *Fixed context note* (no inadmissible overhead prediction):
+  > How close a point mass can come depends on clock placement: here the nearest
+  > clocks lie to either side of the blob’s centre. Because the density filter
+  > searches only Gaussian profiles, comparing a point mass against a blob takes
+  > model comparison, two pages later.
 
-- `point_impostor_sentence(impostor: PointImpostor) -> str`:
-  - Uses **"a fitted point mass"** (never claims global optimality).
-  - Guards: asserts `impostor.point_joint_gap < impostor.twin_joint_gap`, and
-    appends `" — closer at every one of the 5 clocks"` only when
-    `np.all(np.abs(impostor.point_gaps) < np.abs(impostor.twin_gaps))` holds.
-  - Sentence shape (two short plain sentences):
-    > An actual point mass comes even closer than the Gaussian twin. A point
-    > mass fitted to these five clocks sits at x = 1.50 with mass 0.0510
-    > (against the blob’s centre of 1.5 and total mass of 0.0501): its largest
-    > one-clock gap is 0.49 noise standard deviations, at x = 6, and its
-    > distance across all 5 clocks is 0.75, against 0.52 and 0.82 for the twin
-    > — closer at every one of the 5 clocks.
-- `point_repeated_readings_sentence(impostor: PointImpostor) -> str`:
-  - Computes `point_mean_sep = impostor.point_joint_gap * sqrt(n_obs)` (`5.8`)
-    and `twin_mean_sep = impostor.twin_joint_gap * sqrt(n_obs)` (`6.3`).
-  - Explains the noise-averaging scaling in plain words (no unexplained
-    `"standard errors"` jargon, Minor #11).
-  - Sentence shape:
-    > On one reading, neither the fitted point mass nor the twin stands out
-    > from the noise. Averaged over the demo’s 60 independent readings, random
-    > noise shrinks by a factor of √60, putting the fitted point 5.8 and the
-    > twin 6.3 average-reading noise units away from the truth.
-- Followed by a short fixed context paragraph (zero run-dependent claims,
-  addressing Minor #9 geometry caveat and scope):
-  > That close match depends on where the clocks sit: here the blob’s centre
-  > lies halfway between two clocks, with no clock directly overhead where a
-  > point mass’s sharper peak would stand out most. Note also that the demo’s
-  > blob carries more mass than the lighter illustrative curves in the
-  > spreading plot above. Because the density filter searches only Gaussian
-  > profiles inside its prior box, it never pits a point mass against a blob;
-  > comparing models of different shapes takes model comparison, which comes
-  > two pages later.
+### Page-5 dispositions (`track-d-verified.md`)
 
-### Explicit disposition of all Page-5 items (`track-d-verified.md`, Minor #9)
-
-| Verified report # | Issue | Decision | Why |
-|---|---|---|---|
-| #14 (Suggestion) | Page 5 never compares an actual point mass, and a point fits the demo's clocks closer than the twin | **Include** | Owner-decided core addition: `fit_point_impostor`, `point_comparison_figure`, two computed sentences, and updated opening paragraph. |
-| #15 (Suggestion) | Demo prior's amplitude cap (`A <= 0.030`) cannot represent narrow profiles of true mass | **Exclude** | Verified report confirmed the cap does not change the demo's 60-reading conclusion and is not the main cause of the one-reading posterior; changing the prior would require re-recording `demo_density.npz`. |
-| #16 (Suggestion) | Quantify one-reading bars vs 60-reading filter | **Include** | `point_comparison_figure` adds the `±1/√60` band and `point_repeated_readings_sentence` states the 5.8 and 6.3 average-reading separations directly. |
-| #17 (Suggestion) | Width–amplitude ridge is mostly constant total mass; overlay constant-mass curve | **Exclude** | Out of scope for this pass; the page already explains the width–amplitude trade-off honestly and `ridge_figure` stays unchanged. |
-| #18 (Suggestion) | Twin came from a one-off fit and has 4.5% less mass than truth | **Exclude** | Page 5 already states the twin was "chosen in advance and fixed", and Reproducibility already cites `TWIN_PROFILE`. |
-| #19 (Suggestion) | Clock placement halves point-vs-blob separation; spreading plot uses mass `0.02` vs demo's `0.0501` | **Include** | Naturally addressed in the spreading plot caption (`0.02`, bound in `PROSE_NUMBERS`) and the new subsection's fixed geometry/mass note. |
+- **Include:** #14 (point comparison), #16 (`±1/√60` band & 60-reading gaps),
+  #19 (`0.02` spreading caption & clock-placement note).
+- **Exclude:** #15 (`A <= 0.030` cap unchanged; demo archive frozen), #17
+  (constant-mass overlay on `ridge_figure`), #18 (twin origin already disclosed).
 
 ## The new diagnostic asset
 
-### Hard freeze boundary
+### Freeze boundary, files, and case runner
 
-These four files are the frozen, preregistered population release and **must
-not change** (verified by `git diff` and SHA-256 pins):
+Frozen and untouched (checked by `git diff` and SHA-256 pins):
+`assets/echolocation_population_manifest.json`,
+`assets/echolocation_population_study.json`,
+`scripts/run_echolocation_population.py`, `src/clocks/_population_study.py`.
 
-- `assets/echolocation_population_manifest.json`
-- `assets/echolocation_population_study.json`
-- `scripts/run_echolocation_population.py`
-- `src/clocks/_population_study.py`
+New files:
+- `src/clocks/_uncertainty_diagnostic.py`: `COVERAGE_LEVEL = 0.95`,
+  `run_diagnostic_case`, strict loaders/comparators, `band_coverage`,
+  `coverage_figure` (lazy `matplotlib` import inside the function so `spawn`
+  workers never import Matplotlib), `coverage_summary_sentence`,
+  `coverage_mass_split_sentence`, `uncertainty_verdict_sentence`.
+- `scripts/run_echolocation_uncertainty_diagnostic.py`: CLI (`record`,
+  `reproduce`; `spawn` workers; no-replace publication: temp file -> fsync ->
+  `os.link` -> unlink -> dir fsync).
+- `assets/echolocation_population_uncertainty.json`: 384-case post-release
+  diagnostic (`indent=2`, ~443 KB).
 
-### New files
+`run_diagnostic_case` validates seeds/truth via `clocks._scenarios`, runs
+`_simulate_echolocation_observations` and `build_echolocation_filter`, and
+extracts from `pf.estimate()` and `pf.state` (passing `pf.state.weights` to
+`_weighted_quantile` as in `_scenarios.py`): `mean`, `std`, `pos_std =
+hypot(*std[:3])`, `mass_std = std[3]`, `ess`, `distinct`, weighted 0.025/0.975
+quantiles and inclusive coverage flags for particle radius `||p[:3]||` and all
+4 marginals, and `covered_3sigma` (`all(|mean - truth| <= 3 * std)`).
 
-- `assets/echolocation_population_uncertainty.json` — committed post-release
-  diagnostic asset (pretty-printed with `indent=2`, matching
-  `run_echolocation_population.py`; projected size **~443 KB**, or ~321 KB
-  compact, Minor #12).
-- `src/clocks/_uncertainty_diagnostic.py` — private library module: case runner,
-  strict JSON reader/validator, release-mean cross-check, per-band coverage
-  summaries, `coverage_figure`, `coverage_summary_sentence`,
-  `coverage_mass_split_sentence`, and `uncertainty_verdict_sentence`. Imports
-  `matplotlib` lazily inside `coverage_figure` (never at module import time),
-  so `spawn` workers never start Matplotlib.
-- `scripts/run_echolocation_uncertainty_diagnostic.py` — thin CLI with two
-  subcommands: `record` and `reproduce`.
+### Schema (`assets/echolocation_population_uncertainty.json`, version 1)
 
-### Production (`record`)
+Strict JSON rejecting duplicate keys, non-finite constants, extra/missing keys,
+and wrong types (`int` never `bool`, finite `float` never `int`/`bool`). No
+derived counts or Wilson intervals stored.
 
-`run_diagnostic_case(truth_position, truth_mass, observation_seed, inference_seed,
-controls)` in `src/clocks/_uncertainty_diagnostic.py`:
+- **Top level (exact):** `schema_version` (`1`), `study`
+  (`"echolocation_population_uncertainty_diagnostic"`), `study_version` (`1`),
+  `status` (`"diagnostic"` or `"reproduction"`), `manifest_semantic_sha256`,
+  `release_sha256` (64 lowercase hex), `generating_revision` (40 lowercase hex),
+  `controls` (exact manifest match), `max_mean_diff_vs_release` (recomputed by
+  loader; strictly `0.0` for `"diagnostic"`, finite `>= 0.0` for
+  `"reproduction"`), `environment` (exact 6-key allowlist `{python, numpy,
+  scipy, os, os_release, machine}`), `cases` (384 in `case_index` order for
+  `"diagnostic"`, non-empty sorted subset for `"reproduction"`).
+- **Per case (exact):** `case_id`, `case_index`, `stratum_index`, `range_r`,
+  `mass` (exact manifest match); `mean` (4 finite floats, `mean[3] > 0`); `std`
+  (4 finite floats `>= 0`); `pos_std` (`>= 0`, `math.isclose` to
+  `hypot(*std[:3])` with `rel_tol=1e-12, abs_tol=1e-15`); `mass_std`
+  (`== std[3]`); `0 <= radial_95_lower <= radial_95_upper`; `radial_95_covered`
+  (exact `lower <= ||truth_pos|| <= upper`); `marginal_95_lower <=
+  marginal_95_upper` (4 floats each); `marginal_95_covered` (4 bools, exact);
+  `covered_3sigma` (exact); `ess` (`0 < ess <= n_particles + 1e-9`); `distinct`
+  (`int`, `1 <= distinct <= n_particles`).
 
-1. Validates seeds and geometry with `clocks._scenarios`'s existing helpers
-   (`_nonnegative_seed`, `_validate_echolocation_truth`).
-2. Runs the same observation simulation and particle filter update loop as the
-   population study (`_simulate_echolocation_observations`,
-   `build_echolocation_filter`, `for obs in contrasts: pf.update(obs)`).
-3. Extracts from `pf.estimate()` and `pf.state` (passing `pf.state.weights`
-   directly to `_weighted_quantile`, matching `_scenarios.py:660-673`):
-   - `mean` (4 floats), `std` (4 floats), `pos_std = hypot(*std[:3])`,
-     `mass_std = std[3]`, `ess`, `distinct`;
-   - `marginal_95_lower` / `marginal_95_upper` (weighted 0.025 and 0.975
-     quantiles of each column of `particles` via `_weighted_quantile`), and
-     inclusive coverage flags `marginal_95_covered`;
-   - `radial_95_lower` / `radial_95_upper` (weighted 0.025 and 0.975 quantiles
-     of particle radii `np.linalg.norm(particles[:, :3], axis=1)`), and
-     inclusive coverage flag `radial_95_covered` against
-     `float(np.linalg.norm(truth_position))`;
-   - `covered_3sigma` (`all(|mean - truth| <= 3 * std)`).
+### Recording, verification, reproduction, and pinning order
 
-CLI invocation (run once on the development Mac with single-threaded BLAS,
-matching the release environment, after code + unit tests pass review and CI):
+Matching published posterior means (`max_mean_diff_vs_release == 0.0`) is a
+recording-machine consistency check, not proof of identical original clouds,
+and `reproduce` requires a clean git tree (`git status --porcelain
+--untracked-files=normal` empty) with the diagnostic tracked by git. Every
+recording/reproduction command runs on the development Mac with single-threaded
+BLAS (`OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+VECLIB_MAXIMUM_THREADS=1`):
 
-```sh
-OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 \
-  uv run --locked scripts/run_echolocation_uncertainty_diagnostic.py record \
-  --revision <SHA> --workers 5
-```
+1. **Generating revision (`<GEN_SHA>`):** PR holds code, runner, and unit tests
+   (including an analytical weighted-particle fixture separating weighted vs
+   unweighted quantiles, radial vs coordinate quantiles, and hits vs misses
+   including a 3 s.d.-pass / 95%-miss case). CI passes on `<GEN_SHA>` and
+   review approves recording.
+2. **Record (clean `HEAD == <GEN_SHA>`):** run
+   `uv run --locked scripts/run_echolocation_uncertainty_diagnostic.py record --revision <GEN_SHA> --workers 5`
+   (~4–5 min). Checks clean tree, `HEAD == <GEN_SHA>`, tracked manifest/release,
+   and absent target **both before workers start and right before no-replace
+   publication**; refuses publish unless `max_mean_diff_vs_release == 0.0` and
+   `load_uncertainty_diagnostic` passes. Writes untracked
+   `assets/echolocation_population_uncertainty.json` recording
+   `generating_revision = <GEN_SHA>`.
+3. **Independent 384-case comparison (before committing asset):** compare all
+   384 cases against `rerun_population.json`: require exact agreement on all
+   `384 × 6` boolean flags, `max_mean_diff == 0.0`, and interval bounds within
+   `1e-12` (expected `0.0`; `_weighted_quantile` picks discrete particle values,
+   so weight rescaling leaves endpoints unchanged or jumps to another particle,
+   and any jump `> 1e-12` fails loudly). Post summary on PR citing `<GEN_SHA>`
+   (no commit made yet).
+4. **Asset-only commit (`<ASSET_SHA>`):** commit only
+   `assets/echolocation_population_uncertainty.json` (the file retains
+   `generating_revision = <GEN_SHA>`), establishing a clean tree with the
+   diagnostic tracked at `HEAD == <ASSET_SHA>`.
+5. **Clean-tree reproductions (clean `HEAD == <ASSET_SHA>`):** run `reproduce`
+   twice (output outside `assets/`; requires clean tree and tracked diagnostic;
+   writes `status: "reproduction"` with `generating_revision = <ASSET_SHA>`,
+   reports `HEAD` alongside the diagnostic's `<GEN_SHA>`, prints diffs on
+   `mean`, `std`, bounds, flags, `ess`, `distinct`, exits `0`):
+   - Default 6 cases (`DIAGNOSTIC_CASE_IDS`, `s00-c000`..`s05-c000`):
+     `uv run --locked scripts/run_echolocation_uncertainty_diagnostic.py reproduce --output "<path1>"`
+   - Targeted miss cases:
+     `uv run --locked scripts/run_echolocation_uncertainty_diagnostic.py reproduce --output "<path2>" --cases echolocation-population-v1-release-s00-c027,echolocation-population-v1-release-s03-c005`
+   Post both outputs on the PR.
+6. **Reviewer acceptance:** reviewer inspects the 384-case summary and both
+   reproduction outputs, blocking pinning/merge if the default 6-case run is
+   incomplete, if **either** `s00-c027` or `s03-c005` is missing from the
+   targeted run, or if **any** numeric diff is non-zero or **any** boolean flag
+   disagrees on the recording machine.
+7. **Hash-pin & page-wiring commit (`<PIN_SHA>`):** pin `POPULATION_RELEASE_HASH`
+   and `POPULATION_UNCERTAINTY_HASH` in `tests/test_generated_assets.py`, wire
+   pages, Reproducibility disclosure, site checks, and regenerated
+   `tests/data/reproducibility-render.html`; run final CI and review; merge with
+   a merge commit (never squash/rebase) so `<GEN_SHA>`, `<ASSET_SHA>`, and
+   `<PIN_SHA>` stay reachable.
 
-Preconditions checked **before any worker starts** AND **rechecked immediately
-before publication** (Important #7):
-- Clean git tree (`git status --porcelain --untracked-files=normal` empty);
-- `HEAD == <SHA>` (40 lowercase hex characters);
-- `assets/echolocation_population_manifest.json` and
-  `assets/echolocation_population_study.json` tracked by git and valid;
-- `assets/echolocation_population_uncertainty.json` does not exist (published
-  via no-replace publication: temp file -> fsync -> `os.link` -> unlink ->
-  dir fsync).
-
-Post-run cross-check before writing (consistent exact-zero contract,
-Important #7):
-- Computes `max_mean_diff_vs_release` across all `384 × 4` posterior mean
-  coordinates against the loaded frozen `assets/echolocation_population_study.json`.
-- Refuses to publish unless `max_mean_diff_vs_release == 0.0` (consistent with
-  the loader's `status == "diagnostic"` rule and the CI content pin; measured
-  on the release platform: `0.0`).
-- Validates the serialized JSON bytes with `load_uncertainty_diagnostic(...)`
-  before linking into `assets/echolocation_population_uncertainty.json`.
-- Budgeted offline runtime: ~4–5 minutes on 5 workers (comparable to the 268 s
-  release; unbenchmarked until run).
-
-### Schema (`assets/echolocation_population_uncertainty.json`, schema version 1)
-
-Strict JSON (`indent=2`, matching `run_echolocation_population.py`): duplicate
-keys and non-finite constants (`NaN`, `Infinity`) are rejected; missing or
-unknown keys are rejected at every level; strict types (`int` never `bool`,
-`float` finite never `int`/`bool`). Nothing derived (no band counts,
-percentages, or Wilson intervals) is stored.
-
-- **Top-level fields (exact set):**
-  - `schema_version`: `1`
-  - `study`: `"echolocation_population_uncertainty_diagnostic"`
-  - `study_version`: `1`
-  - `status`: `"diagnostic"` (or `"reproduction"` for `reproduce` outputs)
-  - `manifest_semantic_sha256`: equals `manifest["semantic_sha256"]`
-  - `release_sha256`: 64 lowercase hex SHA-256 of
-    `assets/echolocation_population_study.json`
-  - `generating_revision`: 40 lowercase hex git commit SHA
-  - `controls`: exact match to `manifest["controls"]`
-  - `max_mean_diff_vs_release`: finite float `>= 0.0` (verified by the loader
-    to equal the actual max coordinate difference between stored `mean`s and
-    `release.cases[i].mean`; required to be **strictly `0.0`** when
-    `status == "diagnostic"`, and unrestricted finite `>= 0.0` when
-    `status == "reproduction"` so cross-platform reproductions can record
-    observed drift honestly)
-  - `environment`: exact 6-key allowlist `{python, numpy, scipy, os,
-    os_release, machine}` (non-empty strings; no paths, hostnames, or usernames)
-  - `cases`: 384 objects in `case_index` order `0..383` (or non-empty sorted
-    subset for `status == "reproduction"`).
-- **Per-case fields (exact set):**
-  - `case_id`, `case_index`, `stratum_index`, `range_r`, `mass`: exact match to
-    manifest.
-  - `mean`: 4 finite floats, `mean[3] > 0`.
-  - `std`: 4 finite floats, all `>= 0`.
-  - `pos_std`: finite float `>= 0`, verified within `rel_tol=1e-12,
-    abs_tol=1e-15` of `math.hypot(*std[:3])`.
-  - `mass_std`: exact match to `std[3]`.
-  - `radial_95_lower`, `radial_95_upper`: finite floats with
-    `0 <= radial_95_lower <= radial_95_upper`.
-  - `radial_95_covered`: bool, verified equal to
-    `radial_95_lower <= float(np.linalg.norm(truth_position)) <= radial_95_upper`.
-  - `marginal_95_lower`, `marginal_95_upper`: 4 finite floats each,
-    elementwise `lower[i] <= upper[i]`.
-  - `marginal_95_covered`: 4 bools, verified elementwise equal to
-    `lower[i] <= truth[i] <= upper[i]`.
-  - `covered_3sigma`: bool, verified equal to
-    `all(abs(mean[i] - truth[i]) <= 3.0 * std[i] for i in range(4))`.
-  - `ess`: finite float with `0 < ess <= controls["n_particles"] + 1e-9`.
-  - `distinct`: int with `1 <= distinct <= controls["n_particles"]`.
-
-### Verification, pre-pin gate, reproduce check, and content pins (Important #2 & #7)
-
-Because the frozen release did not store particle clouds, spreads, or quantiles,
-matching every published posterior mean (`max_mean_diff_vs_release == 0.0`) is
-a strong consistency check on the recording machine — **not** proof of
-bit-identical posterior clouds, and CI cannot compare interval bounds against
-the release. Closing the gap between recording and pinning therefore takes four
-explicit layers:
-
-1. **Unit-tested quantile & coverage logic (before recording):**
-   - `tests/test_uncertainty_diagnostic.py` tests the extraction helper on a
-     small synthetic weighted-particle cloud with analytically known quantiles
-     and deliberately chosen truths that **distinguish**:
-     - weighted vs unweighted quantiles (highly uneven weights shifting the
-       2.5% and 97.5% bounds);
-     - radial quantiles (`||p[:3]||`) vs coordinate quantiles (`p[:, 0..2]`);
-     - covered cases vs uncovered misses (testing `False` flags for radial 95%,
-       mass 95%, coordinate 95%, and 3 s.d., including a case that passes
-       3 s.d. while failing every 95% interval).
-2. **Independent pre-pin cross-check against the full 384-case rerun (before
-   committing `POPULATION_UNCERTAINTY_HASH`):**
-   - Immediately after `record` writes
-     `assets/echolocation_population_uncertainty.json` and before its SHA-256
-     is pinned in `tests/test_generated_assets.py`, run a one-time verification
-     comparing all 384 cases of the newly recorded diagnostic against the
-     independent verifier rerun (`rerun_population.json`, which covers all 43
-     radial misses, 47 mass misses, and 9 three-sigma misses): require exact
-     agreement on all `384 × 6` boolean flags (`radial_95_covered`,
-     `marginal_95_covered[0..3]`, `covered_3sigma`), `max_mean_diff == 0.0`,
-     and interval bounds (`radial_95_lower/upper`, `marginal_95_lower/upper`)
-     agreeing within `1e-12` (expected `0.0`, allowing only 1-ULP weight
-     scaling differences from `w / w.sum()` in the verifier script). Record the
-     verification summary in the recording PR.
-3. **`reproduce` subcommand and acceptance gate:**
-   ```sh
-   OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 \
-     uv run --locked scripts/run_echolocation_uncertainty_diagnostic.py reproduce \
-     --output "<path>"
-   ```
-   - Runs by default on the six `DIAGNOSTIC_CASE_IDS`
-     (`echolocation-population-v1-release-s00-c000` through
-     `echolocation-population-v1-release-s05-c000`, Minor #12), or on an
-     explicit `--cases <id,...>` list, with the same clean-tree and
-     outside-`assets/` output preconditions as `run_echolocation_population.py`.
-   - Writes a `status: "reproduction"` JSON via no-replace publication, prints
-     per-case differences against `assets/echolocation_population_uncertainty.json`
-     (`mean`, `std`, `radial_95_lower/upper`, `marginal_95_lower/upper`,
-     coverage flags, `ess`, `distinct`), reports completeness, and exits `0`
-     regardless of numerical differences (matching
-     `run_echolocation_population.py`'s diagnostic convention).
-   - **Who evaluates and what blocks acceptance:** because all six default
-     `DIAGNOSTIC_CASE_IDS` happen to cover both distance and mass in the
-     release, before pinning `POPULATION_UNCERTAINTY_HASH` and merging the
-     recording PR the operator runs BOTH the default 6-case `reproduce` AND a
-     targeted `--cases` spot-check including miss cases
-     (`echolocation-population-v1-release-s00-c027`, which misses radial 95%,
-     all four marginals, and 3 s.d., and
-     `echolocation-population-v1-release-s03-c005`, which misses radial 95% and
-     all four marginals while passing 3 s.d.), and posts both outputs on the
-     PR. The reviewer checks both outputs and blocks pinning/merge if the
-     default run is incomplete or if **any** numeric difference is non-zero or
-     **any** boolean flag disagrees on the recording machine.
-4. **Content pins and CI internal-consistency checks:**
-   - `tests/test_generated_assets.py`:
-     - `POPULATION_RELEASE_HASH`: pins raw SHA-256 of
-       `assets/echolocation_population_study.json` (closing Minor #12 without
-       touching the frozen file).
-     - `POPULATION_UNCERTAINTY_HASH`: pins raw SHA-256 of
-       `assets/echolocation_population_uncertainty.json` and verifies
-       `release_sha256 == POPULATION_RELEASE_HASH`, `status == "diagnostic"`,
-       `len(cases) == 384`, and `max_mean_diff_vs_release == 0.0`.
-   - `tests/test_uncertainty_diagnostic.py` (default `uv run --frozen pytest`,
-     no inference rerun): loads all 384 cases via `read_uncertainty_diagnostic`,
-     verifying strict schema, exact `mean` match against the frozen release,
-     interval ordering (`0 <= radial_95_lower <= radial_95_upper`,
-     `marginal_95_lower <= marginal_95_upper`), exact recomputation of every
-     coverage flag from stored bounds/mean/std and manifest truth, `pos_std`
-     and `mass_std` consistency, `ess`/`distinct` bounds, and pinned per-band
-     radial/mass 95% counts and mass-split totals.
-   - Adds `"assets/echolocation_population_uncertainty.json"` to
-     `.github/workflows/site-check.yml` (`on.pull_request.paths`) and
-     `tests/test_site_check_workflow.py`.
+Default CI (`pytest`, no inference rerun) verifies both SHA-256 pins,
+`release_sha256 == POPULATION_RELEASE_HASH`, `status == "diagnostic"`, all 384
+cases/flags/means, and pinned per-band and mass-split counts.
 
 ### Disclosure on `site/reproduce/reproducibility.qmd`
 
-All provenance and protocol language lives on `reproducibility.qmd` (never on
-story pages, guarded by `PROVENANCE_VOCABULARY` in
-`tests/test_generated_assets.py`):
+- **CI `site.yml` bullet (`#ci`):** add `paired-spread` and
+  `population-coverage` under committed data files, and `point-comparison` on
+  Point or Blob? under committed replay archive + library. Update
+  `DEPLOY_SOURCE_COUNTS`: `point-or-blob.html` `(1,1,1,1)->(1,1,2,1)`,
+  `gravitational-echolocation.html` `(2,0,0,1)->(4,0,0,1)`, totals
+  `(4,5,2,8)->(6,5,3,8)`.
+- **`**Replay data.**` (`#sec-figures`):** document `point-comparison`
+  (`fit_point_impostor` in `src/clocks/_blob_figures.py`, analytic-Jacobian
+  least squares, no inference run) plus secondary numbers (`x = 1.4989`,
+  `M = 0.05099` vs blob mass `0.05013`; max 1-clock gap `0.488` at `x = 6` vs
+  `0.522`). Avoid repeating `"twin"` (`Claim("twin", "sec-figures", "p", 4,
+  inside=3)`); add `Claim("point-comparison", "sec-figures", "p", 2, inside=1)`.
+- **`**Echolocation range study.**` (`#sec-figures`):** keep existing block-400
+  record (including 12/12 3 s.d.); note `paired-spread` uses the same records
+  and state exact Spearman correlations (`+0.887`/`+0.664` overall;
+  `−0.965`/`−0.986` at `6.1`; `−0.545`/`−0.965` at `8.0`) and centred Gaussian
+  median-to-s.d. references (`0.6745` 1-D; `0.8881` 3-D isotropic).
+- **New sibling `### Echolocation population uncertainty diagnostic {#sec-population-uncertainty}`**
+  after `#sec-population-study` (leaving `#sec-population-study` and
+  `POPULATION_DEPARTURES` untouched), pinned in `EXPECTED_CLAIMS`:
+  - Frozen four-file population release is unchanged and stored no spreads,
+    intervals, or clouds; `assets/echolocation_population_uncertainty.json` is a
+    separate **post-release diagnostic** from the same 384-case manifest.
+  - Zero mean difference on the recording machine is a consistency check, not
+    proof of identical original clouds; CI checks SHA-256 pins, mean match,
+    bounds, and flags without rerunning inference on Linux, where cross-platform
+    drift is **unmeasured**.
+  - Records Band 5 estimated-vs-true radius correlations (Pearson `+0.289`,
+    Spearman `+0.249`), `reproduce` / `--cases` command, and PR link.
 
-1. **CI `site.yml` bullet** (`#ci`):
-   - Under committed data files: add the `paired-spread` and
-     `population-coverage` figures alongside `density`, `range-study`,
-     `population-study`, and `direction-and-distance`.
-   - Under committed replay archive and the library: add the `point-comparison`
-     figure on Point or Blob? alongside `Where to Put the Clocks` and the
-     `twin-profile` figure.
-   - Update `DEPLOY_SOURCE_COUNTS` in `tests/test_generated_assets.py`:
-     - `story/point-or-blob.html`: `(1, 1, 1, 1)` → `(1, 1, 2, 1)`
-     - `story/gravitational-echolocation.html`: `(2, 0, 0, 1)` → `(4, 0, 0, 1)`
-     - Totals: `(4, 5, 2, 8)` → `(6, 5, 3, 8)`.
-2. **`**Replay data.**` paragraph** (`#sec-figures`):
-   - Add one sentence naming the point-comparison figure on Point or Blob?:
-     computed at the `demo_density` archive's five clocks by analytic-Jacobian
-     nonlinear least squares on `clock_rates` (`fit_point_impostor` in
-     `src/clocks/_blob_figures.py`), with no inference run.
-   - *Watch `EXPECTED_CLAIMS` word counts:* `Claim("twin", "sec-figures", "p",
-     4, inside=3)` counts every occurrence of `"twin"` on the page; avoid
-     repeating `"twin"` in the new sentence (e.g., refer to `"the two Gaussian
-     profiles above"`) and add `Claim("point-comparison", "sec-figures", "p",
-     2, inside=1)`.
-3. **`**Echolocation range study.**` subsection** (`#sec-figures`):
-   - Leave the existing block-400 protocol and summary sentences untouched
-     (including the frozen 12/12 3 s.d. diagnostic record).
-   - Add one sentence noting that the paired-spread figure on Gravitational
-     Echolocation is drawn from the same certified block-400 records in
-     `assets/echolocation_range_study.json`, and recording the exact Spearman
-     rank correlations (`+0.887` position / `+0.664` mass overall; `−0.965` /
-     `−0.986` at `6.1` circumradii; `−0.545` / `−0.965` at `8.0` circumradii;
-     keeping technical correlation coefficients off the story page, Minor #11).
-4. **New sibling subsection `### Echolocation population uncertainty diagnostic {#sec-population-uncertainty}`**
-   placed immediately after `### Echolocation population study {#sec-population-study}`
-   and before `## Locked Python dependencies`:
-   - Keeps `#sec-population-study` and its pinned `POPULATION_DEPARTURES`
-     paragraph completely intact.
-   - Discloses clearly (and pinned as a **required rendered claim** in
-     `EXPECTED_CLAIMS` in `scripts/check_site_figures.py`, Important #7):
-     - The preregistered population release (`assets/echolocation_population_manifest.json`,
-       `assets/echolocation_population_study.json`, `scripts/run_echolocation_population.py`,
-       `src/clocks/_population_study.py`) is frozen and unchanged; it did not
-       store posterior spreads, credible intervals, or particle clouds.
-     - `assets/echolocation_population_uncertainty.json` is a separate,
-       **post-release diagnostic** computed from the same frozen 384-case
-       manifest and controls after the release was inspected; it is not a
-       preregistered endpoint and does not replace the release.
-     - States accurately what the cross-check establishes (Important #2): on
-       the recording machine, rerunning the filter reproduced every published
-       posterior mean (`max_mean_diff_vs_release = 0`), a consistency check
-       that does not recover or prove bit-identical original particle clouds;
-       CI checks the committed SHA-256 pins, mean match against the release,
-       interval ordering, coverage flags, and summary counts without rerunning
-       inference on Linux, where cross-platform floating-point drift remains
-       **unmeasured**.
-     - Gives the `reproduce` command on the six default diagnostic cases (and
-       notes `--cases` for spot-checking miss cases), and links the PR record.
-   - Never uses the banned phrase checked by
-     `test_only_historical_records_still_say_exactly_once`.
+## Modules, site files, and tests checklist
 
-## Modules, site files, and tests that change
-
-### Library and scripts
-
-| File | Change |
-|---|---|
-| `src/clocks/_reach_figure.py` | Switch `angle_and_distance_error` to signed relative radial error `(est_r - true_r) / true_r`; extend `BandErrors` with `wilson_lower` and `wilson_upper`; switch `reach_figure` top panel to log y-axis (strictly-positive guard) and bottom panel to signed error + dashed zero line + padded negative-safe y-limits (avoiding clipping 33 negative release errors); update `distance_sentence`; add `saturation_sentence` (with constant-distance benchmark and strict guards); update `population_mass_sentence` (three short sentences, nominal prior midpoint `0.0775` vs oracle `0.05`); update `reach_verdict_sentence` (Wilson interval with straddling-50% logic). |
-| `src/clocks/_echo_study.py` | Upgrade `range_study_figure` (log x-axis with range ticks, `(model units)` y-axis labels); replace `lost_sentence` with `range_spread_sentence` (keeping the rounded `< 2` fold guard and adding rising median-error guards); add `paired_spread_figure` (`2 × 2`, `7.5 × 5.4`, top row all 72 runs log-log, bottom row zoomed linear `6.1` and `8.0`) and `paired_spread_sentence` (guarding overall positive correlations, both far ranges' negative correlations, and unique 6.1 min/max extrema). |
-| `src/clocks/_uncertainty_diagnostic.py` *(new)* | `COVERAGE_LEVEL = 0.95`, `DiagnosticCaseOutcome`, `DiagnosticCaseRecord`, `UncertaintyDiagnostic`, `BandCoverage`, `run_diagnostic_case`, `load_uncertainty_diagnostic`, `read_uncertainty_diagnostic`, `load_diagnostic_reproduction`, `compare_diagnostic_reproduction`, `band_coverage`, `coverage_figure` (lazy matplotlib import), `coverage_summary_sentence`, `coverage_mass_split_sentence`, `uncertainty_verdict_sentence`. |
-| `scripts/run_echolocation_uncertainty_diagnostic.py` *(new)* | CLI with `record --revision <SHA>` (clean-tree and HEAD checks both before workers start and immediately before no-replace publication; refuses publish unless `max_mean_diff_vs_release == 0.0`) and `reproduce --output <path> [--cases ...]` (defaults to the full-prefixed `DIAGNOSTIC_CASE_IDS`). |
-| `src/clocks/_blob_figures.py` | Add `PointImpostor`, `fit_point_impostor` (analytic Jacobian, `xtol=ftol=gtol=1e-14`, `||J^T r||_inf < 1e-6`, `optimality < 1e-5`, strict weak-field check), `point_comparison_figure`, `point_impostor_sentence`, `point_repeated_readings_sentence`. |
-| `assets/echolocation_population_uncertainty.json` *(new)* | Committed 384-case post-release uncertainty diagnostic (`indent=2`, ~443 KB), recorded once by the runner after independent 384-case verification against `rerun_population.json`. |
-
-*(Unchanged: `src/clocks/__init__.py`, `src/clocks/viz.py`,
-`src/clocks/_population_study.py`, `scripts/run_echolocation_population.py`,
-`assets/echolocation_population_manifest.json`,
-`assets/echolocation_population_study.json`,
-`assets/echolocation_range_study.json`, `assets/replays/demo_density.npz`,
-`site/reproduce/architecture.qmd`, `README.md`.)*
-
-### Site pages and workflows
-
-| File | Change |
-|---|---|
-| `site/story/gravitational-echolocation.qmd` | Load `diagnostic` in setup cell; update `reach_figure` caption/alt, `distance_sentence`, and add `saturation_sentence(population)` + general mechanism note; update signal cell labels/caption/alt (`M = 0.080`, one contrast's noise s.d. `0.001`, 26 contrasts); rewrite "Does it know when it's lost?" with upgraded `range_study_figure` + `range_spread_sentence`, new `2 × 2` `paired_spread_figure` + `paired_spread_sentence`, new `coverage_figure` + `coverage_summary_sentence` + `coverage_mass_split_sentence` + qualified general explanation + link to `#sec-population-uncertainty`, and updated mass-check prose; add `uncertainty_verdict_sentence(study, diagnostic)` beside `reach_verdict_sentence(population)` in Verdict. |
-| `site/story/point-or-blob.qmd` | Restrict opening paragraph's "such profiles" clause to what the density filter searches (keeping `"Is it even a point?"`); note `0.02` total mass in the spreading plot caption; compute `point_impostor = fit_point_impostor(replay)` once in setup cell; add subsection "Could a point mass pass for this blob?" with `point_comparison_figure`, `point_impostor_sentence`, `point_repeated_readings_sentence`, and fixed geometry/scope note. |
-| `site/reproduce/reproducibility.qmd` | Update `site.yml` deploy bullet, `**Replay data.**` paragraph, and `**Echolocation range study.**` (adding paired figure note and Spearman correlations); add `### Echolocation population uncertainty diagnostic {#sec-population-uncertainty}`. |
-| `.github/workflows/site-check.yml` | Add `"assets/echolocation_population_uncertainty.json"` to `on.pull_request.paths`. |
-
-### Site checks and test suite (including Minor #10 explicit contracts)
-
-| File | Change |
-|---|---|
-| `scripts/check_site_figures.py` | Update `EXPECTED_FIGURES` (Page 5: add `Fig("plot", 420)`; Page 8: add `Fig("plot", 540)` for `paired_spread_figure` and `Fig("plot", 420)` for `coverage_figure`); update `EXPECTED_ALT` for changed and new plots; update `EXPECTED_PROSE` patterns (`_DISTANCE`, new `_SATURATION`, `_RANGE_SPREAD` replacing `_LOST`, `_PAIRED_SPREAD`, `_COVERAGE_SUMMARY`, `_COVERAGE_MASS_SPLIT`, `_POPULATION_MASS`, `_REACH_VERDICT`, `_UNCERTAINTY_VERDICT`, `_POINT_IMPOSTOR`, `_POINT_REPEATED`); update `EXPECTED_CLAIMS` (`_DEPLOY_ITEM`, `_REPLAY_FIGURES`, `Claim("point-comparison", "sec-figures", "p", 2, inside=1)`, and **required** `Claim(_POPULATION_UNCERTAINTY_DISCLOSURE, "sec-population-uncertainty", "p")` + `Claim("post-release diagnostic", "sec-population-uncertainty", "p")`). |
-| `scripts/check_site_links.py` | Add `CONTRACT` row `("content", "story/gravitational-echolocation.html", "reproduce/reproducibility.html", "sec-population-uncertainty")`; add `"sets each run's errors " + "against the spread"` and `"noise of one " + "observation"` to `FORBIDDEN_CURRENT_CLAIMS` constructed in pieces because `_current_prose_files()` scans `scripts/*.py` including itself (`Minor #10`). |
-| `tests/test_uncertainty_diagnostic.py` *(new)* | Unit tests killing named mutants: small weighted-particle fixture with analytically known quantiles distinguishing weighted vs unweighted, radial vs coordinate, and testing both hits and misses (including a 3 s.d.-pass / 95%-miss case); strict JSON/type/bound validation; flipped `radial_95_covered`/`marginal_95_covered`/`covered_3sigma` flags rejected; non-zero `max_mean_diff_vs_release` rejected for `status == "diagnostic"` and mismatched value rejected for both statuses; lazy `matplotlib` import check in fresh interpreter; pinned per-band radial/mass 95% counts and mass-split totals on committed file; `coverage_figure` artists/scales/palette in both themes; strict guard mutation tests for `coverage_summary_sentence` (e.g. 63/64 in Band 5 must raise!), `coverage_mass_split_sentence`, and `uncertainty_verdict_sentence`; `@pytest.mark.slow` test running `run_diagnostic_case` on a non-release truth. |
-| `tests/test_run_echolocation_uncertainty_diagnostic.py` *(new)* | CLI precondition tests (dirty tree before start AND dirty tree / moved HEAD before publication, wrong HEAD, missing release, existing target, `--output` inside `assets/`, unknown/duplicate `--cases`), non-zero `max_mean_diff_vs_release` refusal, no-replace publication, reproduction comparison output. |
-| `tests/test_reach_figure.py` | Update `test_case_errors_by_hand` for signed distance error; test log top y-axis (including `<= 0` error guard) and signed bottom panel + dashed zero line + lower limit below min negative error (verifying zero of the 33 release errors below `-2.42%` are clipped); update `distance_sentence`, `saturation_sentence` + guard tests (each clause mutated independently, including Band 4/5 overestimation and constant-distance benchmark drop), `population_mass_sentence` (nominal midpoint `0.0775` and guard tests), and `reach_verdict_sentence` (Wilson interval from `BandErrors` and both straddling/non-straddling branches); pin all 6 bands' direction and signed-distance IQRs independently (closing Minor #12). |
-| `tests/test_echo_study.py` | Update `range_study_figure` tests for log x-axis and `(model units)` y-labels; add even-sized asymmetric fixture for all four `summarize` medians and direct check of `median-spread` + `pos_std == hypot(*std[:3])` on committed study (closing Minor #10); replace `lost_sentence` tests with `range_spread_sentence` tests (preserving rounded `1.4` refused / `1.6` accepted behavior and testing rising median-error guard); add tests for `paired_spread_figure` (`2 × 2` panels, log-log top row, zoomed linear bottom row, diagonal line, zoom box, 3 range groups, palette compliance in both themes) and `paired_spread_sentence` (swapping seeds 408 and 409 at 6.1 must fail the extrema guard; sign guards for overall and both far ranges `6.1` and `8.0`). |
-| `tests/test_blob_figures.py` | Add unit tests for `fit_point_impostor`: analytic Jacobian verified against central finite differences; independent residual check against `clock_rates`; stationarity (`||J^T r||_inf < 1e-6`) and optimality checks; `+0.5` shifted-clock synthetic replay (`x ≈ 1.83, M ≈ 0.0506, gap ≈ 0.93`) killing hardcoded constants; `+1.5` shifted-clock fixture raising `PhysicsDomainError` (matched); out-of-box solution guard; `point_comparison_figure` (both bands, 5 clocks × 2 offset stems, truth centre mark, palette in both themes); `point_impostor_sentence` (exact copy on archive + branch when point isn't closer at every clock); `point_repeated_readings_sentence` (scales with `sqrt(n_observations)` when `n_observations` changes). |
-| `tests/test_generated_assets.py` | Add `POPULATION_RELEASE_HASH` and `POPULATION_UNCERTAINTY_HASH` pins + tests; update `DEPLOY_SOURCE_COUNTS`, `_deploy_item`, `REPLAY_DATA_ENDING`, and `test_the_range_caption_counts_the_studys_runs_and_ranges`. |
-| `tests/test_site_figure_style.py` | Register `clocks._uncertainty_diagnostic` and `clocks._echo_study` in `PRIVATE_FIGURE_MODULES` and `src/clocks/_uncertainty_diagnostic.py` in `LIBRARY_DRAWING_MODULES`; register `paired_spread_figure` (`540`), `coverage_figure` (`420`), and `point_comparison_figure` (`420`) in `PRIVATE_FIGURE_HEIGHTS` and `PRIVATE_FIGURE_INPUTS`; update `PAGE_CELLS`, `PAGE_EXPRESSIONS`, `PAGE_SENTENCES`, `test_page_8_patterns_fit_the_sentences` (indexed tuple), and `test_lost_pattern_refuses_a_fractional_fold` → `test_range_spread_pattern_refuses_a_fractional_fold` (`Minor #10`); add `PROSE_NUMBERS` rows for every new digit literal in captions/alts/body (`0.080`, `26`, `0.001`, and `95%` on page 8; `0.02` in page 5's spreading plot caption — keeping `paired_spread_figure` and `point_comparison_figure` captions in plain words so range values and `60` stay generated by the plot legends and sentence functions) and split `test_page_8_bound_numbers_are_body_prose` so body rows check `_body_paragraphs(_PAGE_8)` while caption/alt rows check their plot cell's `_option_entries(...)` (`Minor #10`); update `_population_subsection` boundary (`### Echolocation population uncertainty diagnostic`) and page-8 section tests (`test_page_8_figure_words_are_the_data`, `test_page_8_mass_check_is_qualified`, `test_page_8_range_study_paragraph_is_the_studys`, `test_page_8_verdict_is_a_sample_result`). |
-| `tests/test_site_check_workflow.py` | Add `"assets/echolocation_population_uncertainty.json"` to `test_site_check_runs_when_the_figure_data_change`. |
-| `tests/test_check_site_figures.py`, `tests/test_check_site_claims.py`, `tests/test_check_site_copies.py`, `tests/_rendered_claims.py`, `tests/data/reproducibility-render.html` | Update Page 8 sentence fixture (`_LOST` → `_RANGE_SPREAD`), update `reproducibility-render.html` from a clean Quarto 1.11.9 render, and add claim tests for `#sec-population-uncertainty` and `point-comparison`. |
+- [ ] `src/clocks/_reach_figure.py` — signed `angle_and_distance_error`,
+  `BandErrors.wilson_{lower,upper}`, updated `reach_figure` /
+  `distance_sentence` / `population_mass_sentence` / `reach_verdict_sentence`,
+  new `saturation_sentence`.
+- [ ] `src/clocks/_echo_study.py` — upgraded `range_study_figure`,
+  `range_spread_sentence` (retiring `lost_sentence`), new `paired_spread_figure`
+  and `paired_spread_sentence`.
+- [ ] `src/clocks/_uncertainty_diagnostic.py` *(new)* — runner, strict loaders,
+  `band_coverage`, lazy-matplotlib `coverage_figure`, three sentence functions.
+- [ ] `scripts/run_echolocation_uncertainty_diagnostic.py` *(new)* — `record`
+  and `reproduce` subcommands.
+- [ ] `src/clocks/_blob_figures.py` — `PointImpostor`, `fit_point_impostor`,
+  `point_comparison_figure`, `point_impostor_sentence`,
+  `point_repeated_readings_sentence`.
+- [ ] `assets/echolocation_population_uncertainty.json` *(new, at `<ASSET_SHA>`)*
+  and `.github/workflows/site-check.yml` (`on.pull_request.paths`).
+- [ ] `site/story/gravitational-echolocation.qmd`,
+  `site/story/point-or-blob.qmd`, `site/reproduce/reproducibility.qmd`.
+- [ ] `scripts/check_site_figures.py` — `EXPECTED_FIGURES` (Page 5 `+420`;
+  Page 8 `+540`, `+420`), `EXPECTED_ALT`, `EXPECTED_PROSE` (new/updated
+  patterns replacing `_LOST` with `_RANGE_SPREAD`), `EXPECTED_CLAIMS`
+  (`_DEPLOY_ITEM`, `_REPLAY_FIGURES`, `point-comparison`,
+  `#sec-population-uncertainty` required claims).
+- [ ] `scripts/check_site_links.py` — `CONTRACT` link to
+  `#sec-population-uncertainty`; add `"sets each run's errors " + "against the
+  spread"` and `"noise of one " + "observation"` (in pieces) to
+  `FORBIDDEN_CURRENT_CLAIMS`.
+- [ ] `tests/test_uncertainty_diagnostic.py` *(new)* — analytical
+  weighted-particle quantile/coverage fixture, strict loader/flag/mean
+  rejection, lazy-matplotlib fresh-interpreter check, pinned counts,
+  `coverage_figure` both themes, guard mutations for all 3 sentences (63/64
+  Band 5 raises), `@pytest.mark.slow` non-release case test.
+- [ ] `tests/test_run_echolocation_uncertainty_diagnostic.py` *(new)* — double
+  clean-tree/HEAD checks, untracked diagnostic refusal on `reproduce`, output
+  inside `assets/`, unknown/duplicate `--cases`, non-zero mean refusal,
+  no-replace publication, diff output.
+- [ ] `tests/test_reach_figure.py` — signed errors, log top y (`<= 0` guard)
+  and negative-safe bottom panel, `saturation_sentence` mutations (including
+  high Band 5 correlation and zero-variance edge), `population_mass_sentence`
+  (`0.0775` guard), `reach_verdict_sentence` branches, all 6 band IQRs pinned.
+- [ ] `tests/test_echo_study.py` — log x / units on `range_study_figure`;
+  even-sample `summarize` median test; approximate `math.isclose` on committed
+  `pos_std` vs `hypot(*std[:3])` (`rel_tol=1e-12, abs_tol=1e-15`);
+  `range_spread_sentence` (`1.4`/`1.6` + rising error); `paired_spread_figure`
+  (`2 × 2`, positive zoom limits, both themes, **direct check of plotted
+  `(spread, error)` pairs per group killing independently sorted arrays**);
+  `paired_spread_sentence` (408/409 swap at 6.1 + far-range sign guards).
+- [ ] `tests/test_blob_figures.py` — Jacobian vs finite diff, independent
+  `clock_rates` check, stationarity/optimality/box guards, `+0.5` valid fixture,
+  `+1.5` `PhysicsDomainError` (`match=...`), `point_comparison_figure` both
+  themes, `point_impostor_sentence` branches, `point_repeated_readings_sentence`
+  (`sqrt(n_obs)` scaling + 10× smaller `noise_std` raising `ValueError`).
+- [ ] `tests/test_generated_assets.py` — `POPULATION_RELEASE_HASH` &
+  `POPULATION_UNCERTAINTY_HASH` pins, `DEPLOY_SOURCE_COUNTS`, `_deploy_item`,
+  `REPLAY_DATA_ENDING`, range-caption test.
+- [ ] `tests/test_site_figure_style.py` — add `_uncertainty_diagnostic` and
+  `_echo_study` to `PRIVATE_FIGURE_MODULES`, `_uncertainty_diagnostic.py` to
+  `LIBRARY_DRAWING_MODULES`, new figures to `PRIVATE_FIGURE_HEIGHTS` /
+  `PRIVATE_FIGURE_INPUTS`; update `PAGE_CELLS`, `PAGE_EXPRESSIONS`,
+  `PAGE_SENTENCES`, `test_page_8_patterns_fit_the_sentences`,
+  `test_range_spread_pattern_refuses_a_fractional_fold`; add `PROSE_NUMBERS`
+  (`0.080`, `26`, `0.001`, two anchored body `95%` + caption/alt `95%` on page
+  8; `0.02` on page 5), splitting `test_page_8_bound_numbers_are_body_prose`
+  into body (`_body_paragraphs`) vs caption/alt (`_option_entries`); update
+  `_population_subsection` boundary and page-8 section tests.
+- [ ] `tests/test_site_check_workflow.py`, `tests/test_check_site_figures.py`,
+  `tests/test_check_site_claims.py`, `tests/test_check_site_copies.py`,
+  `tests/_rendered_claims.py`, `tests/data/reproducibility-render.html` (fresh
+  Quarto 1.11.9 render).
 
 ## Approaches considered
 
-### 1. Sourcing the population 95% coverage numbers
-
-- **Approach A (chosen): Separate committed post-release diagnostic asset
-  (`assets/echolocation_population_uncertainty.json`)** generated once from the
-  frozen manifest by a dedicated runner, cross-checked for exact zero mean
-  difference against the frozen release and independently verified across all
-  384 cases against `rerun_population.json` before pinning, with a `reproduce`
-  command and required Reproducibility disclosure.
-  - Keeps all four frozen population-study files strictly untouched, keeps CI
-    site-build overhead small, and makes all 384 coverage flags and interval
-    bounds inspectable and content-pinned.
-- **Approach B (rejected): Compute coverage at site build time (full 384 cases
-  or a 48-case subset).**
-  - All 384 cases would add 5–20 minutes to every CI site render (threatening
-    the 15-minute job timeout) and expose published numbers to unmeasured
-    cross-platform BLAS drift. A 48-case subset is too noisy (in the original
-    review it gave 79% against the full 384's 88.8%).
-- **Approach C (rejected): Run a new `study_version: 2` population study
-  replacing v1.**
-  - Disproportionate protocol overhead for adding uncertainty diagnostics of
-    the same frozen manifest, and would force superseding the already-published
-    v1 figures and provenance record.
-
-### 2. Showing paired error-vs-spread and coverage on page 8
-
-- **Approach A (chosen): Three focused figures in "Does it know when it's
-  lost?"** — upgraded `range_study_figure` (across-range medians and pass
-  limits), new `2 × 2` `paired_spread_figure` (all 72 runs log-log above,
-  zoomed linear `6.1` and `8.0` below so the within-range inversion is legible),
-  and new `coverage_figure` (population 95% radial and mass coverage by band
-  against the 95% line).
-  - Each plot answers one question from one dataset; preserves the public
-    `clocks.viz.range_study_figure` contract; gives 123–225 px horizontal width
-    to the far-range clusters instead of squeezing them into 30–37 px.
-- **Approach B (rejected as default; retained as Open Question 2 alternative):
-  Move `range_study_figure` off page 8 and show only `paired_spread_figure` and
-  `coverage_figure`.**
-  - Shortens page 8 by one figure (and `paired_spread_figure`'s top row still
-    shows all 72 runs climbing with spread), at the cost of removing the
-    range-indexed pass-count and tolerance view from page 8.
-- **Approach C (rejected): Plot `error / spread` ratio against range inside
-  `range_study_figure`, or keep a single `1 × 2` log-log `paired_spread_figure`.**
-  - `error / spread` hides whether the claimed spread actually *shrank* as
-    error grew; an unzoomed `1 × 2` log-log scatter compresses the 12 runs at
-    `8.0` into ~30 horizontal pixels.
-
-### 3. Adding the point-mass comparison on page 5
-
-- **Approach A (chosen): Dedicated subsection and residual plot
-  (`point_comparison_figure`) solved at build time (~0.83 ms measured) via
-  analytic-Jacobian least squares (`fit_point_impostor(replay)`), keeping
-  `twin_profiles_figure` intact.**
-  - Avoids the measured 0.9–2.1 px collision between twin and point mass on
-    `twin_profiles_figure`'s absolute-rate panel and avoids plotting a Dirac
-    delta on a continuous mass-density axis; displays both the `±1`
-    single-reading and `±1/√60` 60-reading bands clearly.
-- **Approach B (rejected): Overlay a third marker and vertical stem directly on
-  `twin_profiles_figure`.**
-  - Unreadable marker overlap at 750×540 and mixes a point mass onto a
-    continuous line-density axis.
-- **Approach C (rejected): Add an SMC Bayes-factor comparison of point mass vs
-  Gaussian blob on page 5.**
-  - Out of scope, introduces model comparison two pages before page 7 develops
-    evidence, and would require either slow build-time SMC runs or a new
-    committed study archive.
+1. **Population 95% coverage:** *Chosen* separate post-release diagnostic asset
+   (frozen files untouched, `< 0.4 s` build cost, all 384 bounds pinned).
+   *Rejected:* build-time 384-case run (5–20 min, Linux BLAS drift), 48-case
+   subsample (noisy: 79% vs 88.8%), or `study_version: 2` (disproportionate
+   protocol overhead).
+2. **Page 8 uncertainty figures:** *Chosen* three focused plots
+   (`range_study_figure`, `2 × 2` `paired_spread_figure`, `coverage_figure`).
+   *Alternative (Open Question 1):* drop `range_study_figure` from page 8.
+   *Rejected:* `error / spread` ratios (hide shrinking spread) or unzoomed
+   `1 × 2` log-log (compresses `8.0` to ~30 px).
+3. **Page 5 point comparison:** *Chosen* dedicated subsection + residual plot
+   from build-time `fit_point_impostor` (`0.83 ms`). *Rejected:* third marker on
+   `twin_profiles_figure` (0.9–2.1 px collision) or SMC model comparison
+   (premature before page 7).
 
 ## Risks and build-time budget
 
-### Build-time budget (Quarto 1.11.9 CI render)
+Site CI (`site-check.yml`, 15-min timeout) takes ~5 min; only
+`fit_point_impostor` is benchmarked (remaining entries are budgets):
 
-Current CI site render (`site-check.yml`, 15-minute timeout) takes ~5 minutes,
-dominated by clip rendering. Only `fit_point_impostor` has been benchmarked so
-far; the remaining entries are plausible budgets to be confirmed during
-implementation (Minor #12).
-
-| Addition | Computation at build time | Measured / budgeted cost |
+|Addition|Build-time work|Cost|
 |---|---|---|
-| Page 5 `fit_point_impostor(replay)` | 2-parameter analytic-Jacobian `least_squares` on 5 clocks | `0.83 ms` (**measured**, 100-run avg) |
-| Page 5 `point_comparison_figure` (light + dark) | 2 Matplotlib renders (750×420) | ~0.25 s *(budget)* |
-| Page 8 `reach_figure` + `range_study_figure` + signal updates | Same data, axis/label changes only | ~0 s delta *(budget)* |
-| Page 8 `paired_spread_figure` (light + dark) + sentence | Reads already-loaded 72-run JSON, 2 renders (750×540) | ~0.35 s *(budget)* |
-| Page 8 `read_uncertainty_diagnostic` + `coverage_figure` (light + dark) + sentences | Parses + validates ~443 KB JSON (384 cases), 2 renders (750×420) | ~0.35 s *(budget)* |
-| **Total added CI site-build time** | **Zero SMC runs at build time** | **< 2.0 s** *(budget)* |
+|Page 5 `fit_point_impostor`|2-param analytic-Jacobian `least_squares`|`0.83 ms` *(measured)*|
+|Page 5 `point_comparison_figure`|2 renders (750×420)|~0.25 s *(budget)*|
+|Page 8 `reach`/`range`/signal edits|Axis/label edits only|~0 s delta *(budget)*|
+|Page 8 `paired_spread_figure` + sentence|Loaded JSON, 2 renders (750×540)|~0.35 s *(budget)*|
+|Page 8 diagnostic + `coverage_figure` + sentences|Parse ~443 KB JSON, 2 renders (750×420)|~0.35 s *(budget)*|
+|**Total CI build-time delta**|**Zero SMC runs at build time**|**< 2.0 s** *(budget)*|
 
-Offline one-time developer budget before committing the diagnostic asset: ~4–5
-minutes for `record` (5 workers) and ~6–8 seconds for the `reproduce` runs.
-
-### Technical and maintenance risks
-
-1. **Cross-platform BLAS drift during `record`.** If `record` were run on a
-   different architecture or BLAS build than the original macOS arm64 release,
-   particle resampling paths could diverge and fail the
-   `max_mean_diff_vs_release == 0.0` gate (cross-platform drift is unmeasured).
-   *Mitigation:* record on the same macOS arm64 environment with single-threaded
-   BLAS variables (`OMP_NUM_THREADS=1`, etc.), matching the verifier's rerun
-   which achieved `0.0` difference across all 384 cases; CI validates the
-   committed JSON without rerunning inference.
-2. **Cross-platform solver tolerance in `fit_point_impostor`.** Minor BLAS or
-   libm differences on Linux CI could shift `result.optimality` slightly.
-   *Mitigation:* use the exact analytic Jacobian (verified to `1.4e-14`) with a
-   2+ order-of-magnitude guard margin (`||J^T r||_inf < 1e-6`, `optimality <
-   1e-5` vs measured `2.25e-9` / `1.46e-8`), verified on both macOS and Linux
-   by `ci.yml`.
-3. **Stale rendered-claim fixtures (`tests/data/reproducibility-render.html` and
-   `tests/test_check_site_claims.py` / `test_check_site_copies.py`).** Editing
-   `reproducibility.qmd`'s deploy bullet, `**Replay data.**`, or adding
-   `#sec-population-uncertainty` will fail claim tests unless the HTML fixture
-   and `EXPECTED_CLAIMS` are updated in lockstep, and adding `"twin"` anywhere
-   else breaks `Claim("twin", ..., 4, inside=3)`. *Mitigation:* regenerate
-   `reproducibility-render.html` from a clean Quarto 1.11.9 render and run the
-   full test suite plus all three site-check scripts before merge.
-4. **Stale source pins in `tests/test_site_figure_style.py` and
-   `tests/test_generated_assets.py`.** Both files pin exact cell ASTs, inline
-   expressions, `PROSE_NUMBERS` (including body-vs-caption placement on page 8),
-   caption substrings, `DEPLOY_SOURCE_COUNTS`, and `PROVENANCE_VOCABULARY`.
-   *Mitigation:* every pin is enumerated in the table above so the
-   implementation plan updates each explicitly rather than loosening guards.
-5. **Visual legibility in light and dark themes.** Even with the upgraded
-   `2 × 2` `paired_spread_figure` (123–225 px horizontal spans in the zoomed
-   far-range panels) and `point_comparison_figure`'s nested bands + offset
-   stems, label placement must be verified visually. *Mitigation:* inspect both
-   light and dark rendered PNGs at full and mobile widths before finalizing, and
-   run `off_palette` and artist-visibility checks in unit tests.
-6. **Log y-axis on `reach_figure`'s direction panel with synthetic zero-angle
-   tests.** Existing tests in `tests/test_reach_figure.py` may pass synthetic
-   studies where `mean[:3]` equals `truth_position` (angle `0.0`).
-   *Mitigation:* audit existing figure-drawing fixtures so they use strictly
-   positive angles, while `reach_figure` fails loudly with a clear `ValueError`
-   if any plotted angle is `<= 0`.
+Residual implementation risks:
+- **Recording-environment BLAS drift:** record on macOS arm64 with all four
+  thread vars set to `1` so `max_mean_diff_vs_release == 0.0` holds.
+- **Visual legibility:** inspect rendered light/dark PNGs (750×540 and 750×420)
+  at full and mobile widths before finalizing.
+- **Zero-angle fixtures:** audit `tests/test_reach_figure.py` figure fixtures
+  for strictly positive angles under the new log direction axis.
+- **Rendered-claim lockstep:** regenerate `tests/data/reproducibility-render.html`
+  with Quarto 1.11.9 and keep `Claim("twin", ..., 4, inside=3)` unbroken.
 
 ## Open question for the owner
 
-*(Open questions 1, 3, and 4 from draft 1 were resolved in the design above
-following review: replace the 3 s.d. check on page 8 and keep the historical
-12/12 record on Reproducibility; keep a single `M = 0.080` signal curve with
-clear mass and 1-of-26 noise labels; show both the `±1` and `±1/√60` bands on
-page 5's point comparison.)*
+*(Settled per review consensus: replace the 3 s.d. check on page 8 while keeping
+the 12/12 record on Reproducibility; keep one `M = 0.080` signal curve with
+clear labels; show both `±1` and `±1/√60` bands on page 5.)*
 
-1. **Three plots in Page 8's "Does it know when it's lost?" (`range_study_figure`
-   + `paired_spread_figure` + `coverage_figure`), or two?**
-   - *Recommendation:* keep all three plots (five plots plus one clip on page 8
-     total), conditional on visual confirmation of the `2 × 2` paired plot in
-     light and dark themes. Each plot answers a distinct question:
-     `range_study_figure` shows the across-range 67-fold rise alongside pass
-     counts and limits, `paired_spread_figure` exposes the within-range
-     inversion with zoomed linear far-range panels, and `coverage_figure` shows
-     384-case population 95% coverage.
+1. **Keep three uncertainty plots on page 8 (`range_study_figure`,
+   `paired_spread_figure`, `coverage_figure`), or move `range_study_figure` off
+   page 8?**
+   - *Recommendation:* keep all three (five plots plus one clip on page 8),
+     conditional on visual inspection of the `2 × 2` paired plot in both themes.
+     Each answers a distinct question: across-range rise and pass limits,
+     within-range inversion, and 384-case population coverage.
    - *Alternative:* move `range_study_figure` off page 8 (keeping it in
-     `clocks.viz` / `scan_echolocation_range.py`) and show only
-     `paired_spread_figure` and `coverage_figure` on page 8, stating the
-     67-fold across-range rise in prose (`paired_spread_figure`'s top row still
-     shows all 72 runs climbing with spread).
-
-## Revision history
-
-All twelve findings from `design-review-r1.md` (Important 1–7, Minor 8–12) and
-the four open questions were independently checked against the repository code,
-committed assets, and full rerun before revising:
-
-- **Important 1 (fixed prose asserting run-dependent results):** Verified
-  against `prompt-B1.md`. Resolved by moving every run-dependent quantitative
-  and qualitative claim out of fixed prose into strictly guarded sentence
-  functions (`saturation_sentence`, `paired_spread_sentence`,
-  `coverage_summary_sentence` with exact `64/64` guard on Band 5, and new
-  `uncertainty_verdict_sentence` in Verdict). Fixed prose now states only
-  definitions and general conditional mechanisms.
-- **Important 2 (matching means ≠ identical clouds; CI bounds check; unmeasured
-  drift):** Verified against `_population_study.py` and `reproducibility.qmd`.
-  Resolved by stating accurately that zero mean difference is a consistency
-  check on the recording machine (not proof of identical clouds), specifying
-  what CI actually verifies (pins, means against release, internal consistency
-  of bounds/flags/summaries), and aligning the Reproducibility disclosure with
-  the existing statement that cross-platform drift is unmeasured.
-- **Important 3 (paired-spread extrema and `range_spread_sentence` guards):**
-  Verified against `assets/echolocation_range_study.json` (confirmed `8.0`
-  seeds 408/409 counterexample and `6.1` unique extrema). Resolved by requiring
-  `paired_spread_sentence` to guard overall positive correlations, both far
-  ranges' (`6.1` and `8.0`) negative correlations, and the exact unique min/max
-  extrema at `6.1`; describing the broader pattern as a tendency; and adding
-  rising median-error guards to `range_spread_sentence`.
-- **Important 4 (cube geometry and saturation mechanism):** Verified against
-  `_scenarios.py`, `echolocation_population_study.json`, and `rerun_range.json`
-  (confirmed Band 5 median cube-boundary distance `10.85` circumradii, median
-  max-coordinate `81.8%` of `16`, and `6.1` max coordinate `11.34`, and further
-  verified that the `0.15` mass cap engages before the cube boundary at `6.1`
-  and in `36/64` Band 4 / `16/64` Band 5 cases). Resolved by dropping
-  spherical-wall wording, accurately describing the cube and mass-cap prior
-  mechanism, and demonstrating the Band 5 error drop via the computed
-  constant-distance benchmark (`8.95` circumradii -> `+57%` in Band 4 vs `+26%`
-  in Band 5) inside `saturation_sentence`.
-- **Important 5 (statistical qualifications and interval distinction):**
-  Verified `375/384` (`9` failures) on the 3 s.d. check in `rerun_population.json`.
-  Resolved by replacing `"cannot fail"` with accurate forgiving-check language,
-  qualifying Bayesian 95% coverage to exact posteriors averaged over the
-  matching prior-predictive distribution, qualifying two-thirds / nine-tenths
-  as a 1-D / 3-D isotropic Gaussian reference, and explicitly distinguishing
-  each case's 95% posterior interval from each band's 95% Wilson sampling bar.
-- **Important 6 (point-fit solver contract and shifted-clock fixture):**
-  Verified in Python that 2-point finite differences yield optimality `2.77e-6`
-  (failing our draft `1e-10` guard) and that a `+1.5` clock shift violates
-  weak-field validity at the start (`|2Φ| = 0.100265`) and lands on a symmetry
-  saddle point if mass is clamped. Resolved by naming it "a fitted point mass"
-  (`fit_point_impostor`), specifying the exact analytic Jacobian (verified to
-  `1.4e-14`), demonstrated guard thresholds (`||J^T r||_inf < 1e-6`,
-  `optimality < 1e-5` vs measured `2.25e-9` / `1.46e-8` in `0.83 ms`), CI
-  cross-platform validation, a valid `+0.5` shifted-clock fixture (`x ≈ 1.83,
-  M ≈ 0.0506, gap ≈ 0.93`), and a `+1.5` loud-failure test.
-- **Important 7 (recording-to-pinning verification gap and inconsistencies):**
-  Verified that all six default `DIAGNOSTIC_CASE_IDS` cover distance and mass
-  in `rerun_population.json`. Resolved by requiring (a) a small analytical
-  weighted-particle unit test distinguishing weighted/unweighted,
-  radial/coordinate, and hits/misses, (b) an independent 384-case diff of
-  bounds and flags against `rerun_population.json` before the first pin,
-  (c) consistent `max_mean_diff_vs_release == 0.0` across `record`, loader
-  (`status == "diagnostic"`), and CI pin, (d) an explicit operator/reviewer
-  evaluation and blocking gate on `reproduce` including miss-case spot checks
-  (`s00-c027`, `s03-c005`), (e) rechecking clean tree and `HEAD` immediately
-  before publication, and (f) making `#sec-population-uncertainty` a required
-  rendered claim in `EXPECTED_CLAIMS`.
-- **Minor 8 (60-reading band counts and stem offset explanation):** Verified
-  `1/sqrt(60) = 0.12910`: 4 of 5 point residuals (`x = -6` is `0.0943`) and all
-  5 twin residuals (`x = -6` is `0.1536`) exceed it. Resolved by stating both
-  counts separately and explaining that horizontal stem offsets separate
-  markers visually rather than shifting clock locations.
-- **Minor 9 (page 5 opening, `0.02` vs `0.0501`, geometry caveat, issue
-  disposition):** Verified against `point-or-blob.qmd` and `check_site_story.py`.
-  Resolved by scoping the opening sentence to what the density filter searches
-  (preserving `"Is it even a point?"`), noting `0.02` in the spreading plot
-  caption, adding a short clock-geometry/mass context note, and adding an
-  explicit disposition table for `track-d-verified.md` issues #14–#19.
-- **Minor 10 (six existing implementation contracts):** Verified every line
-  reference in `_reach_figure.py` (confirmed 33 negative errors below
-  `-0.02 * peak`), `test_site_figure_style.py`, `check_site_links.py`, and
-  `_echo_study.py` / `test_echo_study.py`. Resolved by specifying all six
-  contracts explicitly (signed helper + negative-safe lower limit; Wilson
-  fields on `BandErrors`; split body vs caption/alt `PROSE_NUMBERS` checks;
-  indexed pattern table and `_LOST` → `_RANGE_SPREAD` test update; concatenated
-  pieces in `FORBIDDEN_CURRENT_CLAIMS`; rounded fold guard and `pos_std`-only
-  fixture compatibility).
-- **Minor 11 (general-reader prose density, jargon, and paired-plot
-  legibility):** Verified Agg pixel geometry (`1 × 2` gave only `30 px` at
-  `8.0` and `37 px` at `6.1`). Resolved by replacing the 24-number band list
-  with a concise `coverage_summary_sentence` (letting `coverage_figure` carry
-  all six bands), splitting `population_mass_sentence` into three short
-  sentences, removing/explaining technical jargon (moving Spearman coefficients
-  to Reproducibility), and upgrading `paired_spread_figure` to a `2 × 2`
-  (`7.5 × 5.4`) layout giving `123–225 px` horizontal span in the zoomed linear
-  far-range panels.
-- **Minor 12 (smaller numeric and workflow corrections):** Verified all six
-  items in Python (`0.077702°` min direction error; `0.079925` max sampled mass
-  vs `0.080` bound; `0.04` log-uniform distribution median vs `0.04127` sample
-  median vs `0.05` arithmetic midpoint; `321 KB` compact / `443 KB` `indent=2`
-  projected JSON size; full `echolocation-population-v1-release-` case ID
-  prefix; build-time table distinguishing measured `0.83 ms` point fit from
-  unbenchmarked budgets). All six corrected directly.
-- **Open questions 1–4:** Resolved questions 1, 3, and 4 directly in the design
-  following the aligned recommendations, leaving only question 2 (three plots
-  vs two on page 8) open for owner sign-off.
+     `clocks.viz`) and keep only `paired_spread_figure` and `coverage_figure`,
+     stating the 67-fold across-range rise in prose.
