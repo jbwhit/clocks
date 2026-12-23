@@ -1225,7 +1225,8 @@ ACCEPTANCE_FILES = (
   process group, so a signal sent to the harness (SIGTERM, a stopped
   background task) no longer reaches pytest, and an orphaned pytest can keep
   running against that tree. First find and kill it
-  (`pkill -f '[p]ytest.*junitxml'`, or by PID), then discard the
+  (`pkill -f '[p]ytest.*<out dir>'`, where `<out dir>` is this run's `--out`
+  directory, so other projects' pytest runs are left alone), then discard the
   worktree (`git worktree remove --force`), and restart with a fresh
   worktree and a fresh output directory.
 

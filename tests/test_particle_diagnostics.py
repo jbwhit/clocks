@@ -105,6 +105,13 @@ def test_converged_rejects_a_stable_spread_cloud() -> None:
     assert info["distinct"] == 2  # one distinct weight value, two particles
 
 
+def test_converged_requires_every_parameter_to_be_concentrated() -> None:
+    info = _filter_at([[[1.0, 0.0], [1.0, 1.0]]] * 10).converged()
+    assert info["estimates_stable"] is True
+    assert info["per_param_converged"].tolist() == [True, False]
+    assert info["converged"] is False
+
+
 def test_converged_rejects_a_drifting_collapsed_cloud() -> None:
     clouds = [[[1.0 + 0.002 * t], [1.0 + 0.002 * t]] for t in range(10)]
     info = _filter_at(clouds).converged()

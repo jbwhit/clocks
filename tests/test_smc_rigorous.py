@@ -20,7 +20,7 @@ from clocks.inference import (
     _next_beta,
     _normalize_log_weights,
 )
-from clocks.types import Observation
+from clocks.types import Observation, ParticleState
 
 
 def _normal_filter(seed: int, n_particles: int = 40_000) -> ParticleFilter:
@@ -985,6 +985,25 @@ def test_model_comparison_rejects_unusable_evidence(
         comparison.evidence()
 
     assert shown in str(error.value)
+
+
+def test_model_comparison_estimate_without_k_rejects_unusable_evidence() -> None:
+    comparison = _comparison_with_evidence((-1.0, math.nan))
+
+    with pytest.raises(ValueError, match="cannot compare models"):
+        comparison.estimate()
+
+
+def test_model_comparison_estimate_picks_the_highest_posterior_model() -> None:
+    comparison = _comparison_with_evidence((0.0, -1.0), (0.01, 0.99))
+    for k, particle_filter in comparison.filters.items():
+        particle_filter._state = ParticleState(
+            np.full((2, 1), float(k)), np.full(2, 0.5), 0
+        )
+
+    estimate = comparison.estimate()
+
+    assert estimate["mean"].tolist() == [2.0]
 
 
 def _assert_filter_matches_snapshot(

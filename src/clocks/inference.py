@@ -17,9 +17,10 @@ log-sum-exp, and normalizes back to binary64 weights. A weight rounded to
 zero cannot recover through later reweighting, even when later data would
 restore it in exact arithmetic; resampling draws only from the surviving
 particles. This needs no large residual: with five particles predicting 0
-and one predicting 4 at unit noise, the sixth weight reaches zero at the
-93rd of 100 observations of 0, and 100 observations of 4 do not bring it
-back. Carrying log weights in the state would remove this limit.
+and one predicting 4 at unit noise, at the default ESS target (0.8), the
+sixth weight reaches zero at the 93rd of 100 observations of 0, and 100
+observations of 4 do not bring it back. Carrying log weights in the state
+would remove this limit.
 """
 
 from __future__ import annotations
