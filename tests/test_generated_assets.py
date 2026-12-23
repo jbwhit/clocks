@@ -12,6 +12,7 @@ import pytest
 
 from clocks import _blob_figures
 from clocks._demos import demo_model_comparison
+from clocks._impersonator import LIGHT_MASS, SIXTH_CLOCK
 from clocks._model_study import (
     MAIN_PARTICLES,
     MAIN_SEEDS,
@@ -159,7 +160,7 @@ def test_current_prose_identifies_corrected_assets_and_honest_model_results() ->
     ) in provenance
     data = demo_model_comparison.scenario()
     assert (
-        "The page's two figures and their spread summaries come from two "
+        "The page's two strip charts and their spread summaries come from two "
         "fixed-data studies. The summaries are computed at each build, on a "
         "fixed simulated dataset per case. The two-mass study uses the "
         "animation's truth; the one-mass study places a single mass at "
@@ -171,6 +172,14 @@ def test_current_prose_identifies_corrected_assets_and_honest_model_results() ->
         f"{TENFOLD_PARTICLES:,} (seeds {TENFOLD_SEEDS[0]}–{TENFOLD_SEEDS[-1]}). "
         "A run counts as led by the count with the highest estimated "
         "probability, a tie going to the smaller count. "
+    ) in provenance
+    assert (
+        "The page's third plot, a three-mass world whose noise-free rates match "
+        "the two-mass truth's at the five clocks, is a noise-free solve of the "
+        "demo's equations, with no inference run: the lightest mass is fixed at "
+        f"{LIGHT_MASS:g}, the solve is Newton's method from a fixed start "
+        "(`src/clocks/_impersonator.py`), and the sixth clock it is compared at "
+        f"stands at x = {SIXTH_CLOCK:g}."
     ) in provenance
     assert MAIN_SEEDS == tuple(range(MAIN_SEEDS[0], MAIN_SEEDS[-1] + 1))
     assert TENFOLD_SEEDS == tuple(range(TENFOLD_SEEDS[0], TENFOLD_SEEDS[-1] + 1))

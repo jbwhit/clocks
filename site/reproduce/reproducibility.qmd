@@ -111,7 +111,7 @@ closest, most favorable range, not a reliability measurement.
 [How Many Masses?](../story/how-many-masses.qmd) replays the packaged default
 run: 80 observations, 2,000 particles per candidate, and seed 42. With K=2
 truth, its final estimate is K=2: 0.3990 and K=3: 0.6010. The page's two
-figures and their spread summaries come from two fixed-data studies. The
+strip charts and their spread summaries come from two fixed-data studies. The
 summaries are computed at each build, on a fixed simulated dataset per case.
 The two-mass study uses the animation's truth; the one-mass study places a
 single mass at x = 1.5 with M = 0.05. Each case uses one fixed simulated
@@ -126,7 +126,12 @@ substantially with the inference seed at these budgets, so neither the clip's
 endpoint nor any run's estimate is a claim about which model generated the
 data. Comparing models responsibly means examining data horizon,
 particle-count, and seed sensitivity rather than reading one run's extra
-decimal places as certainty.
+decimal places as certainty. The page's third plot, a three-mass world whose
+noise-free rates match the two-mass truth's at the five clocks, is a
+noise-free solve of the demo's equations, with no inference run: the lightest
+mass is fixed at 0.01, the solve is Newton's method from a fixed start
+(`src/clocks/_impersonator.py`), and the sixth clock it is compared at stands
+at x = -2.25.
 
 **Echolocation range study.** The range harness behind the figure on the
 [echolocation page](../story/gravitational-echolocation.qmd) sweeps the
