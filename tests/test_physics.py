@@ -9,6 +9,7 @@ from clocks._support import density_support_mask
 from clocks.physics import (
     WEAK_FIELD_LIMIT,
     PhysicsDomainError,
+    _asinh_ratio,
     _density_potential_batch,
     _point_mass_potential_batch,
     clock_rates,
@@ -596,7 +597,7 @@ class TestGaussianDensity:
         mc = MassConfig(positions=np.array([[2.0]]), masses=np.array([total_mass]))
         point_rates = clock_rates(mc, ca)
 
-        np.testing.assert_allclose(density_rates, point_rates, atol=1e-3)
+        np.testing.assert_allclose(density_rates, point_rates, atol=1e-6)
 
     def test_density_batch_matches_scalar(self) -> None:
         """Batch version should match scalar within numerical tolerance."""
@@ -663,9 +664,9 @@ class TestGaussianDensity:
         ca = ClockArray(positions=np.array([[0.0]]), track_offset=0.01)
         params = np.array([0.0, 1.0, 0.005])
 
-        with pytest.raises(PhysicsDomainError):
+        with pytest.raises(PhysicsDomainError, match="weak-field"):
             clock_rates_density_gaussian(params, ca)
-        with pytest.raises(PhysicsDomainError):
+        with pytest.raises(PhysicsDomainError, match="weak-field"):
             clock_rates_density_gaussian_batch(params[np.newaxis], ca)
 
         mask = density_support_mask(
@@ -718,17 +719,18 @@ class TestGaussianDensity:
     def test_density_batch_rejects_far_clock_with_tiny_offset(self) -> None:
         """A clock many sigma from the profile must not lose the profile.
 
-        The ``sinh`` substitution concentrates its grid at the clock, so with the
-        clock 9.25 sigma away and a tiny track_offset it starves the profile and
-        understates ``|Phi|`` by about 14%, wrongly accepting this state. Here
-        the true ``|2 Phi|`` is about 0.1042, so both paths must reject it.
+        An earlier ``sinh`` substitution concentrated its grid at the clock, so
+        with the clock 9.25 sigma away and a tiny track_offset it starved the
+        profile and understated ``|Phi|`` by about 14%, wrongly accepting this
+        state. Here the true ``|2 Phi|`` is about 0.1042, so both paths must
+        reject it.
         """
         ca = ClockArray(positions=np.array([[9.25]]), track_offset=1e-12)
         params = np.array([0.0, 1.0, 0.19])
 
-        with pytest.raises(PhysicsDomainError):
+        with pytest.raises(PhysicsDomainError, match="weak-field"):
             clock_rates_density_gaussian(params, ca)
-        with pytest.raises(PhysicsDomainError):
+        with pytest.raises(PhysicsDomainError, match="weak-field"):
             clock_rates_density_gaussian_batch(params[np.newaxis], ca)
 
         mask = density_support_mask(
@@ -752,31 +754,42 @@ class TestGaussianDensity:
         ca = ClockArray(positions=np.array([[centre + 8.0]]), track_offset=1e-4)
         params = np.array([centre, 1.0, 0.1575])
 
-        with pytest.raises(PhysicsDomainError):
+        with pytest.raises(PhysicsDomainError, match="weak-field"):
             clock_rates_density_gaussian_batch(params[np.newaxis], ca)
 
-    def test_density_batch_keeps_plain_grid_for_truncated_profiles(self) -> None:
-        """A short integration limit leaves the profile alive at the endpoints.
+    @pytest.mark.parametrize("n_quad", [17, 200])
+    def test_density_batch_rejects_truncated_profile_outside_weak_field(
+        self, n_quad: int
+    ) -> None:
+        """A profile truncated at two sigma is integrated accurately and rejected.
 
-        The substituted grid's accuracy rests on the integrand decaying to zero
-        at both ends, which a limit of two sigma does not give, so the plain grid
-        must be kept. With the substitution forced here the potential shrinks to
-        -0.0496 and the state is wrongly accepted.
+        With ``integration_limit=2.0``, the Gaussian is still alive at both
+        endpoints. ``n_quad=17`` is the smallest quadrature count that passes
+        the resolution gate for ``limit=2.0``; both it and the default
+        ``n_quad=200`` must certify the truncated potential (independent
+        64-point composite Gauss-Legendre reference: ``-0.05107138039125608``,
+        20 vs 40 panels agree to ``2.7e-16``) and reject the state on
+        weak-field grounds rather than failing the resolution gate.
         """
         ca = ClockArray(positions=np.array([[0.0]]), track_offset=1.0)
-        params = np.array([0.0, 1.0, 0.0264])
+        params = np.array([[0.0, 1.0, 0.0264]])
 
-        with pytest.raises(PhysicsDomainError):
+        potential, converged = _density_potential_batch(params, ca, 2.0, n_quad)
+        assert bool(converged[0, 0])
+        assert potential[0, 0] == pytest.approx(-0.05107138039125608, rel=1e-6)
+        assert abs(2.0 * potential[0, 0]) > WEAK_FIELD_LIMIT
+
+        with pytest.raises(PhysicsDomainError, match="weak-field"):
             clock_rates_density_gaussian_batch(
-                params[np.newaxis], ca, integration_limit=2.0, n_quad=5
+                params, ca, integration_limit=2.0, n_quad=n_quad
             )
 
-    def test_density_substituted_branch_survives_extreme_amplitude(self) -> None:
-        """The substituted branch must not carry the amplitude into the sum.
+    def test_density_batch_survives_extreme_amplitude(self) -> None:
+        """Batch quadrature must not carry the amplitude into the ordinate sum.
 
-        This geometry takes the substituted branch, and summing ordinates scaled
-        by a 1e308 amplitude overflows to ``-inf`` before the interval width is
-        applied. Factoring the amplitude out keeps the result exact.
+        Summing ordinates pre-multiplied by a ``1e308`` amplitude overflows to
+        ``-inf`` before the interval width is applied. Factoring the amplitude
+        out of the integral keeps the result finite and accurate.
         """
         ca = ClockArray(positions=np.array([[10.0]]), track_offset=0.5)
         params = np.array([[0.0, 1.0, 1e308]])
@@ -793,7 +806,7 @@ class TestGaussianDensity:
         ("params", "clock_position", "track_offset", "expected"),
         [
             # Bounds so narrow that both endpoints minus the clock round to the
-            # same float: the substituted grid collapses to zero width.
+            # same float: a sinh-substituted grid collapsed to zero width.
             ((0.0, 1e-18, 3e16), 1.0, 1.0, -0.0531736155271655),
             # Amplitude large enough to overflow a summation that carries it.
             ((0.0, 1e-310, 1e308), 0.0, 10.0, -0.00250662827463),
@@ -951,32 +964,77 @@ class TestGaussianDensity:
             ):
                 clock_rates_density_gaussian_batch(params, self._make_clock_array())
 
+    def test_asinh_ratio_asymptotic_branch_matches_logarithmic_formula(self) -> None:
+        """Overflowing ratios must use ``sign(d) * (log(2) + log|d| - log(h))``.
 
-class TestBatchEquivalence3D:
-    def test_clock_rates_batch_matches_loop_in_3d(self) -> None:
-        rng = np.random.default_rng(7)
-        clock_array = ClockArray(
-            positions=rng.uniform(-2, 2, size=(9, 3)), track_offset=0.0
+        With ``displacement = ±10`` and ``track_offset = 1e-310``, ``d / h``
+        overflows float64 to ``±inf`` so the asymptotic branch runs. Both its
+        value (including the ``log(2)`` term) and sign are pinned here, and
+        continuity across the float64 overflow edge is checked.
+        """
+        displacements = np.array([10.0, -10.0])
+        track_offset = 1e-310
+        expected = np.array([1.0, -1.0]) * (
+            np.log(2.0) + np.log(10.0) - np.log(track_offset)
         )
-        mass_positions = rng.uniform(3, 8, size=(20, 3))
-        masses = rng.uniform(0.005, 0.04, size=20)
-        batch = clock_rates_batch(mass_positions, masses, clock_array)
-        assert batch.shape == (20, 9)
-        for i in range(20):
-            single = clock_rates(
-                MassConfig(
-                    positions=mass_positions[i].reshape(1, 3),
-                    masses=masses[i : i + 1],
-                ),
-                clock_array,
-            )
-            assert np.allclose(batch[i], single)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            actual = _asinh_ratio(displacements, track_offset)
+
+        np.testing.assert_allclose(actual, expected, rtol=1e-14, atol=0.0)
+
+        # Continuity across the finite-ratio overflow threshold (~1.8e308).
+        below = _asinh_ratio(np.array([1.0e307]), 1.0)
+        above = _asinh_ratio(np.array([1.0e300]), 1.0e-10)
+        # ratio is 1e307 vs 1e310 -> difference must equal 3 * ln(10).
+        np.testing.assert_allclose(
+            above - below, 3.0 * np.log(10.0), rtol=1e-14, atol=0.0
+        )
+
+    def test_density_peak_pins_asinh_ratio_asymptotic_branch(self) -> None:
+        """A centred clock at ``h = 1e-310`` relies on the asymptotic branch.
+
+        With the clock on the Gaussian centre, the analytic peak carries almost
+        the entire potential; zeroing the logarithmic fallback flips the
+        potential's sign to ``+4.49e-5`` and dropping ``log(2)`` shifts it by
+        ``1.39e-5`` (~0.1%). Independent reference: analytic Bessel ``K_0``
+        asymptotic ``-A * (3*ln(2) - gamma - 2*ln(h/sigma))`` and 64-point
+        composite Gauss-Legendre both give ``-0.01429104983533086`` (agreeing
+        to ``2.4e-16``), rate ``0.9856053471493234``.
+        """
+        ca = ClockArray(positions=np.array([[0.0]]), track_offset=1e-310)
+        params = np.array([[0.0, 1.0, 1e-5]])
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            potential, converged = _density_potential_batch(params, ca, 10.0, 200)
+            rates = clock_rates_density_gaussian_batch(params, ca)
+
+        assert bool(converged[0, 0])
+        assert potential[0, 0] == pytest.approx(-0.014291049835330868, rel=1e-9)
+        assert rates[0, 0] == pytest.approx(0.9856053471493234, rel=1e-9)
 
     @pytest.mark.parametrize(
-        ("label", "params", "clock", "offset", "limit", "n_quad"),
+        ("label", "params", "clock", "offset", "limit", "n_quad", "expected_match"),
         [
-            ("nondefault-coarse", [0.2, 1.0, 0.0034], 0.0, 0.001, 6.0, 5),
-            ("nondefault-wide-offset", [2.8, 1.0, 0.05458], 0.0, 1.08, 6.0, 15),
+            (
+                "nondefault-coarse",
+                [0.2, 1.0, 0.0034],
+                0.0,
+                0.001,
+                6.0,
+                5,
+                "density quadrature did not converge",
+            ),
+            (
+                "nondefault-wide-offset",
+                [2.8, 1.0, 0.05458],
+                0.0,
+                1.08,
+                6.0,
+                15,
+                "density quadrature did not converge",
+            ),
             (
                 "default-settings",
                 [0.0, 1.0, 0.000286],
@@ -984,6 +1042,7 @@ class TestBatchEquivalence3D:
                 1e-50,
                 10.0,
                 200,
+                "weak-field",
             ),
         ],
     )
@@ -995,6 +1054,7 @@ class TestBatchEquivalence3D:
         offset: float,
         limit: float,
         n_quad: int,
+        expected_match: str,
     ) -> None:
         """A grid that cannot resolve the integrand must not certify a state.
 
@@ -1024,7 +1084,7 @@ class TestBatchEquivalence3D:
         )
         assert not bool(mask[0]), f"{label}: support mask accepted a rejected state"
 
-        with pytest.raises(PhysicsDomainError):
+        with pytest.raises(PhysicsDomainError, match=expected_match):
             clock_rates_density_gaussian_batch(
                 values, ca, integration_limit=limit, n_quad=n_quad
             )
@@ -1167,7 +1227,9 @@ class TestBatchEquivalence3D:
             assert not bool(converged[0, 0]), f"n_quad={n_quad} should be refused"
             assert np.isnan(potential[0, 0])
 
-        with pytest.raises(PhysicsDomainError):
+        with pytest.raises(
+            PhysicsDomainError, match="density quadrature did not converge"
+        ):
             clock_rates_density_gaussian_batch(
                 params, ca, integration_limit=50.0, n_quad=5
             )
@@ -1225,3 +1287,24 @@ class TestBatchEquivalence3D:
         assert bool(converged[0, 0])
         assert potential[0, 0] == 0.0
         assert not np.isnan(potential[0, 0])
+
+
+class TestBatchEquivalence3D:
+    def test_clock_rates_batch_matches_loop_in_3d(self) -> None:
+        rng = np.random.default_rng(7)
+        clock_array = ClockArray(
+            positions=rng.uniform(-2, 2, size=(9, 3)), track_offset=0.0
+        )
+        mass_positions = rng.uniform(3, 8, size=(20, 3))
+        masses = rng.uniform(0.005, 0.04, size=20)
+        batch = clock_rates_batch(mass_positions, masses, clock_array)
+        assert batch.shape == (20, 9)
+        for i in range(20):
+            single = clock_rates(
+                MassConfig(
+                    positions=mass_positions[i].reshape(1, 3),
+                    masses=masses[i : i + 1],
+                ),
+                clock_array,
+            )
+            assert np.allclose(batch[i], single)
