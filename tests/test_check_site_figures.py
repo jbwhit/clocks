@@ -39,6 +39,7 @@ import pytest
 from _page_7_sentences import (
     clip_replay,
     sentences,
+    shipped_impersonator,
     split_one,
     split_two,
     unanimous_one,
@@ -1532,16 +1533,24 @@ def test_an_unknown_kind_is_a_programming_error(
 
 # --- page 7: unsubstituted expressions, alt text and the rendered prose ------
 
-ALTS = ("The one-mass runs, by count.", "The two-mass runs, by count.")
-PAGE_7_FIGURES = (Fig("plot", 420), CLIP, Fig("plot", 420))
-UNANIMOUS_FIRST = sentences(unanimous_one(), split_two(), clip_replay())
-UNANIMOUS_SECOND = sentences(split_one(), unanimous_two(), clip_replay())
+ALTS = (
+    "The one-mass runs, by count.",
+    "The two-mass runs, by count.",
+    "The three-mass world, clock by clock.",
+)
+PAGE_7_FIGURES = (Fig("plot", 420), CLIP, Fig("plot", 420), Fig("plot", 420))
+UNANIMOUS_FIRST = sentences(
+    unanimous_one(), split_two(), clip_replay(), shipped_impersonator()
+)
+UNANIMOUS_SECOND = sentences(
+    split_one(), unanimous_two(), clip_replay(), shipped_impersonator()
+)
 LEAK = "<p><code>{python} spread_sentence(one_mass)</code></p>\n"
 
 
 def _paragraphs(found: Sequence[str]) -> list[str]:
-    """Page 7's three paragraphs of run-dependent sentences, as Pandoc writes them."""
-    groups = (found[:3], found[3:4], found[4:])
+    """Page 7's five paragraphs of computed sentences, as Pandoc writes them."""
+    groups = (found[:3], found[3:4], found[4:7], found[7:8], found[8:])
     return [f"<p>{' '.join(group)}</p>\n" for group in groups]
 
 
@@ -1549,7 +1558,7 @@ def _paragraphs(found: Sequence[str]) -> list[str]:
 def page_7(
     clip_site: Callable[..., Path], monkeypatch: pytest.MonkeyPatch
 ) -> Callable[..., Path]:
-    """A builder of page 7: plot, clip, plot, with the real prose patterns."""
+    """A builder of page 7: plot, clip, plot, plot, with the real prose patterns."""
     monkeypatch.setattr(
         check_site_figures, "EXPECTED_FIGURES", {PAGE_7: PAGE_7_FIGURES}
     )
@@ -1559,20 +1568,29 @@ def page_7(
     def build(
         *,
         paragraphs: Sequence[str] | None = None,
-        alts: Sequence[str | None] = (ALTS[0], ALTS[0], ALTS[1], ALTS[1]),
+        alts: Sequence[str | None] = (
+            ALTS[0],
+            ALTS[0],
+            ALTS[1],
+            ALTS[1],
+            ALTS[2],
+            ALTS[2],
+        ),
         extra: str = "",
     ) -> Path:
-        one, clip, two = paragraphs or _paragraphs(UNANIMOUS_FIRST)
+        one, clip, two, counting, world = paragraphs or _paragraphs(UNANIMOUS_FIRST)
         plots = [
             _wrapper(
                 theme, [(f"demo_files/{theme}{n}.png", 750)], [CAPTION], 420, alt=alt
             )
             for n, theme, alt in zip(
-                (1, 1, 2, 2), ("light", "dark") * 2, alts, strict=True
+                (1, 1, 2, 2, 3, 3), ("light", "dark") * 3, alts, strict=True
             )
         ]
         return clip_site(
-            page=PAGE_7, before=[*plots[:2], one], after=[clip, *plots[2:], two, extra]
+            page=PAGE_7,
+            before=[*plots[:2], one],
+            after=[clip, *plots[2:4], two, counting, *plots[4:], world, extra],
         )
 
     return build
@@ -1635,15 +1653,15 @@ def _alt_failure(index: int, theme: str, actual: str | None, expected: str) -> s
     ("alts", "expected"),
     [
         (
-            ("Wrong.", ALTS[0], ALTS[1], ALTS[1]),
+            ("Wrong.", ALTS[0], ALTS[1], ALTS[1], ALTS[2], ALTS[2]),
             [_alt_failure(1, "light", "Wrong.", ALTS[0])],
         ),
         (
-            (ALTS[0], ALTS[0], ALTS[1], "Wrong."),
+            (ALTS[0], ALTS[0], ALTS[1], "Wrong.", ALTS[2], ALTS[2]),
             [_alt_failure(3, "dark", "Wrong.", ALTS[1])],
         ),
         (
-            (ALTS[1], ALTS[1], ALTS[0], ALTS[0]),
+            (ALTS[1], ALTS[1], ALTS[0], ALTS[0], ALTS[2], ALTS[2]),
             [
                 _alt_failure(1, "light", ALTS[1], ALTS[0]),
                 _alt_failure(1, "dark", ALTS[1], ALTS[0]),
@@ -1652,11 +1670,11 @@ def _alt_failure(index: int, theme: str, actual: str | None, expected: str) -> s
             ],
         ),
         (
-            (ALTS[0], "", ALTS[1], ALTS[1]),
+            (ALTS[0], "", ALTS[1], ALTS[1], ALTS[2], ALTS[2]),
             [_alt_failure(1, "dark", "", ALTS[0])],
         ),
         (
-            (ALTS[0], ALTS[0], None, ALTS[1]),
+            (ALTS[0], ALTS[0], None, ALTS[1], ALTS[2], ALTS[2]),
             [_alt_failure(3, "light", None, ALTS[1])],
         ),
     ],
@@ -1669,9 +1687,13 @@ def test_page_7_alt_text(
 
 
 def _two_mass_edit(edit: Callable[[list[str]], list[str]]) -> list[str]:
-    """The valid paragraphs with the two-mass sentences edited."""
+    """The valid paragraphs with only the two-mass sentences edited: the other
+    paragraphs are kept as built, so no edit shifts or drops a sentence of
+    another paragraph."""
     found = list(UNANIMOUS_FIRST)
-    return _paragraphs([*found[:4], *edit(found[4:])])
+    paragraphs = _paragraphs(found)
+    paragraphs[2] = f"<p>{' '.join(edit(found[4:7]))}</p>\n"
+    return paragraphs
 
 
 def _malformed(value: str) -> Callable[[list[str]], list[str]]:
@@ -1731,13 +1753,15 @@ EXCLUSIONS = {
 def test_a_sentence_where_the_prose_check_must_not_look(
     page_7: Callable[..., Path], around: tuple[str, str]
 ) -> None:
-    one, clip, _ = _paragraphs(UNANIMOUS_FIRST)
+    one, clip, *_ = _paragraphs(UNANIMOUS_FIRST)
     spread = UNANIMOUS_FIRST[4]
     two = (
         f"{around[0]}{spread}{around[1]}\n"
         f"<p>{UNANIMOUS_FIRST[5]} {UNANIMOUS_FIRST[6]}</p>\n"
     )
-    assert check_site_figures.figure_failures(page_7(paragraphs=[one, clip, two])) == [
+    rest = _paragraphs(UNANIMOUS_FIRST)[3:]
+    site = page_7(paragraphs=[one, clip, two, *rest])
+    assert check_site_figures.figure_failures(site) == [
         f"{PAGE_7}: prose 5: not found in order"
     ]
 
@@ -1756,12 +1780,14 @@ def test_excluded_text_inside_a_sentence_breaks_it(
     page_7: Callable[..., Path], around: tuple[str, str]
 ) -> None:
     """Dropped text must not be silently joined: the sentence is then not found."""
-    one, clip, _ = _paragraphs(UNANIMOUS_FIRST)
+    one, clip, *_ = _paragraphs(UNANIMOUS_FIRST)
     spread = UNANIMOUS_FIRST[4]
     cut = spread.index("particles")
     broken = f"{spread[:cut]}{around[0]}x{around[1]}{spread[cut:]}"
     two = f"<p>{broken}</p>\n<p>{UNANIMOUS_FIRST[5]} {UNANIMOUS_FIRST[6]}</p>\n"
-    assert check_site_figures.figure_failures(page_7(paragraphs=[one, clip, two])) == [
+    rest = _paragraphs(UNANIMOUS_FIRST)[3:]
+    site = page_7(paragraphs=[one, clip, two, *rest])
+    assert check_site_figures.figure_failures(site) == [
         f"{PAGE_7}: prose 5: not found in order"
     ]
 
@@ -1779,7 +1805,7 @@ def test_a_page_missing_from_the_figure_manifest(
     ]
 
 
-@pytest.mark.parametrize("count", [1, 3])
+@pytest.mark.parametrize("count", [2, 4])
 def test_the_wrong_number_of_alt_strings(
     page_7: Callable[..., Path], monkeypatch: pytest.MonkeyPatch, count: int
 ) -> None:
@@ -1788,7 +1814,7 @@ def test_the_wrong_number_of_alt_strings(
         check_site_figures, "EXPECTED_ALT", {PAGE_7: (ALTS * 2)[:count]}
     )
     assert check_site_figures.figure_failures(site) == [
-        f"{PAGE_7}: {count} alt strings for 2 plots"
+        f"{PAGE_7}: {count} alt strings for 3 plots"
     ]
 
 

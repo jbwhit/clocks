@@ -280,6 +280,13 @@ CONTRACT: list[tuple[str, str, str, str | None]] = [
         "method/notation-and-glossary.html",
         "term-prior",
     ),
+    # The impersonator section links back to page 4's mirror-image section
+    (
+        "content",
+        "story/how-many-masses.html",
+        "story/where-to-put-the-clocks.html",
+        "two-worlds-a-row-cannot-tell-apart",
+    ),
     # Provenance lives on the Reproducibility page; the story links to it
     ("content", "index.html", "reproduce/reproducibility.html", "sec-figures"),
     (
