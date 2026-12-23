@@ -64,6 +64,13 @@ def test_distinct_counts_whole_rows_that_carry_weight() -> None:
         assert pf.estimate()["distinct"] == 3
 
 
+def test_distinct_compares_rows_exactly() -> None:
+    a, b = 1.0, 1.0 + 1e-9
+    assert a != b and abs((b - a) - 1e-9) < 1e-15  # premise: a tiny real gap
+    pf = _filter_at([[[a, 2.0], [b, 2.0]]])
+    assert pf.estimate()["distinct"] == 2
+
+
 def test_distinct_sees_a_collapse_that_ess_cannot() -> None:
     initial = np.array([[0.0]] + [[10.0 + k] for k in range(7)])
     pf = ParticleFilter(

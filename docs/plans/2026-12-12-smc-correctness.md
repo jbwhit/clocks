@@ -969,6 +969,12 @@ cloud.
 
 ### Task 8: Mutation acceptance (the PR's gate)
 
+Since `e8930c2` the script is authoritative for the runner's behaviour; it
+hardens the description below: untracked files are always shown, a failed
+restore exits 3, unreadable junit gives NO RESULT, a timeout kills the
+process group, the import guard checks exact file paths, an empty
+`must_redden` is refused, and the types are tightened.
+
 **Files:**
 - Create: `docs/plans/2026-12-12-smc-correctness-mutants.py` (a one-off
   script kept with the plan, like `2026-11-28-how-many-masses-probe.py`;
@@ -1215,7 +1221,11 @@ ACCEPTANCE_FILES = (
   worktree, recreate it at the new head and rerun the whole acceptance:
   it is cheap. Rerun it likewise after any later code or test change.
   If a run ends abruptly (killed, SIGTERM, the machine sleeping), its tree
-  may still hold a mutant: stop any remaining pytest process, discard the
+  may still hold a mutant. Since `e8930c2` the harness runs pytest in its own
+  process group, so a signal sent to the harness (SIGTERM, a stopped
+  background task) no longer reaches pytest, and an orphaned pytest can keep
+  running against that tree. First find and kill it
+  (`pkill -f '[p]ytest.*junitxml'`, or by PID), then discard the
   worktree (`git worktree remove --force`), and restart with a fresh
   worktree and a fresh output directory.
 
@@ -1256,7 +1266,8 @@ that once, for information; it does not gate the merge.
   `must_redden` tests here is investigated (a required test that fails
   under a mutant in the acceptance run but passes under the same mutant in
   the whole suite is a finding). An abrupt end is recovered as in Task 8
-  Step 4. Post the table
+  Step 4: the harness's pytest has its own process group and can outlive the
+  harness, so find and kill it before removing the worktree. Post the table
   on the PR, append it to this plan under "## Whole-suite mutation run",
   and remove the worktree.
 
