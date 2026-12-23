@@ -1111,8 +1111,9 @@ class TestGaussianDensity:
             #   split at u = 0 and the images u(z_m) of those Gaussian marks
             #   strictly inside the interval.
             # Each subinterval is divided into P uniform panels; P = 10 vs
-            # P = 20 agree to < 2e-18 relative for every case below (P = 20 vs
-            # P = 40 agree to < 1e-18 for the h = 1e-310 cases). Centred L >= 10
+            # P = 20 agree to < 2e-18 relative for every case below except the
+            # h = 1e-310 cases (about 5e-14 there), for which P = 20 vs P = 40
+            # agree to < 1e-18. Centred L >= 10
             # cases are additionally cross-checked against Phi = -A * exp(eta^2/4) *
             # K_0(eta^2/4) (via scipy.special.k0e, or its small-eta asymptotic
             # -A * (3*ln 2 - gamma - 2*ln eta)).
@@ -1383,6 +1384,14 @@ class TestGaussianDensity:
         with pytest.raises(PhysicsDomainError, match="uncertainty overlaps"):
             clock_rates_density_gaussian(
                 np.array([0.0, 1.0, 0.20045173435980809]), ca_smooth
+            )
+
+        # |Phi| = 0.0499999999999784 sits 2.1608e-14 inside the cutoff with an
+        # uncertainty of 2.1611e-14, yet |Phi| + uncertainty rounds to exactly
+        # 0.05; the refusal must not depend on that rounding.
+        with pytest.raises(PhysicsDomainError, match="uncertainty overlaps"):
+            clock_rates_density_gaussian(
+                np.array([0.0, 2.0, 0.016239791856464125]), ca_sinh
             )
 
         # Safely inside the weak field (gap 1.27e-10 >> uncertainty ~ 1.7e-14).

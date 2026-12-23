@@ -617,7 +617,12 @@ def _fraction_frexp(value: Fraction) -> tuple[float, int]:
 
 
 def _fraction_ldexp_float(value: Fraction, exp_shift: int) -> float:
-    """Return ``float(value * 2**exp_shift)`` without intermediate overflow."""
+    """Return ``float(value * 2**exp_shift)`` without intermediate overflow.
+
+    Normal results are correctly rounded from the float mantissa; a subnormal
+    result can be rounded twice and so differ by one subnormal step (possibly
+    to zero) from direct rational conversion.
+    """
     if value == 0:
         return 0.0
     sign = -1.0 if value < 0 else 1.0
@@ -629,7 +634,11 @@ def _fraction_ldexp_float(value: Fraction, exp_shift: int) -> float:
 
 
 def _fraction_log(value: Fraction) -> float:
-    """Return ``log(value)`` accurately for any positive exact rational."""
+    """Return ``log(value)`` for any positive exact rational without overflow.
+
+    The rational is first rounded to a float mantissa, so the absolute error is
+    about one float64 ULP of 1; values within ``2**-53`` of one can return 0.
+    """
     mantissa, exp = _fraction_frexp(value)
     if mantissa < math.sqrt(0.5):
         mantissa *= 2.0
@@ -928,7 +937,11 @@ def clock_rates_density_gaussian(
         )
     _validate_potential(potential)
     for pot, unc in zip(potential, uncertainty, strict=True):
-        if abs(float(pot)) + float(unc) > _MAX_ABS_POTENTIAL:
+        # Compare the uncertainty with the remaining gap rather than adding it to
+        # |Phi|: the sum can round down onto the cutoff and hide an overlap. The
+        # subtraction is exact (Sterbenz) whenever |Phi| lies within a factor of
+        # two of the cutoff, which is the only place an overlap can occur.
+        if float(unc) > _MAX_ABS_POTENTIAL - abs(float(pot)):
             raise PhysicsDomainError(
                 "density quadrature uncertainty overlaps the weak-field boundary"
             )
