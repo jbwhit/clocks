@@ -1473,6 +1473,36 @@ def test_zero_weight_particle_does_not_erase_the_survivors_weights() -> None:
     np.testing.assert_allclose(second.weights[1:], first.weights[1:], rtol=1e-12)
 
 
+def test_known_limitation_a_weight_rounded_to_zero_never_recovers() -> None:
+    """Binary64 linear weights between observations cannot revive a particle.
+
+    Five particles predict 0 and one predicts 4, at unit noise. After 100
+    observations of 0 and 100 of 4, exact Bayes restores equal weights. The
+    stored sixth weight instead reaches zero at observation 93 and stays
+    there, with no resampling and no residual above 4 noise widths. Carrying
+    log weights in the filter state would fix this and must change this test.
+    """
+    initial = np.array([[0.0]] * 5 + [[4.0]])
+    pf = ParticleFilter(
+        6,
+        lambda rng, n: initial.copy(),
+        lambda p: p,
+        1.0,
+        log_prior_density=lambda p: np.zeros(len(p)),
+        forward_model_batch=lambda p: p,
+        rng=np.random.default_rng(0),
+    )
+    sixth: list[float] = []
+    for index in range(200):
+        rate = 0.0 if index < 100 else 4.0
+        state = pf.update(Observation(np.array([rate]), float(index)))
+        assert pf.last_diagnostics.mh_proposals == 0  # never resampled
+        sixth.append(state.weights[5])
+    assert sixth[91] > 0.0  # observation 92 (measured: 4.575e-321)
+    assert all(weight == 0.0 for weight in sixth[92:])
+    np.testing.assert_allclose(pf.state.weights[:5], 0.2, rtol=1e-12)
+
+
 def test_tempering_keeps_a_zero_weight_particle_at_zero_without_nan() -> None:
     """``-inf + inf`` is NaN; a weightless particle must stay weightless.
 

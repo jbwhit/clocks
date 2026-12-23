@@ -1,4 +1,26 @@
-"""Adaptive tempered resample-move SMC for static parameter inference."""
+"""Adaptive tempered resample-move SMC for static parameter inference.
+
+Numerical limits. Two binary64 effects are documented rather than fixed.
+
+Within one observation, a particle's log likelihood is a Gaussian
+normalizing term minus half the sum of its squared scaled residuals over the
+channels, and that sum is formed in binary64. A channel with a large squared
+residual can absorb smaller differences between particles in the other
+channels. How large depends on the difference: residuals of 1 and 1.2 noise
+widths in one channel become indistinguishable beside a common residual of
+1.5e8 in another; residuals of 0 and 2**-15 become indistinguishable beside
+one of 4096, though residuals of 1 and 1 + 2**-15 do not.
+
+Across observations, the filter state keeps binary64 linear weights. Each
+stage builds centered log weights, computes its log evidence increment with
+log-sum-exp, and normalizes back to binary64 weights. A weight rounded to
+zero cannot recover through later reweighting, even when later data would
+restore it in exact arithmetic; resampling draws only from the surviving
+particles. This needs no large residual: with five particles predicting 0
+and one predicting 4 at unit noise, the sixth weight reaches zero at the
+93rd of 100 observations of 0, and 100 observations of 4 do not bring it
+back. Carrying log weights in the state would remove this limit.
+"""
 
 from __future__ import annotations
 
@@ -344,7 +366,8 @@ def _tempered_log_weights(
     particles. In floating point the two sides differ in the last bit, and at
     the underflow boundary that can be the difference between a weight of
     ``5e-324`` and one of zero, in either direction. A particle rounded to zero
-    there is gone for good, since resampling drops it.
+    there cannot recover through later reweighting, and resampling draws only
+    from the surviving particles (see the module docstring's numerical limits).
 
     Both tempering call sites go through here; a copy of this arithmetic that
     drifts out of step is precisely the defect this function exists to prevent.
