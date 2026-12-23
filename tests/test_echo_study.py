@@ -14,13 +14,18 @@ import pytest
 from _figure_artists import (
     assert_drawn,
     assert_marks_drawn,
+    assert_shown,
     gid_census,
+    off_palette,
     one,
     palette_hexes,
     png_size,
     visible_colours,
 )
-from matplotlib.colors import to_hex, to_rgb
+from matplotlib.collections import PathCollection
+from matplotlib.colors import to_hex, to_rgb, to_rgba
+from matplotlib.lines import Line2D
+from matplotlib.markers import MarkerStyle
 from matplotlib.ticker import NullLocator
 
 import clocks._echo_study
@@ -891,3 +896,333 @@ def test_write_summary_figure_output(tmp_path: Path) -> None:
 def test_viz_exports_the_range_study_figure() -> None:
     assert clocks.viz.range_study_figure is clocks._echo_study.range_study_figure
     assert "range_study_figure" in clocks.viz.__all__
+
+
+def _paired_axes(fig: plt.Figure) -> tuple[plt.Axes, plt.Axes, plt.Axes, plt.Axes]:
+    by_gid = {ax.get_gid(): ax for ax in fig.axes}
+    return (
+        by_gid["paired-position-all"],
+        by_gid["paired-mass-all"],
+        by_gid["paired-position-far"],
+        by_gid["paired-mass-far"],
+    )
+
+
+def _assert_paired_offsets(fig: plt.Figure, study: dict[str, Any]) -> None:
+    results = study["results"]
+    ranges = sorted({run["range_r"] for run in results})
+    far_near, farthest = ranges[-2], ranges[-1]
+    groups = {
+        "near-runs": [run for run in results if run["range_r"] < far_near],
+        "far-near-runs": [run for run in results if run["range_r"] == far_near],
+        "farthest-runs": [run for run in results if run["range_r"] == farthest],
+    }
+    ax_pos_all, ax_mass_all, ax_pos_far, ax_mass_far = _paired_axes(fig)
+    panel_specs = (
+        (
+            ax_pos_all,
+            "pos_std",
+            "position_error",
+            ("near-runs", "far-near-runs", "farthest-runs"),
+        ),
+        (
+            ax_mass_all,
+            "mass_std",
+            "mass_error",
+            ("near-runs", "far-near-runs", "farthest-runs"),
+        ),
+        (
+            ax_pos_far,
+            "pos_std",
+            "position_error",
+            ("far-near-runs", "farthest-runs"),
+        ),
+        (
+            ax_mass_far,
+            "mass_std",
+            "mass_error",
+            ("far-near-runs", "farthest-runs"),
+        ),
+    )
+    for ax, spread_key, error_key, expected_gids in panel_specs:
+        scatters = [c for c in ax.collections if isinstance(c, PathCollection)]
+        assert {c.get_gid() for c in scatters} == set(expected_gids)
+        for gid in expected_gids:
+            scatter = one(ax, gid)
+            assert isinstance(scatter, PathCollection)
+            actual = np.asarray(scatter.get_offsets(), dtype=float)
+            expected = np.array(
+                [[run[spread_key], run[error_key]] for run in groups[gid]],
+                dtype=float,
+            )
+            assert actual.shape == expected.shape
+            actual_sorted = np.array(
+                sorted((float(x), float(y)) for x, y in actual), dtype=float
+            )
+            expected_sorted = np.array(
+                sorted((float(x), float(y)) for x, y in expected), dtype=float
+            )
+            np.testing.assert_allclose(
+                actual_sorted, expected_sorted, rtol=1e-12, atol=0
+            )
+
+
+def test_paired_spread_figure_pairs_each_run(committed_study: dict[str, Any]) -> None:
+    results = committed_study["results"]
+    assert {run["range_r"] for run in results if run["range_r"] < 6.1} == {
+        2.0,
+        2.6,
+        3.5,
+        4.6,
+    }
+    assert sum(run["range_r"] == 6.1 for run in results) == 12
+    assert sum(run["range_r"] == 8.0 for run in results) == 12
+    with style("light") as colors:
+        fig = clocks._echo_study.paired_spread_figure(committed_study, colors)
+    _assert_paired_offsets(fig, committed_study)
+
+
+def test_independently_sorted_pairs_fail_the_pairing_check(
+    committed_study: dict[str, Any],
+) -> None:
+    decoupled = deepcopy(committed_study)
+    at_6_1 = [run for run in decoupled["results"] if run["range_r"] == 6.1]
+    sorted_stds = sorted(run["pos_std"] for run in at_6_1)
+    sorted_errs = sorted(run["position_error"] for run in at_6_1)
+    for run, std_val, err_val in zip(at_6_1, sorted_stds, sorted_errs, strict=True):
+        run["pos_std"] = std_val
+        run["position_error"] = err_val
+
+    with style("light") as colors:
+        fig = clocks._echo_study.paired_spread_figure(decoupled, colors)
+    with pytest.raises(AssertionError):
+        _assert_paired_offsets(fig, committed_study)
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_paired_spread_figure_axes(theme: str, committed_study: dict[str, Any]) -> None:
+    results = committed_study["results"]
+    far_runs = [run for run in results if run["range_r"] in (6.1, 8.0)]
+    assert len(far_runs) == 24
+    expected_pos_x = clocks._echo_study._zoom_bounds(
+        [run["pos_std"] for run in far_runs]
+    )
+    expected_pos_y = clocks._echo_study._zoom_bounds(
+        [run["position_error"] for run in far_runs]
+    )
+    expected_mass_x = clocks._echo_study._zoom_bounds(
+        [run["mass_std"] for run in far_runs]
+    )
+    expected_mass_y = clocks._echo_study._zoom_bounds(
+        [run["mass_error"] for run in far_runs]
+    )
+    for key, bounds in (
+        ("pos_std", expected_pos_x),
+        ("position_error", expected_pos_y),
+        ("mass_std", expected_mass_x),
+        ("mass_error", expected_mass_y),
+    ):
+        vals = [run[key] for run in far_runs]
+        lo, hi = min(vals), max(vals)
+        span = hi - lo
+        assert bounds == pytest.approx(
+            (max(0.5 * lo, lo - 0.05 * span), hi + 0.05 * span), rel=1e-12, abs=0
+        )
+    assert expected_mass_y[0] > 0
+    assert expected_mass_y[0] == pytest.approx(0.000581, abs=1e-6)
+
+    with style(theme) as colors:
+        fig = clocks._echo_study.paired_spread_figure(committed_study, colors)
+    assert tuple(fig.get_size_inches()) == (7.5, 5.4)
+    assert [ax.get_gid() for ax in fig.axes] == [
+        "paired-position-all",
+        "paired-mass-all",
+        "paired-position-far",
+        "paired-mass-far",
+    ]
+    ax_pos_all, ax_mass_all, ax_pos_far, ax_mass_far = _paired_axes(fig)
+
+    for ax in (ax_pos_all, ax_mass_all):
+        assert ax.get_xscale() == "log"
+        assert ax.get_yscale() == "log"
+    for ax in (ax_pos_far, ax_mass_far):
+        assert ax.get_xscale() == "linear"
+        assert ax.get_yscale() == "linear"
+
+    assert ax_pos_far.get_xlim() == pytest.approx(expected_pos_x, rel=1e-12, abs=0)
+    assert ax_pos_far.get_ylim() == pytest.approx(expected_pos_y, rel=1e-12, abs=0)
+    assert ax_mass_far.get_xlim() == pytest.approx(expected_mass_x, rel=1e-12, abs=0)
+    assert ax_mass_far.get_ylim() == pytest.approx(expected_mass_y, rel=1e-12, abs=0)
+    assert ax_mass_far.get_ylim()[0] > 0
+
+    for ax_top, ax_bot in ((ax_pos_all, ax_pos_far), (ax_mass_all, ax_mass_far)):
+        box = one(ax_top, "far-zoom-box")
+        assert isinstance(box, Line2D)
+        x_lo, x_hi = ax_bot.get_xlim()
+        y_lo, y_hi = ax_bot.get_ylim()
+        np.testing.assert_allclose(
+            box.get_xdata(), [x_lo, x_hi, x_hi, x_lo, x_lo], rtol=1e-12, atol=0
+        )
+        np.testing.assert_allclose(
+            box.get_ydata(), [y_lo, y_lo, y_hi, y_hi, y_lo], rtol=1e-12, atol=0
+        )
+        assert [a for a in ax_bot.findobj() if a.get_gid() == "far-zoom-box"] == []
+
+    for ax in (ax_pos_all, ax_mass_all, ax_pos_far, ax_mass_far):
+        eq = one(ax, "equality")
+        assert isinstance(eq, Line2D)
+        x_lo, x_hi = ax.get_xlim()
+        y_lo, y_hi = ax.get_ylim()
+        expected_eq = [max(x_lo, y_lo), min(x_hi, y_hi)]
+        assert expected_eq[0] < expected_eq[1]
+        np.testing.assert_allclose(eq.get_xdata(), expected_eq, rtol=1e-12, atol=0)
+        np.testing.assert_allclose(eq.get_ydata(), expected_eq, rtol=1e-12, atol=0)
+
+    fig.canvas.draw()
+    legend = ax_pos_all.get_legend()
+    assert legend is not None
+    assert "error = spread" in [t.get_text() for t in legend.get_texts()]
+    for other in (ax_mass_all, ax_pos_far, ax_mass_far):
+        assert other.get_legend() is None
+    leg_box = legend.get_window_extent()
+    ax_box = ax_pos_all.get_window_extent()
+    assert (leg_box.x0 + leg_box.x1) / 2 < (ax_box.x0 + ax_box.x1) / 2
+    assert (leg_box.y0 + leg_box.y1) / 2 > (ax_box.y0 + ax_box.y1) / 2
+
+
+def test_paired_spread_figure_omits_equality_when_disjoint_from_zoom(
+    committed_study: dict[str, Any],
+) -> None:
+    study = deepcopy(committed_study)
+    for run in study["results"]:
+        if run["range_r"] in (6.1, 8.0):
+            run["mass_std"] = 0.2 + 0.01 * (run["seed"] % 5)
+            run["mass_error"] = 0.001 + 0.0001 * (run["seed"] % 5)
+    with style("light") as colors:
+        fig = clocks._echo_study.paired_spread_figure(study, colors)
+    _, _, _, ax_mass_far = _paired_axes(fig)
+    assert [a for a in ax_mass_far.findobj() if a.get_gid() == "equality"] == []
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        pytest.param([], id="empty"),
+        pytest.param([0.0, 1.0], id="zero_min"),
+        pytest.param([1.0, 0.0], id="zero_later"),
+        pytest.param([-0.1, 1.0], id="negative"),
+        pytest.param([-3.0, -1.0], id="all_negative"),
+        pytest.param([math.nan, 1.0], id="nan"),
+        pytest.param([1.0, math.inf], id="inf"),
+    ],
+)
+def test_zoom_bounds_refuses_non_positive(values: list[float]) -> None:
+    with pytest.raises(ValueError):
+        clocks._echo_study._zoom_bounds(values)
+
+
+@pytest.mark.parametrize(
+    ("range_r", "key", "bad_value"),
+    [
+        pytest.param(2.0, "pos_std", 0.0, id="near_zero_pos_std"),
+        pytest.param(2.0, "position_error", -0.1, id="near_neg_pos_error"),
+        pytest.param(6.1, "mass_std", 0.0, id="far_zero_mass_std"),
+        pytest.param(8.0, "mass_error", -0.01, id="farthest_neg_mass_error"),
+    ],
+)
+def test_paired_spread_figure_refuses_non_positive_values(
+    committed_study: dict[str, Any], range_r: float, key: str, bad_value: float
+) -> None:
+    study = deepcopy(committed_study)
+    target = next(run for run in study["results"] if run["range_r"] == range_r)
+    target[key] = bad_value
+    before = set(plt.get_fignums())
+    with style("light") as colors:
+        with pytest.raises(ValueError):
+            clocks._echo_study.paired_spread_figure(study, colors)
+    assert set(plt.get_fignums()) == before
+
+
+def _assert_marker_shape(scatter: PathCollection, symbol: str) -> None:
+    style_marker = MarkerStyle(symbol)
+    expected = style_marker.get_path().transformed(style_marker.get_transform())
+    (drawn,) = scatter.get_paths()
+    np.testing.assert_array_equal(drawn.vertices, expected.vertices)
+    np.testing.assert_array_equal(drawn.codes, expected.codes)
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_paired_spread_figure_style(
+    theme: str, committed_study: dict[str, Any]
+) -> None:
+    with style(theme) as colors:
+        fig = clocks._echo_study.paired_spread_figure(committed_study, colors)
+        fig.canvas.draw()
+        assert off_palette(fig, colors) == set()
+
+        ax_pos_all, ax_mass_all, ax_pos_far, ax_mass_far = _paired_axes(fig)
+        assert gid_census(fig) == {
+            "near-runs": ["paired-position-all", "paired-mass-all"],
+            "far-near-runs": [
+                "paired-position-all",
+                "paired-mass-all",
+                "paired-position-far",
+                "paired-mass-far",
+            ],
+            "farthest-runs": [
+                "paired-position-all",
+                "paired-mass-all",
+                "paired-position-far",
+                "paired-mass-far",
+            ],
+            "far-zoom-box": ["paired-position-all", "paired-mass-all"],
+            "equality": [
+                "paired-position-all",
+                "paired-mass-all",
+                "paired-position-far",
+                "paired-mass-far",
+            ],
+        }
+
+        for ax in (ax_pos_all, ax_mass_all):
+            near = one(ax, "near-runs")
+            assert isinstance(near, PathCollection)
+            assert_shown(near, "scatter")
+            _assert_marker_shape(near, "o")
+            np.testing.assert_array_equal(
+                near.get_facecolors()[0, :3], to_rgba(colors.belief)[:3]
+            )
+            assert near.get_alpha() == pytest.approx(0.45)
+
+            box = one(ax, "far-zoom-box")
+            assert isinstance(box, Line2D)
+            assert_shown(box, "line")
+            assert to_hex(box.get_color()) == colors.grid
+            assert box.get_linestyle() == ":"
+
+        for ax in (ax_pos_all, ax_mass_all, ax_pos_far, ax_mass_far):
+            far_near = one(ax, "far-near-runs")
+            assert isinstance(far_near, PathCollection)
+            assert_shown(far_near, "scatter")
+            _assert_marker_shape(far_near, "s")
+            np.testing.assert_array_equal(
+                far_near.get_facecolors()[0, :3], to_rgba(colors.belief_alt)[:3]
+            )
+            assert far_near.get_alpha() == pytest.approx(0.9)
+            assert far_near.get_zorder() == 3
+
+            farthest = one(ax, "farthest-runs")
+            assert isinstance(farthest, PathCollection)
+            assert_shown(farthest, "scatter")
+            _assert_marker_shape(farthest, "D")
+            np.testing.assert_array_equal(
+                farthest.get_facecolors()[0, :3], to_rgba(colors.truth)[:3]
+            )
+            assert farthest.get_alpha() == pytest.approx(0.9)
+            assert farthest.get_zorder() == 4
+
+            eq = one(ax, "equality")
+            assert isinstance(eq, Line2D)
+            assert_shown(eq, "line")
+            assert to_hex(eq.get_color()) == colors.threshold
+            assert eq.get_linestyle() == "--"

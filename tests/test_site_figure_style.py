@@ -463,6 +463,7 @@ PRIVATE_FIGURE_MODULES: tuple[str, ...] = (
     "clocks._labels_figure",
     "clocks._reach_figure",
     "clocks._impersonator",
+    "clocks._echo_study",
 )
 PRIVATE_FIGURE_HEIGHTS: dict[str, int] = {
     "surviving_worlds_figure": 300,
@@ -474,6 +475,7 @@ PRIVATE_FIGURE_HEIGHTS: dict[str, int] = {
     "label_switch_figure": 500,
     "reach_figure": 540,
     "impersonator_figure": 420,
+    "paired_spread_figure": 540,
 }
 
 
@@ -495,6 +497,9 @@ PRIVATE_FIGURE_INPUTS: dict[str, Callable[[], object]] = {
     "label_switch_figure": lambda: load_replay(ARCHIVES / "demo_multi_mass.npz"),
     "reach_figure": _load_population_release,
     "impersonator_figure": lambda: impersonate(demo_setup()),
+    "paired_spread_figure": lambda: load_study(
+        REPO / "assets/echolocation_range_study.json"
+    ),
 }
 
 # Retired image files and library modules that draw figures; later tasks add to

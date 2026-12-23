@@ -509,6 +509,220 @@ def _label_pass_counts(
     )
 
 
+def _zoom_bounds(values: Sequence[float]) -> tuple[float, float]:
+    """Positive linear bounds around ``values``, matching the far zoom box."""
+    if not values:
+        raise ValueError("zoom bounds require at least one value")
+    for value in values:
+        if not (math.isfinite(value) and value > 0):
+            raise ValueError(
+                f"zoom bounds require finite positive values, got {value!r}"
+            )
+    lo = min(values)
+    hi = max(values)
+    span = hi - lo
+    return float(max(0.5 * lo, lo - 0.05 * span)), float(hi + 0.05 * span)
+
+
+def paired_spread_figure(study: Mapping[str, Any], colors: Palette) -> Figure:
+    """Draw each run's position and mass error against its own claimed spread.
+
+    Top row: all runs on log-log axes, with a dashed ``y = x`` equality line
+    and a dotted box marking the far-range zoom region. Bottom row: the two
+    farthest ranges enlarged on linear axes, omitting nearer-range points.
+
+    Draws with the rcParams in force: call it inside ``with style(theme) as
+    colors:``. It never shows, saves or closes the figure it returns.
+    """
+    results = study["results"]
+    summary = summarize(results)
+    if len(summary) < 2:
+        raise ValueError(
+            f"paired_spread_figure needs at least 2 ranges, got {len(summary)}"
+        )
+    for index, run in enumerate(results):
+        for key in ("pos_std", "position_error", "mass_std", "mass_error"):
+            value = run[key]
+            if not (math.isfinite(value) and value > 0):
+                raise ValueError(
+                    f"paired_spread_figure requires finite positive {key}, "
+                    f"got {value!r} at result {index}"
+                )
+
+    ranges = [row["range_r"] for row in summary]
+    near_ranges = ranges[:-2]
+    far_near, farthest = ranges[-2], ranges[-1]
+    near_runs = [run for run in results if run["range_r"] < far_near]
+    far_near_runs = [run for run in results if run["range_r"] == far_near]
+    farthest_runs = [run for run in results if run["range_r"] == farthest]
+    far_runs = [*far_near_runs, *farthest_runs]
+
+    if len(near_ranges) > 1:
+        near_label = f"{near_ranges[0]:g}–{near_ranges[-1]:g} circumradii"
+    elif len(near_ranges) == 1:
+        near_label = f"{near_ranges[0]:g} circumradii"
+    else:
+        near_label = "nearer ranges"
+    far_near_label = f"{far_near:g} circumradii"
+    farthest_label = f"{farthest:g} circumradii"
+
+    fig, ((ax_pos_all, ax_mass_all), (ax_pos_far, ax_mass_far)) = plt.subplots(
+        2, 2, figsize=(7.5, 5.4)
+    )
+    columns = (
+        (
+            ax_pos_all,
+            ax_pos_far,
+            "paired-position-all",
+            "paired-position-far",
+            "pos_std",
+            "position_error",
+            "position",
+            "claimed position s.d. (model units)",
+            "position error (model units)",
+            True,
+        ),
+        (
+            ax_mass_all,
+            ax_mass_far,
+            "paired-mass-all",
+            "paired-mass-far",
+            "mass_std",
+            "mass_error",
+            "mass",
+            "claimed mass s.d. (model units)",
+            "mass error (model units)",
+            False,
+        ),
+    )
+
+    for (
+        ax_all,
+        ax_far,
+        all_gid,
+        far_gid,
+        spread_key,
+        error_key,
+        quantity,
+        xlabel,
+        ylabel,
+        is_left,
+    ) in columns:
+        ax_all.set_gid(all_gid)
+        ax_far.set_gid(far_gid)
+        x_lo, x_hi = _zoom_bounds([run[spread_key] for run in far_runs])
+        y_lo, y_hi = _zoom_bounds([run[error_key] for run in far_runs])
+
+        ax_all.set_xscale("log")
+        ax_all.set_yscale("log")
+        ax_all.scatter(
+            [run[spread_key] for run in near_runs],
+            [run[error_key] for run in near_runs],
+            marker="o",
+            color=colors.belief,
+            alpha=0.45,
+            s=18,
+            linewidths=0,
+            label=near_label if is_left else None,
+            gid="near-runs",
+        )
+        ax_all.scatter(
+            [run[spread_key] for run in far_near_runs],
+            [run[error_key] for run in far_near_runs],
+            marker="s",
+            color=colors.belief_alt,
+            alpha=0.9,
+            s=22,
+            linewidths=0,
+            zorder=3,
+            label=far_near_label if is_left else None,
+            gid="far-near-runs",
+        )
+        ax_all.scatter(
+            [run[spread_key] for run in farthest_runs],
+            [run[error_key] for run in farthest_runs],
+            marker="D",
+            color=colors.truth,
+            alpha=0.9,
+            s=22,
+            linewidths=0,
+            zorder=4,
+            label=farthest_label if is_left else None,
+            gid="farthest-runs",
+        )
+        ax_all.plot(
+            [x_lo, x_hi, x_hi, x_lo, x_lo],
+            [y_lo, y_lo, y_hi, y_hi, y_lo],
+            color=colors.grid,
+            linestyle=":",
+            zorder=2,
+            gid="far-zoom-box",
+        )
+        ax_all.autoscale_view()
+        top_x_lo, top_x_hi = ax_all.get_xlim()
+        top_y_lo, top_y_hi = ax_all.get_ylim()
+        top_eq_lo = max(top_x_lo, top_y_lo)
+        top_eq_hi = min(top_x_hi, top_y_hi)
+        if top_eq_lo < top_eq_hi:
+            ax_all.plot(
+                [top_eq_lo, top_eq_hi],
+                [top_eq_lo, top_eq_hi],
+                color=colors.threshold,
+                linestyle="--",
+                zorder=1,
+                label="error = spread" if is_left else None,
+                gid="equality",
+            )
+        ax_all.set_xlim(top_x_lo, top_x_hi)
+        ax_all.set_ylim(top_y_lo, top_y_hi)
+        ax_all.set_title(f"{quantity} (all ranges)")
+        ax_all.set_ylabel(ylabel)
+
+        ax_far.scatter(
+            [run[spread_key] for run in far_near_runs],
+            [run[error_key] for run in far_near_runs],
+            marker="s",
+            color=colors.belief_alt,
+            edgecolors=colors.background,
+            linewidths=0.5,
+            alpha=0.9,
+            s=18,
+            zorder=3,
+            gid="far-near-runs",
+        )
+        ax_far.scatter(
+            [run[spread_key] for run in farthest_runs],
+            [run[error_key] for run in farthest_runs],
+            marker="D",
+            color=colors.truth,
+            edgecolors=colors.background,
+            linewidths=0.5,
+            alpha=0.9,
+            s=18,
+            zorder=4,
+            gid="farthest-runs",
+        )
+        far_eq_lo = max(x_lo, y_lo)
+        far_eq_hi = min(x_hi, y_hi)
+        if far_eq_lo < far_eq_hi:
+            ax_far.plot(
+                [far_eq_lo, far_eq_hi],
+                [far_eq_lo, far_eq_hi],
+                color=colors.threshold,
+                linestyle="--",
+                zorder=1,
+                gid="equality",
+            )
+        ax_far.set_xlim(x_lo, x_hi)
+        ax_far.set_ylim(y_lo, y_hi)
+        ax_far.set_title(f"{quantity} ({far_near:g} and {farthest:g} circumradii)")
+        ax_far.set_xlabel(xlabel)
+        ax_far.set_ylabel(ylabel)
+
+    ax_pos_all.legend(loc="upper left")
+    return fig
+
+
 def write_summary_figure(study: dict, png_path: Path) -> None:
     """Write the range-study figure, light theme, as the site shows it."""
     fig = None
