@@ -1,5 +1,6 @@
 import dataclasses
 import math
+from collections.abc import Callable
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -13,11 +14,13 @@ from numpy.typing import NDArray
 
 from clocks import _blob_figures
 from clocks._blob_figures import (
+    _POINT_POLISH_MAX_RELATIVE_MOVE,
     RIDGE_SIZE,
     TWIN_PROFILE,
     TWIN_PROFILES_SIZE,
     PointImpostor,
     _point_jacobian,
+    _polish_point_fit,
     fit_point_impostor,
     joint_gap,
     ridge_correlation,
@@ -294,6 +297,34 @@ def _shifted(replay: Replay, dx: float) -> Replay:
     )
 
 
+def _archive_point_fit_problem(
+    replay: Replay,
+) -> tuple[
+    Callable[[NDArray[np.float64]], NDArray[np.float64]],
+    Callable[[NDArray[np.float64]], NDArray[np.float64]],
+]:
+    clock_x = replay.arrays["clock_positions"][:, 0].copy()
+    track_offset = float(replay.meta["track_offset"])
+    noise_std = float(replay.meta["noise_std"])
+    clocks = ClockArray(
+        positions=replay.arrays["clock_positions"],
+        track_offset=track_offset,
+    )
+    truth, _ = _archive_rates(replay)
+
+    def residuals(params: NDArray[np.float64]) -> NDArray[np.float64]:
+        rates = clock_rates(
+            MassConfig(np.array([[params[0]]]), np.array([params[1]])),
+            clocks,
+        )
+        return (rates - truth) / noise_std
+
+    def jacobian(params: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _point_jacobian(params, clock_x, track_offset, noise_std)
+
+    return residuals, jacobian
+
+
 @pytest.mark.parametrize("params", ((1.4989, 0.051), (2.0, 0.04)))
 def test_point_jacobian_matches_finite_differences(
     replay: Replay, params: tuple[float, float]
@@ -466,9 +497,137 @@ def test_fit_refuses_an_inadmissible_start(replay: Replay) -> None:
         fit_point_impostor(_shifted(replay, 1.5))
 
 
+def test_polish_rejects_a_step_that_raises_the_gradient() -> None:
+    start = np.array([1.0, 1.0], dtype=np.float64)
+    eps = 1e-7
+
+    def residuals(params: NDArray[np.float64]) -> NDArray[np.float64]:
+        u = params[0] - 1.0
+        return np.array([1.0 + u * u, u - eps, params[1] - 1.0], dtype=np.float64)
+
+    def jacobian(params: NDArray[np.float64]) -> NDArray[np.float64]:
+        u = params[0] - 1.0
+        return np.array([[2.0 * u, 0.0], [1.0, 0.0], [0.0, 1.0]], dtype=np.float64)
+
+    res0 = residuals(start)
+    jac0 = jacobian(start)
+    grad0 = float(np.max(np.abs(jac0.T @ res0)))
+    first_candidate = start + np.linalg.lstsq(jac0, -res0, rcond=None)[0]
+    assert np.all(
+        np.abs(first_candidate - start)
+        <= _POINT_POLISH_MAX_RELATIVE_MOVE * np.abs(start)
+    )
+    grad1 = float(
+        np.max(np.abs(jacobian(first_candidate).T @ residuals(first_candidate)))
+    )
+    assert grad1 > grad0
+
+    polished = _polish_point_fit(residuals, jacobian, start)
+    np.testing.assert_array_equal(polished, start)
+
+
+def test_polish_caps_moves_from_the_start(replay: Replay) -> None:
+    residuals, jacobian = _archive_point_fit_problem(replay)
+    start = np.array([1.0, 0.045], dtype=np.float64)
+
+    res0 = residuals(start)
+    jac0 = jacobian(start)
+    grad0 = float(np.max(np.abs(jac0.T @ res0)))
+    first_candidate = start + np.linalg.lstsq(jac0, -res0, rcond=None)[0]
+    assert np.any(
+        np.abs(first_candidate - start)
+        > _POINT_POLISH_MAX_RELATIVE_MOVE * np.abs(start)
+    )
+    grad1 = float(
+        np.max(np.abs(jacobian(first_candidate).T @ residuals(first_candidate)))
+    )
+    assert grad1 < grad0
+
+    polished = _polish_point_fit(residuals, jacobian, start)
+    np.testing.assert_array_equal(polished, start)
+
+    unit_start = np.array([1.0, 1.0], dtype=np.float64)
+    identity = np.eye(2, dtype=np.float64)
+    for target in (
+        np.array([1.0 + 2.0 * _POINT_POLISH_MAX_RELATIVE_MOVE, 1.0]),
+        np.array([1.0, 1.0 + 2.0 * _POINT_POLISH_MAX_RELATIVE_MOVE]),
+    ):
+        linear_polished = _polish_point_fit(
+            lambda params, t=target: params - t,
+            lambda _params: identity,
+            unit_start,
+        )
+        np.testing.assert_array_equal(linear_polished, unit_start)
+
+    # Cumulative cap from start (not per-step from current): step 1 moves 0.7e-6
+    # (accepted); step 2 moves 0.35e-6 further to 1.05e-6 from start (rejected).
+    quad_target = 1.0 + 1.4 * _POINT_POLISH_MAX_RELATIVE_MOVE
+    quad_polished = _polish_point_fit(
+        lambda params: np.array([(params[0] - quad_target) ** 2, params[1] - 1.0]),
+        lambda params: np.array([[2.0 * (params[0] - quad_target), 0.0], [0.0, 1.0]]),
+        unit_start,
+    )
+    np.testing.assert_allclose(
+        quad_polished,
+        np.array([1.0 + 0.7 * _POINT_POLISH_MAX_RELATIVE_MOVE, 1.0]),
+        rtol=0,
+        atol=1e-15,
+    )
+
+
+def test_polish_stops_on_domain_error(replay: Replay) -> None:
+    residuals, jacobian = _archive_point_fit_problem(replay)
+    impostor = fit_point_impostor(replay)
+    start = np.array([impostor.position + 1e-7, impostor.mass], dtype=np.float64)
+
+    calls = 0
+
+    def raise_on_second(params: NDArray[np.float64]) -> NDArray[np.float64]:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise PhysicsDomainError("weak-field policy requires |2*Phi| <= 0.1")
+        return residuals(params)
+
+    stopped_at_start = _polish_point_fit(raise_on_second, jacobian, start)
+    assert calls == 2
+    np.testing.assert_array_equal(stopped_at_start, start)
+
+    accepted_first = (
+        start + np.linalg.lstsq(jacobian(start), -residuals(start), rcond=None)[0]
+    )
+    assert not np.array_equal(accepted_first, start)
+
+    calls = 0
+
+    def raise_on_third(params: NDArray[np.float64]) -> NDArray[np.float64]:
+        nonlocal calls
+        calls += 1
+        if calls == 3:
+            raise PhysicsDomainError("weak-field policy requires |2*Phi| <= 0.1")
+        return residuals(params)
+
+    stopped_at_first = _polish_point_fit(raise_on_third, jacobian, start)
+    assert calls == 3
+    np.testing.assert_array_equal(stopped_at_first, accepted_first)
+
+    calls = 0
+
+    def raise_unexpected_value_error(
+        params: NDArray[np.float64],
+    ) -> NDArray[np.float64]:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise ValueError("unexpected residual error")
+        return residuals(params)
+
+    with pytest.raises(ValueError, match="unexpected residual error"):
+        _polish_point_fit(raise_unexpected_value_error, jacobian, start)
+
+
 def test_fit_guards(replay: Replay, monkeypatch: pytest.MonkeyPatch) -> None:
     real_least_squares = _blob_figures.least_squares
-    real_polish = _blob_figures._polish_point_fit
     x_low, x_high = replay.meta["prior_ranges"][0]
 
     def run_with(alter, *, bypass_polish: bool = False) -> str:
@@ -477,17 +636,17 @@ def test_fit_guards(replay: Replay, monkeypatch: pytest.MonkeyPatch) -> None:
             alter(result)
             return result
 
-        monkeypatch.setattr(_blob_figures, "least_squares", wrapped)
-        monkeypatch.setattr(
-            _blob_figures,
-            "_polish_point_fit",
-            (lambda _res, _jac, x: np.asarray(x, dtype=np.float64))
-            if bypass_polish
-            else real_polish,
-        )
-        with pytest.raises(ValueError) as exc_info:
-            fit_point_impostor(replay)
-        return str(exc_info.value)
+        with monkeypatch.context() as mp:
+            mp.setattr(_blob_figures, "least_squares", wrapped)
+            if bypass_polish:
+                mp.setattr(
+                    _blob_figures,
+                    "_polish_point_fit",
+                    lambda _res, _jac, x: np.asarray(x, dtype=np.float64),
+                )
+            with pytest.raises(ValueError) as exc_info:
+                fit_point_impostor(replay)
+            return str(exc_info.value)
 
     cases = (
         ("did not converge", lambda res: setattr(res, "success", False), False),
@@ -526,6 +685,13 @@ def test_fit_guards(replay: Replay, monkeypatch: pytest.MonkeyPatch) -> None:
         in run_with(
             lambda res: setattr(res, "x", np.array([res.x[0], -0.01])),
             bypass_polish=True,
+        ).lower()
+    )
+    assert (
+        "gradient norm after polish"
+        in run_with(
+            lambda res: setattr(res, "x", np.array([1.0, 0.045])),
+            bypass_polish=False,
         ).lower()
     )
 

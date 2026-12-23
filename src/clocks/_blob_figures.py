@@ -16,6 +16,7 @@ from clocks._grid_posterior import clock_array_of
 from clocks._replay import Replay
 from clocks._style import Palette
 from clocks.physics import (
+    PhysicsDomainError,
     clock_rates,
     clock_rates_density_gaussian,
     time_dilation_factor,
@@ -29,6 +30,7 @@ RIDGE_SIZE = (7.5, 4.2)
 _POINT_FIT_TOL = 1e-14
 _POINT_GRAD_LIMIT = 1e-6
 _POINT_POLISH_STEPS = 8
+_POINT_POLISH_MAX_RELATIVE_MOVE = 1e-6
 
 
 @dataclass(frozen=True)
@@ -88,18 +90,31 @@ def _polish_point_fit(
     jacobian: Callable[[NDArray[np.float64]], NDArray[np.float64]],
     x: NDArray[np.float64],
 ) -> NDArray[np.float64]:
-    """Take up to 8 Gauss-Newton steps while strictly reducing max |J^T r|."""
-    current = np.asarray(x, dtype=np.float64).copy()
+    """Take up to ``_POINT_POLISH_STEPS`` capped Gauss-Newton steps.
+
+    Accepts a step only while the candidate stays within
+    ``_POINT_POLISH_MAX_RELATIVE_MOVE`` of the starting point in each
+    component and strictly reduces ``max |J^T r|``.
+    """
+    start = np.asarray(x, dtype=np.float64).copy()
+    current = start.copy()
     res = residuals(current)
     jac = jacobian(current)
     best_grad = float(np.max(np.abs(jac.T @ res)))
     for _ in range(_POINT_POLISH_STEPS):
         step = np.linalg.lstsq(jac, -res, rcond=None)[0]
         candidate = current + step
+        if not np.all(np.isfinite(candidate)) or np.any(
+            np.abs(candidate - start) > _POINT_POLISH_MAX_RELATIVE_MOVE * np.abs(start)
+        ):
+            break
+        # Staying within the relative move cap of a nonnegative start keeps
+        # mass >= 0, so MassConfig cannot raise for a negative mass here;
+        # only PhysicsDomainError (e.g. crossing the weak-field limit) can.
         try:
             cand_res = residuals(candidate)
             cand_jac = jacobian(candidate)
-        except ValueError:
+        except PhysicsDomainError:
             break
         cand_grad = float(np.max(np.abs(cand_jac.T @ cand_res)))
         if not cand_grad < best_grad:
@@ -121,7 +136,7 @@ def fit_point_impostor(replay: Replay) -> PointImpostor:
         float(value)
         for value in cast(Sequence[Sequence[float]], replay.meta["prior_ranges"])[0]
     )
-    noise_std = float(cast(float, replay.meta["noise_std"]))
+    noise_std = cast(float, replay.meta["noise_std"])
     clock_x = clocks.positions[:, 0].copy()
 
     def residuals(params: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -173,7 +188,7 @@ def fit_point_impostor(replay: Replay) -> PointImpostor:
     grad_inf = float(np.max(np.abs(jac.T @ point_gaps)))
     if not grad_inf < _POINT_GRAD_LIMIT:
         raise ValueError(
-            f"point-mass fit gradient norm {grad_inf!r} is not below "
+            f"point-mass fit gradient norm after polish {grad_inf!r} is not below "
             f"{_POINT_GRAD_LIMIT:g}"
         )
 
