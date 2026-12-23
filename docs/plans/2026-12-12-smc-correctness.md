@@ -1259,3 +1259,40 @@ that once, for information; it does not gate the merge.
   Step 4. Post the table
   on the PR, append it to this plan under "## Whole-suite mutation run",
   and remove the worktree.
+
+## Mutation acceptance
+
+Mutation acceptance run at `1f5df085fcf11e82dfe3f18659409f09451b7540`: 27 of 27 KILLED.
+Both baselines passed with 810 testcases.
+
+| # | Mutant | Verdict | Failed | Failed tests |
+|---|---|---|---|---|
+| 1 | no centering | KILLED | 14 | test_huge_constant_log_likelihood_preserves_nonuniform_weights, test_constant_offset_log_likelihood_leaves_the_posterior_unchanged[-1e+16], test_constant_offset_log_likelihood_leaves_the_posterior_unchanged[1e+16], test_impossible_particles_get_exactly_zero_weight_under_large_offsets[-1e+16], test_impossible_particles_get_exactly_zero_weight_under_large_offsets[1e+16], test_next_beta_reaches_one_whatever_the_shared_likelihood_magnitude[-10000000000.0], test_next_beta_reaches_one_whatever_the_shared_likelihood_magnitude[-1e+16], test_next_beta_reaches_one_whatever_the_shared_likelihood_magnitude[1e+16], test_next_beta_probes_ess_without_multiplying_one_ulp_differences_away, test_next_beta_from_a_partial_temperature_keeps_one_ulp_differences, test_update_stage_keeps_the_particle_favoured_by_one_ulp, test_zero_weight_particle_does_not_erase_the_survivors_weights, test_full_beta_cap_is_speculative_and_production_update_completes, test_cap_after_progress_rolls_back_every_checkpoint_field |
+| 2 | center on every particle | KILLED | 2 | test_zero_weight_particle_does_not_erase_the_survivors_weights, test_next_beta_survives_an_uncenterable_spread_from_a_weightless_particle |
+| 3 | old cumulative sum | KILLED | 11 | test_trailing_zero_weight_is_never_selected_at_the_endpoint[_systematic_indices], test_trailing_zero_weight_is_never_selected_at_the_endpoint[_stratified_indices], test_trailing_zero_weight_is_never_selected_at_the_endpoint[_residual_indices], test_interior_and_trailing_zero_weights_are_never_selected[_systematic_indices], test_interior_and_trailing_zero_weights_are_never_selected[_stratified_indices], test_interior_and_trailing_zero_weights_are_never_selected[_residual_indices], test_residual_draws_its_remainder_only_from_positive_fractions, test_update_never_resamples_a_zero_weight_particle[systematic], test_update_never_resamples_a_zero_weight_particle[stratified], test_update_never_resamples_a_zero_weight_particle[residual], test_cumulative_weights_stay_sorted_and_end_at_one |
+| 4 | repair one index | KILLED | 3 | test_interior_and_trailing_zero_weights_are_never_selected[_systematic_indices], test_interior_and_trailing_zero_weights_are_never_selected[_stratified_indices], test_interior_and_trailing_zero_weights_are_never_selected[_residual_indices] |
+| 5 | last positive by count | KILLED | 9 | test_interior_and_trailing_zero_weights_are_never_selected[_systematic_indices], test_interior_and_trailing_zero_weights_are_never_selected[_stratified_indices], test_interior_and_trailing_zero_weights_are_never_selected[_residual_indices], test_single_positive_weight_is_always_selected[endpoint-_systematic_indices], test_single_positive_weight_is_always_selected[endpoint-_stratified_indices], test_single_positive_weight_is_always_selected[zero-_systematic_indices], test_single_positive_weight_is_always_selected[zero-_stratified_indices], test_single_positive_weight_is_always_selected[seeded-_systematic_indices], test_single_positive_weight_is_always_selected[seeded-_stratified_indices] |
+| 7 | compressed residual copies | KILLED | 7 | test_residual_regression_selects_second_source_index, test_residual_empirical_frequencies_match_weights, test_interior_and_trailing_zero_weights_are_never_selected[_residual_indices], test_residual_draws_its_remainder_only_from_positive_fractions, test_single_positive_weight_is_always_selected[endpoint-_residual_indices], test_single_positive_weight_is_always_selected[zero-_residual_indices], test_single_positive_weight_is_always_selected[seeded-_residual_indices] |
+| 8 | no evidence shift | KILLED | 4 | test_model_posterior_returns_the_prior_for_equal_enormous_evidences, test_model_posterior_depends_only_on_evidence_differences, test_model_posterior_gives_an_impossible_model_exactly_zero, test_model_posterior_tolerates_evidences_spanning_the_float_range |
+| 9 | shift only equal evidences | KILLED | 2 | test_model_posterior_depends_only_on_evidence_differences, test_model_posterior_tolerates_evidences_spanning_the_float_range |
+| 10 | no shift beside -inf | KILLED | 1 | test_model_posterior_gives_an_impossible_model_exactly_zero |
+| 11 | shift by the smallest | KILLED | 2 | test_model_posterior_shifts_by_the_largest_evidence, test_model_posterior_tolerates_evidences_spanning_the_float_range |
+| 12 | normalize by exp and sum | KILLED | 1 | test_model_posterior_normalizes_in_log_space_for_extreme_priors |
+| 13 | validate through max | KILLED | 1 | test_model_comparison_rejects_unusable_evidence[nan-second] |
+| 14 | refuse one model | KILLED | 1 | test_model_posterior_of_a_single_model |
+| 15 | shift in NumPy | KILLED | 1 | test_model_posterior_tolerates_evidences_spanning_the_float_range |
+| 16 | drop -inf evidence | KILLED | 1 | test_model_posterior_gives_an_impossible_model_exactly_zero |
+| 17 | no full-step shortcut | KILLED | 1 | test_next_beta_takes_the_full_step_when_it_meets_the_target |
+| 18 | always the full step | KILLED | 11 | test_next_beta_hits_target_ess, test_next_beta_meets_the_target_where_ess_is_not_monotonic, test_update_never_leaves_ess_below_tempering_target, test_conjugate_normal_posterior_and_evidence[3], test_conjugate_normal_posterior_and_evidence[11], test_next_beta_probes_ess_without_multiplying_one_ulp_differences_away, test_next_beta_from_a_partial_temperature_keeps_one_ulp_differences, test_single_mass_3d_recovery, test_gaussian_update_matches_fast_accepted_stage_control, test_full_beta_cap_is_speculative_and_production_update_completes, test_cap_after_progress_rolls_back_every_checkpoint_field |
+| 19 | count positive weights | KILLED | 3 | test_distinct_counts_whole_rows_that_carry_weight, test_distinct_sees_a_collapse_that_ess_cannot, test_converged_accepts_a_stable_collapsed_cloud |
+| 20 | unique rows ignoring weight | KILLED | 1 | test_distinct_counts_whole_rows_that_carry_weight |
+| 21 | first coordinate only | KILLED | 1 | test_distinct_counts_whole_rows_that_carry_weight |
+| 22 | weights above 1e-15 | KILLED | 1 | test_distinct_counts_whole_rows_that_carry_weight |
+| 23 | forward np.int64 | KILLED | 1 | test_distinct_counts_whole_rows_that_carry_weight |
+| 24 | no stability term | KILLED | 1 | test_converged_rejects_a_drifting_collapsed_cloud |
+| 25 | stability alone | KILLED | 1 | test_converged_rejects_a_stable_spread_cloud |
+| 26 | flush subnormal weights | KILLED | 1 | test_known_limitation_a_weight_rounded_to_zero_never_recovers |
+| 27 | no whitespace folding | KILLED | 1 | test_prose_contract_catches_line_wrapped_stale_claims |
+| 28 | searchsorted left | KILLED | 2 | test_single_positive_weight_is_always_selected[zero-_systematic_indices], test_residual_fraction_draw_at_zero_skips_a_zero_fraction |
+
+The per-mutant logs and junit files were written to `<scratchpad>/smc-mutants`.
