@@ -4,6 +4,8 @@ The project uses simulation units where ``G = c = 1`` and deliberately limits
 the pedagogical rate map to ``|2 Phi| <= 0.1``.
 """
 
+import math
+from collections.abc import Callable
 from numbers import Integral
 
 import numpy as np
@@ -23,6 +25,21 @@ _QUADRATURE_RTOL = 1e-3
 # Grid points per sigma below which the profile itself is unresolved and
 # refinement compares two equally blind answers.
 _MIN_POINTS_PER_SIGMA = 4.0
+# Beyond 25 sigma, exp(-0.5 * z^2) <= 1.7e-136 and the tail integral over
+# |z| > 25 is below 1e-120 of the core for every float64 geometry, while
+# staying 172 orders of magnitude above float64 subnormals.
+_SCALAR_GAUSS_CUTOFF = 25.0
+_SCALAR_QUAD_EPSREL = 1e-12
+_SCALAR_QUAD_MAX_RTOL = 1e-9
+_SCALAR_QUAD_LIMIT = 200
+# For u > 20, sinh(u) = 0.5 * exp(u) to better than 0.02 float64 ULP, so the
+# sharp-kernel scalar integral switches to w = u - u_hi <= 0 to avoid
+# overflowing sinh(u) when track_offset / sigma is tiny.
+_SCALAR_SINH_ASYMPTOTIC_U = 20.0
+# For w <= -50 in the sharp-kernel branch, |c| <= 50 and s2_z <= 75, so the
+# profile varies by less than 1e-18 relative to exp(-0.5 * c^2).
+_SCALAR_FLAT_LOG_CUTOFF = -50.0
+_SCALAR_GAUSS_MARKS = (-6.0, -2.0, -1.0, 0.0, 1.0, 2.0, 6.0)
 
 
 class PhysicsDomainError(ValueError):
@@ -574,31 +591,261 @@ def _density_integration_bounds(
     return lo, hi
 
 
+def _scalar_asinh_scaled(s_z: float, sigma: float, track_offset: float) -> float:
+    """Return ``arcsinh((s_z * sigma) / track_offset)`` for nonnegative ``s_z``."""
+    if s_z == 0.0:
+        return 0.0
+    log_ratio = math.log(s_z) + math.log(sigma) - math.log(track_offset)
+    if log_ratio > _SCALAR_SINH_ASYMPTOTIC_U:
+        return math.log(2.0) + log_ratio
+    displacement = s_z * sigma
+    if displacement > 0.0 and math.isfinite(displacement):
+        ratio = displacement / track_offset
+        if math.isfinite(ratio) and ratio > 0.0:
+            return math.asinh(ratio)
+    return math.asinh(math.exp(log_ratio))
+
+
+def _scalar_quad(
+    func: Callable[[float], float],
+    lower: float,
+    upper: float,
+    points: list[float],
+) -> tuple[float, float]:
+    """Run SciPy adaptive Gauss-Kronrod and reject non-convergent outputs."""
+    from scipy.integrate import quad
+
+    if lower >= upper:
+        return 0.0, 0.0
+    valid_points = sorted({point for point in points if lower < point < upper})
+    options: dict[str, object] = {
+        "epsabs": 0.0,
+        "epsrel": _SCALAR_QUAD_EPSREL,
+        "limit": _SCALAR_QUAD_LIMIT,
+        "full_output": 1,
+    }
+    if valid_points:
+        options["points"] = valid_points
+    quadrature = quad(func, lower, upper, **options)
+    if len(quadrature) != 3:
+        raise PhysicsDomainError("density quadrature failed")
+    value, error, _ = quadrature
+    if (
+        not (math.isfinite(value) and math.isfinite(error))
+        or value < 0.0
+        or error < 0.0
+    ):
+        raise PhysicsDomainError("density quadrature failed")
+    return float(value), float(error)
+
+
+def _scalar_one_sided_sinh_integral(
+    clock_z: float,
+    sigma: float,
+    s1_z: float,
+    s2_z: float,
+    track_offset: float,
+    z_lo: float,
+    z_hi: float,
+) -> tuple[float, float]:
+    """Integrate ``exp(-0.5 * z^2) / sqrt((t - d)^2 + h^2)`` via ``sinh`` substitution.
+
+    Handles a one-sided piece where ``t - d`` runs from ``s1_z * sigma >= 0``
+    to ``s2_z * sigma`` and ``z = clock_z + (t - d) / sigma``. Substituting
+    ``t - d = h * sinh(u)`` removes the kernel peak analytically; for ``u > 20``
+    we switch to ``w = u - u_hi <= 0`` so ``sinh(u)`` never overflows.
+    """
+    if s2_z <= s1_z:
+        return 0.0, 0.0
+    u1 = _scalar_asinh_scaled(s1_z, sigma, track_offset)
+    u2 = _scalar_asinh_scaled(s2_z, sigma, track_offset)
+    total_value = 0.0
+    total_error = 0.0
+
+    u_mid = min(u2, _SCALAR_SINH_ASYMPTOTIC_U)
+    if u1 < u_mid:
+        eta = track_offset / sigma
+
+        def integrand_small(u: float) -> float:
+            z = clock_z + eta * math.sinh(u)
+            return math.exp(-0.5 * z * z)
+
+        points = [
+            _scalar_asinh_scaled(z_mark - clock_z, sigma, track_offset)
+            for z_mark in _SCALAR_GAUSS_MARKS
+            if z_lo < z_mark < z_hi and s1_z < (z_mark - clock_z) < s2_z
+        ]
+        value, error = _scalar_quad(integrand_small, u1, u_mid, points)
+        total_value += value
+        total_error += error
+
+    if u2 > _SCALAR_SINH_ASYMPTOTIC_U:
+        if u1 > _SCALAR_SINH_ASYMPTOTIC_U:
+            w_lo = math.log(s1_z / s2_z)
+        else:
+            w_lo = _SCALAR_SINH_ASYMPTOTIC_U - u2
+
+        if w_lo < _SCALAR_FLAT_LOG_CUTOFF:
+            total_value += (_SCALAR_FLAT_LOG_CUTOFF - w_lo) * math.exp(
+                -0.5 * clock_z * clock_z
+            )
+            w_start = _SCALAR_FLAT_LOG_CUTOFF
+        else:
+            w_start = w_lo
+
+        if w_start < 0.0:
+
+            def integrand_large(w: float) -> float:
+                z = clock_z + s2_z * math.exp(w)
+                return math.exp(-0.5 * z * z)
+
+            points_w = [
+                math.log((z_mark - clock_z) / s2_z)
+                for z_mark in _SCALAR_GAUSS_MARKS
+                if 0.0 < (z_mark - clock_z) < s2_z
+            ]
+            value, error = _scalar_quad(integrand_large, w_start, 0.0, points_w)
+            total_value += value
+            total_error += error
+
+    return total_value, total_error
+
+
+def _scalar_density_potential(
+    mu: float,
+    sigma: float,
+    amplitude: float,
+    clock_position: float,
+    track_offset: float,
+    limit: float,
+) -> float:
+    """Integrate one clock's Gaussian-density potential in displacement coordinates.
+
+    Uses adaptive Gauss-Kronrod quadrature independent of
+    :func:`_density_potential_batch`. Integrating in displacements from ``mu``
+    over ``[-min(limit, 25) * sigma, +min(limit, 25) * sigma]`` preserves
+    translation and scale invariance and prevents wide limits from missing the
+    Gaussian core. When the clock lies close enough that the kernel varies by
+    more than a factor of three across the span, a ``sinh`` substitution
+    removes the kernel peak analytically.
+    """
+    if amplitude == 0.0:
+        return 0.0
+    l_eff = min(limit, _SCALAR_GAUSS_CUTOFF)
+    half_width = l_eff * sigma
+    clock_offset = clock_position - mu
+    r_min = math.hypot(max(0.0, abs(clock_offset) - half_width), track_offset)
+
+    if r_min >= half_width:
+        half_width_over_r = half_width / r_min
+        offset_over_r = clock_offset / r_min
+        track_over_r = track_offset / r_min
+
+        def integrand_smooth(s: float) -> float:
+            z = l_eff * s
+            return math.exp(-0.5 * z * z) / math.hypot(
+                half_width_over_r * s - offset_over_r, track_over_r
+            )
+
+        points = [
+            z_mark / l_eff for z_mark in _SCALAR_GAUSS_MARKS if abs(z_mark) < l_eff
+        ]
+        value, error = _scalar_quad(integrand_smooth, -1.0, 1.0, points)
+        if (value == 0.0 and error > 0.0) or (
+            value > 0.0 and error > _SCALAR_QUAD_MAX_RTOL * value
+        ):
+            raise PhysicsDomainError(
+                "density quadrature failed: error estimate exceeds tolerance"
+            )
+        if value == 0.0:
+            return 0.0
+        if (
+            1e-290 <= half_width_over_r <= 1e290
+            and 1e-290 <= amplitude <= 1e290
+            and 1e-290 <= value <= 1e290
+        ):
+            potential = -(amplitude * half_width_over_r) * value
+            if math.isfinite(potential):
+                return potential
+        log_magnitude = (
+            math.log(amplitude)
+            + math.log(half_width)
+            - math.log(r_min)
+            + math.log(value)
+        )
+        try:
+            magnitude = math.exp(log_magnitude)
+        except OverflowError as exc:
+            raise PhysicsDomainError(
+                "density quadrature failed: potential is not finite"
+            ) from exc
+        return -magnitude if magnitude > 0.0 else 0.0
+
+    clock_z = clock_offset / sigma
+    if clock_z <= -l_eff:
+        value, error = _scalar_one_sided_sinh_integral(
+            clock_z,
+            sigma,
+            -l_eff - clock_z,
+            l_eff - clock_z,
+            track_offset,
+            -l_eff,
+            l_eff,
+        )
+    elif clock_z >= l_eff:
+        value, error = _scalar_one_sided_sinh_integral(
+            -clock_z,
+            sigma,
+            clock_z - l_eff,
+            clock_z + l_eff,
+            track_offset,
+            -l_eff,
+            l_eff,
+        )
+    else:
+        left_val, left_err = _scalar_one_sided_sinh_integral(
+            -clock_z, sigma, 0.0, l_eff + clock_z, track_offset, -clock_z, l_eff
+        )
+        right_val, right_err = _scalar_one_sided_sinh_integral(
+            clock_z, sigma, 0.0, l_eff - clock_z, track_offset, clock_z, l_eff
+        )
+        value = left_val + right_val
+        error = left_err + right_err
+
+    if (value == 0.0 and error > 0.0) or (
+        value > 0.0 and error > _SCALAR_QUAD_MAX_RTOL * value
+    ):
+        raise PhysicsDomainError(
+            "density quadrature failed: error estimate exceeds tolerance"
+        )
+    with np.errstate(over="ignore"):
+        potential = -float(np.float64(amplitude) * np.float64(value))
+    if not math.isfinite(potential):
+        raise PhysicsDomainError("density quadrature failed: potential is not finite")
+    return potential
+
+
 def clock_rates_density_gaussian(
     params: NDArray[np.floating],
     clock_array: ClockArray,
     integration_limit: float = 10.0,
 ) -> NDArray[np.float64]:
     """Evaluate a one-dimensional Gaussian line-density profile."""
-    from scipy.integrate import quad
-
     values = _validate_density_params(params, batch=False)
     limit = _validate_density_context(clock_array, integration_limit)
     mu, sigma, amplitude = values
-    lo, hi = _density_integration_bounds(mu, sigma, limit, clock_array)
+    _density_integration_bounds(mu, sigma, limit, clock_array)
     potential = np.empty(len(clock_array.positions))
 
     for index, clock_position in enumerate(clock_array.positions[:, 0]):
-
-        def integrand(x: float, xc: float = float(clock_position)) -> float:
-            density = amplitude * np.exp(-0.5 * ((x - mu) / sigma) ** 2)
-            distance = np.sqrt((x - xc) ** 2 + clock_array.track_offset**2)
-            return float(-density / distance)
-
-        quadrature = quad(integrand, lo, hi, full_output=1)
-        if len(quadrature) != 3 or not np.isfinite(quadrature[0]):
-            raise PhysicsDomainError("density quadrature failed")
-        potential[index] = quadrature[0]
+        potential[index] = _scalar_density_potential(
+            float(mu),
+            float(sigma),
+            float(amplitude),
+            float(clock_position),
+            float(clock_array.track_offset),
+            limit,
+        )
     return time_dilation_factor(potential)
 
 

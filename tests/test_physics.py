@@ -999,6 +999,181 @@ class TestGaussianDensity:
         with pytest.raises(PhysicsDomainError, match="integration bounds"):
             clock_rates_density_gaussian_batch(params[np.newaxis], ca)
 
+    @pytest.mark.parametrize(
+        ("params", "clock", "track_offset", "integration_limit"),
+        [
+            # Large integration_limit: old scalar missed the Gaussian core
+            # (silently returning ~1.0 from ~2,700 up for A=0.03, and at 2,600
+            # for A=0.01).
+            ([0.0, 1.0, 0.03], 0.0, 1.0, 2700.0),
+            ([0.0, 1.0, 0.03], 0.0, 1.0, 1e4),
+            ([0.0, 1.0, 0.03], 0.0, 1.0, 1e5),
+            # Small h/sigma with clock at centre or dyadic fraction: old scalar
+            # bisected onto the clock and returned 64-98% low with abserr=0.
+            ([0.0, 1.0, 6.4099e-4], 0.0, 1e-20, 10.0),
+            ([0.0, 1e20, 6.4099e-4], 0.0, 1.0, 10.0),
+            ([0.0, 1.0, 5.3105e-3], 2.5, 1e-50, 10.0),
+            ([0.0, 1e153, 1e-4], 0.0, 1.0, 10.0),
+            # h <= 1e-160: squaring h underflowed and accepted strong field.
+            ([0.0, 2e-165, 21.0], 0.0, 2e-162, 10.0),
+            # Large coordinate: old scalar raised quadrature failure instead of
+            # evaluating the profile and enforcing the weak-field bound.
+            ([1e15, 1.0, 0.1575], 1e15 + 8.0, 1e-4, 10.0),
+        ],
+        ids=[
+            "wide-limit-2700",
+            "wide-limit-1e4",
+            "wide-limit-1e5",
+            "dyadic-centre-h1e-20",
+            "large-sigma-1e20",
+            "dyadic-2.5-h1e-50",
+            "extreme-sigma-1e153",
+            "underflow-h2e-162",
+            "large-coordinate-1e15",
+        ],
+    )
+    def test_density_scalar_rejects_strong_field_across_extreme_regimes(
+        self,
+        params: list[float],
+        clock: float,
+        track_offset: float,
+        integration_limit: float,
+    ) -> None:
+        """Every strong-field failure mode must be rejected on weak-field grounds."""
+        ca = ClockArray(positions=np.array([[clock]]), track_offset=track_offset)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            with pytest.raises(PhysicsDomainError, match="weak-field"):
+                clock_rates_density_gaussian(
+                    np.array(params, dtype=float),
+                    ca,
+                    integration_limit=integration_limit,
+                )
+
+    @pytest.mark.parametrize(
+        ("params", "clock", "track_offset", "integration_limit", "expected_rate"),
+        [
+            # Independent references computed by 64-point composite
+            # Gauss-Legendre (20 vs 40 panels agree to < 1e-15 relative) and,
+            # for centred clocks with L >= 10, cross-checked against the
+            # analytic Bessel K_0 formula Phi = -A * exp(eta^2/4) * K_0(eta^2/4)
+            # (or its exact small-eta limit -A * (3*ln 2 - gamma - 2*ln eta)).
+            ([1.5, 2.0, 0.01], 0.0, 1.0, 10.0, 0.9722941909941242),
+            ([1.5, 2.0, 0.01], -6.0, 1.0, 10.0, 0.9927655505954500),
+            ([0.0, 1.0, 0.01], 0.0, 1.0, 2600.0, 0.9800067974397059),
+            ([0.0, 1.0, 0.01], 0.0, 1.0, 1e4, 0.9800067974397059),
+            ([0.0, 1.0, 2e-4], 0.0, 1e-20, 10.0, 0.9811002742642486),
+            ([0.0, 1e20, 2e-4], 0.0, 1.0, 10.0, 0.9811002742642486),
+            ([0.0, 1.0, 1e-3], 2.5, 1e-50, 10.0, 0.9886367597085218),
+            ([0.0, 1.0, 1e-4], 0.625, 1e-25, 10.0, 0.9903250159099446),
+            ([0.0, 1e153, 1e-5], 0.0, 1.0, 10.0, 0.9929139613850441),
+            (
+                [1.0, 1e-17, 0.01 / (1e-17 * np.sqrt(2.0 * np.pi))],
+                1.0,
+                1.0,
+                10.0,
+                float(np.sqrt(0.98)),
+            ),
+            ([0.0, 2e-165, 10.0], 0.0, 2e-162, 10.0, 0.9746114403051137),
+            ([0.0, 1.0, 5e-4], 0.3, 1e-10, 10.0, 0.9769601930605016),
+            ([1e15, 1.0, 0.05], 1e15 + 8.0, 1e-4, 10.0, 0.9839474575910589),
+            ([0.0, 1.0, 1e-5], 0.0, 1e-310, 10.0, 0.9856053471493234),
+            ([0.0, 1.0, 4.3e-8], 0.3, 1e-5, 10.0, 0.9999989879460841),
+        ],
+        ids=[
+            "demo-truth-c0",
+            "demo-truth-c-6",
+            "wide-limit-2600",
+            "wide-limit-1e4",
+            "dyadic-centre-h1e-20",
+            "large-sigma-1e20",
+            "dyadic-2.5-h1e-50",
+            "dyadic-0.625-h1e-25",
+            "extreme-sigma-1e153",
+            "mu1-sigma1e-17",
+            "underflow-h2e-162",
+            "loud-band-h1e-10",
+            "large-coordinate-1e15",
+            "asinh-overflow-h1e-310",
+            "small-phi-moderate-h",
+        ],
+    )
+    def test_density_scalar_matches_independent_references_across_regimes(
+        self,
+        params: list[float],
+        clock: float,
+        track_offset: float,
+        integration_limit: float,
+        expected_rate: float,
+    ) -> None:
+        """Scalar rates and delays must match independent references accurately."""
+        ca = ClockArray(positions=np.array([[clock]]), track_offset=track_offset)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            rate = float(
+                clock_rates_density_gaussian(
+                    np.array(params, dtype=float),
+                    ca,
+                    integration_limit=integration_limit,
+                )[0]
+            )
+
+        expected_delay = 1.0 - expected_rate
+        actual_delay = 1.0 - rate
+        assert rate == pytest.approx(expected_rate, rel=1e-12, abs=0.0)
+        assert actual_delay == pytest.approx(expected_delay, rel=1e-10, abs=0.0)
+
+    @pytest.mark.parametrize("track_offset", [1e-200, 1e-310])
+    def test_density_scalar_zero_amplitude_at_tiny_track_offset_returns_one(
+        self, track_offset: float
+    ) -> None:
+        """Zero amplitude must return exact rate 1.0 even when ``h**2`` underflows."""
+        ca = ClockArray(positions=np.array([[0.0]]), track_offset=track_offset)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            rates = clock_rates_density_gaussian(np.array([0.0, 1.0, 0.0]), ca)
+        np.testing.assert_array_equal(rates, np.array([1.0]))
+
+    @pytest.mark.parametrize("sigma", [1e-12, 1e-15])
+    def test_density_scalar_width_to_zero_matches_point_mass_at_nonzero_mu(
+        self, sigma: float
+    ) -> None:
+        """Shrinking ``sigma`` at nonzero ``mu`` must preserve the point-mass limit."""
+        ca = ClockArray(positions=np.array([[0.0], [1.5], [3.0]]), track_offset=1.0)
+        total_mass = 0.02
+        amplitude = total_mass / (sigma * np.sqrt(2.0 * np.pi))
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            rates = clock_rates_density_gaussian(np.array([1.5, sigma, amplitude]), ca)
+        expected = clock_rates(
+            MassConfig(positions=np.array([[1.5]]), masses=np.array([total_mass])),
+            ca,
+        )
+        np.testing.assert_allclose(rates, expected, rtol=1e-12, atol=1e-12)
+
+    @pytest.mark.parametrize(
+        "fake_return",
+        [
+            (0.01, 1e-13, {}, "maximum subdivisions reached"),
+            (0.01, 1e-5, {}),
+            (-0.01, 0.0, {}),
+            (np.nan, 0.0, {}),
+        ],
+        ids=["four-tuple-message", "large-error-estimate", "negative-value", "nan"],
+    )
+    def test_density_scalar_refuses_untrusted_quadrature_output(
+        self, monkeypatch: pytest.MonkeyPatch, fake_return: tuple[object, ...]
+    ) -> None:
+        """Scalar quadrature must check both tuple length and error/value validity."""
+        import scipy.integrate
+
+        monkeypatch.setattr(
+            scipy.integrate, "quad", lambda *args, **kwargs: fake_return
+        )
+        ca = ClockArray(positions=np.array([[0.0]]), track_offset=1.0)
+        with pytest.raises(PhysicsDomainError, match="density quadrature"):
+            clock_rates_density_gaussian(np.array([0.0, 1.0, 0.01]), ca)
+
     def test_asinh_ratio_asymptotic_branch_matches_logarithmic_formula(self) -> None:
         """Overflowing ratios must use ``sign(d) * (log(2) + log|d| - log(h))``.
 
