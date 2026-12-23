@@ -71,6 +71,8 @@ import pytest
 from _page_7_sentences import (
     clip_replay,
     sentences,
+    shipped_impersonator,
+    slower_impersonator,
     split_one,
     split_two,
     three_way_one,
@@ -2925,6 +2927,10 @@ PAGE_7_EXPRESSIONS = [
     "spread_sentence(two_masses)",
     "ranking_sentence(two_masses)",
     "verdict_sentence(two_masses)",
+    "counting_sentence(impersonator)",
+    "world_sentence(impersonator)",
+    "match_sentence(impersonator)",
+    "separation_sentence(impersonator)",
 ]
 PAGE_7_ASSIGNMENTS = {
     "one_mass": "study(one_mass_case())",
@@ -2932,11 +2938,18 @@ PAGE_7_ASSIGNMENTS = {
     "clip_replay": (
         'load_replay(Path("../../assets/replays/demo_model_comparison.npz"))'
     ),
+    "impersonator": "impersonate(demo_setup())",
 }
 PAGE_7_PLOT_BODY = (
     "for theme in THEMES:\n"
     "    with style(theme) as colors:\n"
     "        fig = model_spread_figure({}, colors)\n"
+    "        show(fig)\n"
+)
+IMPERSONATOR_PLOT_BODY = (
+    "for theme in THEMES:\n"
+    "    with style(theme) as colors:\n"
+    "        fig = impersonator_figure(impersonator, colors)\n"
     "        show(fig)\n"
 )
 CLOSING_SENTENCE = (
@@ -3039,11 +3052,14 @@ def test_page_7_computes_each_study_before_using_it() -> None:
         ), name
     one_home, two_home = homes["one_mass"][0], homes["two_masses"][0]
     assert homes["clip_replay"] == [two_home] and one_home != two_home
+    impersonator_home = homes["impersonator"][0]
+    assert impersonator_home not in (one_home, two_home)
 
     plots = [(start, cell) for start, cell in cells if _is_plot_cell(cell)]
-    assert len(plots) == 2
-    for (_, cell), name in zip(plots, ("one_mass", "two_masses"), strict=True):
+    assert len(plots) == 3
+    for (_, cell), name in zip(plots[:2], ("one_mass", "two_masses"), strict=True):
         assert _after_options(cell) == PAGE_7_PLOT_BODY.format(name)
+    assert _after_options(plots[2][1]) == IMPERSONATOR_PLOT_BODY
 
     (embed,) = REPLAY_EMBEDS[PAGE_7]
     starts = [start for start, _ in inline]
@@ -3055,7 +3071,11 @@ def test_page_7_computes_each_study_before_using_it() -> None:
         text.index(_embed_block(embed, PAGE_7)),
         starts[3],
         plots[1][0],
-        *starts[4:],
+        *starts[4:7],
+        cells[impersonator_home][0],
+        starts[7],
+        plots[2][0],
+        *starts[8:],
     ]
     assert order == sorted(set(order))
 
@@ -3109,7 +3129,7 @@ def test_page_7_copy_counts_follow_the_study_constants() -> None:
     diamonds = f"Diamonds are the {tenfold} runs at {ratio} times the particles."
     candidates = _listing([_PAGE_7_WORDS[k] for k in MODEL_KS])
     cases = (one_mass_case(), two_mass_case())
-    cells = _plot_cells(SITE / PAGE_7)
+    cells = _plot_cells(SITE / PAGE_7)[:2]
     assert len(cells) == len(cases)
     for cell, case in zip(cells, cases, strict=True):
         captions = _option_entries(cell, "fig-cap")
@@ -3209,15 +3229,126 @@ def test_page_7_geometry_note_is_the_scenarios() -> None:
     assert _read_count(everything, "perpendicular distance") == 1
 
 
-def test_page_7_prose_manifest_has_seven_patterns() -> None:
+IMPERSONATOR_HEADING = "A third world that fits as well"
+IMPERSONATOR_CAPTION = (
+    "Two worlds that the five clocks cannot tell apart. Left: the track, with "
+    "the five clocks as filled squares and a candidate sixth clock as an open "
+    "square; each mass is a stem as tall as the mass, solid with a dot for the "
+    "two-mass truth and dashed with an open diamond for the three-mass world. "
+    "Right: at each of the six clocks, the noise-free rate of the three-mass "
+    "world minus that of the truth, in standard errors of the average of the "
+    "readings at one clock; the shaded band spans one standard error either "
+    "side of zero."
+)
+IMPERSONATOR_ALT = (
+    "Two panels side by side. The left panel has position along the track "
+    "across and mass up. Five clocks are filled squares on the axis and a "
+    "candidate sixth clock is an open square. Two solid stems topped with dots "
+    "mark the two masses of the truth; three dashed stems topped with open "
+    "diamonds mark the three masses of the other world: two lighter masses "
+    "either side of the left mass of the truth, and one almost on top of its "
+    "right mass. The right panel has position along the track across and, up, "
+    "the rate of the three-mass world minus that of the truth in standard "
+    "errors, with a shaded band from minus one to plus one. The points at the "
+    "five clocks sit at zero; the point at the sixth clock lies far above the "
+    "band."
+)
+IMPERSONATOR_SECTION = [
+    "`{python} counting_sentence(impersonator)`",
+    "`{python} world_sentence(impersonator)` "
+    "`{python} match_sentence(impersonator)` "
+    "`{python} separation_sentence(impersonator)`",
+    "In place of the truth's left mass, the three-mass world has two lighter ones "
+    "that straddle it and together weigh nearly as much, and its right mass "
+    "barely moves. Unlike the split into nearby pieces described above, these "
+    "two masses stand well apart. Even so, the three-mass world matches the "
+    "truth's noise-free rates at all five original clocks.",
+    "No set of readings from these five clocks can make either world fit better "
+    "than the other: any dataset is as likely under one world as under the "
+    "other. That does not establish a tie in the evidence. Evidence averages "
+    "the fit over each model's whole prior, not only at its best world, so the "
+    "readings can still move the odds between two masses and three. This "
+    "comparison does not tell us why the runs above lean the way they do; it "
+    "shows only that, at these clocks, the readings cannot choose between "
+    "these two worlds.",
+    "Where the clocks stand decides which worlds they can tell apart. Here, one "
+    "more clock, close to the left mass, breaks the tie between these two "
+    "worlds. We have not run the filter with it. And no number of clocks can "
+    "rule out every near-split by fit alone: however many clocks we use, the "
+    "pieces can be put close enough together to match the readings as closely "
+    "as we like. To compare mass counts, we use the evidence, as in "
+    "[Occam's razor, automatic](#occams-razor-automatic). "
+    "[Where to Put the Clocks]"
+    "(where-to-put-the-clocks.qmd#two-worlds-a-row-cannot-tell-apart) "
+    "showed a row of clocks that cannot tell a mass from its mirror image; this "
+    "is the same idea on a one-dimensional track.",
+    "The [last page](gravitational-echolocation.qmd) turns from counting masses "
+    "to a stranger question: could a head full of clocks *feel* one?",
+]
+
+
+def test_page_7_impersonator_section_is_pinned() -> None:
+    """The section's body is its computed sentences and three pinned
+    paragraphs, then the page's closing hand-off; its one "rule out" is the
+    bounded claim, with its qualifier, and it never calls the world an exact
+    split. The plot cell's captions and alt text are pinned too."""
+    assert _page_7_section(IMPERSONATOR_HEADING) == IMPERSONATOR_SECTION
+    everything = _visible_paragraphs(SITE / PAGE_7)
+    assert _read_count(everything, "exact split") == 0
+    assert _read_count(everything, "near-split") == 1
+    assert _read_count(everything, "rule out") == 1
+    assert _read_count(everything, "no number of clocks") == 1
+    assert _read_count(everything, "by fit alone") == 1
+    cell = _plot_cells(SITE / PAGE_7)[2]
+    assert _option_entries(cell, "fig-cap") == [IMPERSONATOR_CAPTION] * 2
+    assert _option_entries(cell, "fig-alt") == [IMPERSONATOR_ALT] * 2
+
+
+def test_page_7_impersonator_copy_follows_the_solution() -> None:
+    """Only this binds the section's word claims, in its fixed copy, caption
+    and alt text, to the world the page solves."""
+    imp = impersonate(demo_setup())
+    setup, world = imp.setup, imp.world
+    truth = setup.truth
+    clocks_x = setup.clock_array.positions[:, 0]
+    x = world.positions[:, 0]
+    true_x = truth.positions[:, 0]
+    # "two-mass truth", "three-mass world", "five clocks", "six clocks"
+    assert len(truth.masses) == 2 and len(world.masses) == 3
+    assert len(clocks_x) == 5 and len(imp.gaps) == 6
+    # "two lighter ones that straddle it"
+    assert max(world.masses[0], world.masses[1]) < truth.masses[0]
+    assert x[0] < true_x[0] < x[1]
+    # "together weigh nearly as much" (measured: 0.00048 short)
+    assert abs(world.masses[0] + world.masses[1] - truth.masses[0]) < 0.002
+    # "these two masses stand well apart" (measured: 0.855)
+    assert x[1] - x[0] > 0.5
+    # "its right mass barely moves" (measured: 0.0114 and 0.000078)
+    assert abs(x[2] - true_x[1]) < 0.05
+    assert abs(world.masses[2] - truth.masses[1]) < 0.001
+    # "close to the left mass": nearer it than any of the five clocks
+    assert abs(setup.sixth - true_x[0]) < np.min(np.abs(clocks_x - true_x[0]))
+    # "sit at zero", "matches ... at all five original clocks"
+    assert np.all(np.abs(imp.gaps[:5]) < 1e-6)
+    # "lies far above the band", "breaks the tie between these two worlds"
+    assert imp.gaps[5] > 3
+
+
+def test_page_7_prose_manifest_has_eleven_patterns() -> None:
     assert PAGE_7_HTML in REAL_PROSE
-    assert len(REAL_PROSE[PAGE_7_HTML]) == 7
+    assert len(REAL_PROSE[PAGE_7_HTML]) == 11
 
 
 SENTENCE_LISTS = {
-    "unanimous_first": sentences(unanimous_one(), split_two(), clip_replay()),
-    "unanimous_second": sentences(split_one(), unanimous_two(), clip_replay()),
-    "three_counts": sentences(three_way_one(), split_two(), clip_replay()),
+    "unanimous_first": sentences(
+        unanimous_one(), split_two(), clip_replay(), shipped_impersonator()
+    ),
+    "unanimous_second": sentences(
+        split_one(), unanimous_two(), clip_replay(), shipped_impersonator()
+    ),
+    "three_counts": sentences(
+        three_way_one(), split_two(), clip_replay(), slower_impersonator()
+    ),
 }
 
 
@@ -3230,7 +3361,7 @@ def test_each_prose_pattern_fully_matches_its_sentence(found: list[str]) -> None
         pattern.fullmatch(sentence) is not None
         for pattern, sentence in zip(patterns, found, strict=True)
     ]
-    assert matched == [True] * 7
+    assert matched == [True] * 11
 
 
 def test_the_sentence_lists_cover_both_verdict_forms_and_a_rounded_one() -> None:
@@ -3271,6 +3402,26 @@ def test_prose_patterns_refuse_a_particle_count_without_its_comma(index: int) ->
 def test_verdict_patterns_refuse_a_malformed_verdict(
     index: int, malformed: str
 ) -> None:
+    assert not REAL_PROSE[PAGE_7_HTML][index].fullmatch(malformed)
+
+
+@pytest.mark.parametrize(
+    ("index", "old", "new"),
+    [
+        (8, "0.0345", "0.035"),
+        (9, "10⁻¹²", "1e-12"),
+        (9, "0.04", "0.0339"),
+        (10, "5.2", "5.17"),
+        (10, "faster", "quicker"),
+    ],
+)
+def test_impersonator_patterns_refuse_malformed_numbers(
+    index: int, old: str, new: str
+) -> None:
+    sentence = SENTENCE_LISTS["unanimous_first"][index]
+    assert old in sentence
+    malformed = sentence.replace(old, new, 1)
+    assert REAL_PROSE[PAGE_7_HTML][index].fullmatch(sentence)
     assert not REAL_PROSE[PAGE_7_HTML][index].fullmatch(malformed)
 
 

@@ -137,4 +137,65 @@ at a perpendicular distance of $1.0$.)
 
 These runs leave the exact posterior ranking of two masses against three open.
 
+## A third world that fits as well
+
+```{python}
+#| code-fold: true
+from clocks._impersonator import (
+    counting_sentence,
+    demo_setup,
+    impersonate,
+    impersonator_figure,
+    match_sentence,
+    separation_sentence,
+    world_sentence,
+)
+
+impersonator = impersonate(demo_setup())
+```
+
+`{python} counting_sentence(impersonator)`
+
+```{python}
+#| code-fold: true
+#| renderings: [light, dark]
+#| fig-cap:
+#|   - "Two worlds that the five clocks cannot tell apart. Left: the track, with the five clocks as filled squares and a candidate sixth clock as an open square; each mass is a stem as tall as the mass, solid with a dot for the two-mass truth and dashed with an open diamond for the three-mass world. Right: at each of the six clocks, the noise-free rate of the three-mass world minus that of the truth, in standard errors of the average of the readings at one clock; the shaded band spans one standard error either side of zero."
+#|   - "Two worlds that the five clocks cannot tell apart. Left: the track, with the five clocks as filled squares and a candidate sixth clock as an open square; each mass is a stem as tall as the mass, solid with a dot for the two-mass truth and dashed with an open diamond for the three-mass world. Right: at each of the six clocks, the noise-free rate of the three-mass world minus that of the truth, in standard errors of the average of the readings at one clock; the shaded band spans one standard error either side of zero."
+#| fig-alt:
+#|   - "Two panels side by side. The left panel has position along the track across and mass up. Five clocks are filled squares on the axis and a candidate sixth clock is an open square. Two solid stems topped with dots mark the two masses of the truth; three dashed stems topped with open diamonds mark the three masses of the other world: two lighter masses either side of the left mass of the truth, and one almost on top of its right mass. The right panel has position along the track across and, up, the rate of the three-mass world minus that of the truth in standard errors, with a shaded band from minus one to plus one. The points at the five clocks sit at zero; the point at the sixth clock lies far above the band."
+#|   - "Two panels side by side. The left panel has position along the track across and mass up. Five clocks are filled squares on the axis and a candidate sixth clock is an open square. Two solid stems topped with dots mark the two masses of the truth; three dashed stems topped with open diamonds mark the three masses of the other world: two lighter masses either side of the left mass of the truth, and one almost on top of its right mass. The right panel has position along the track across and, up, the rate of the three-mass world minus that of the truth in standard errors, with a shaded band from minus one to plus one. The points at the five clocks sit at zero; the point at the sixth clock lies far above the band."
+for theme in THEMES:
+    with style(theme) as colors:
+        fig = impersonator_figure(impersonator, colors)
+        show(fig)
+```
+
+`{python} world_sentence(impersonator)` `{python} match_sentence(impersonator)` `{python} separation_sentence(impersonator)`
+
+In place of the truth's left mass, the three-mass world has two lighter ones
+that straddle it and together weigh nearly as much, and its right mass barely
+moves. Unlike the split into nearby pieces described above, these two masses
+stand well apart. Even so, the three-mass world matches the truth's noise-free
+rates at all five original clocks.
+
+No set of readings from these five clocks can make either world fit better
+than the other: any dataset is as likely under one world as under the other.
+That does not establish a tie in the evidence. Evidence averages the fit over
+each model's whole prior, not only at its best world, so the readings can
+still move the odds between two masses and three. This comparison does not
+tell us why the runs above lean the way they do; it shows only that, at these
+clocks, the readings cannot choose between these two worlds.
+
+Where the clocks stand decides which worlds they can tell apart. Here, one
+more clock, close to the left mass, breaks the tie between these two worlds.
+We have not run the filter with it. And no number of clocks can rule out every
+near-split by fit alone: however many clocks we use, the pieces can be put
+close enough together to match the readings as closely as we like. To compare
+mass counts, we use the evidence, as in
+[Occam's razor, automatic](#occams-razor-automatic).
+[Where to Put the Clocks](where-to-put-the-clocks.qmd#two-worlds-a-row-cannot-tell-apart)
+showed a row of clocks that cannot tell a mass from its mirror image; this is
+the same idea on a one-dimensional track.
+
 The [last page](gravitational-echolocation.qmd) turns from counting masses to a stranger question: could a head full of clocks *feel* one?

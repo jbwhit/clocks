@@ -1,13 +1,24 @@
 """Fixture studies for page 7's sentences, built with the real sentence copy.
 
 Both the source pins on the page's prose patterns and the rendered-check
-fixtures need page 7's seven sentences, in rendered order, from studies whose
-verdicts differ. These studies have the page's seed counts and particle
-budgets, so the sentences carry ``2,000`` and ``20,000``.
+fixtures need page 7's eleven sentences, in rendered order, from studies whose
+verdicts differ, and from the impersonator the page solves. These studies have
+the page's seed counts and particle budgets, so the sentences carry ``2,000``
+and ``20,000``.
 """
 
+from dataclasses import replace
 from pathlib import Path
 
+from clocks._impersonator import (
+    Impersonator,
+    counting_sentence,
+    demo_setup,
+    impersonate,
+    match_sentence,
+    separation_sentence,
+    world_sentence,
+)
 from clocks._model_study import (
     MAIN_PARTICLES,
     MAIN_SEEDS,
@@ -77,8 +88,20 @@ def clip_replay() -> Replay:
     return load_replay(CLIP_ARCHIVE)
 
 
-def sentences(one: CaseStudy, two: CaseStudy, replay: Replay) -> list[str]:
-    """Page 7's seven run-dependent sentences, in rendered order."""
+def shipped_impersonator() -> Impersonator:
+    """The world the page solves, with its sixth clock."""
+    return impersonate(demo_setup())
+
+
+def slower_impersonator() -> Impersonator:
+    """The same world, read at a sixth clock where it ticks slower."""
+    return impersonate(replace(demo_setup(), sixth=-3.5))
+
+
+def sentences(
+    one: CaseStudy, two: CaseStudy, replay: Replay, impersonator: Impersonator
+) -> list[str]:
+    """Page 7's eleven run-dependent sentences, in rendered order."""
     return [
         spread_sentence(one),
         ranking_sentence(one),
@@ -87,4 +110,8 @@ def sentences(one: CaseStudy, two: CaseStudy, replay: Replay) -> list[str]:
         spread_sentence(two),
         ranking_sentence(two),
         verdict_sentence(two),
+        counting_sentence(impersonator),
+        world_sentence(impersonator),
+        match_sentence(impersonator),
+        separation_sentence(impersonator),
     ]

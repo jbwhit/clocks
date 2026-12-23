@@ -306,6 +306,7 @@ EXPECTED_FIGURES: dict[str, tuple[Fig, ...]] = {
         Fig("plot", 420),
         Fig("clip", 420, "demo_model_comparison"),
         Fig("plot", 420),
+        Fig("plot", 420),
     ),
     "story/gravitational-echolocation.html": (
         Fig("plot", 540),
@@ -411,6 +412,17 @@ EXPECTED_ALT: dict[str, tuple[str, ...]] = {
         "particles, ranked by value within each count, so that runs with equal "
         "values form a strip, with a line at their median. Diamonds are the "
         "four runs at ten times the particles. The true count is two.",
+        "Two panels side by side. The left panel has position along the track "
+        "across and mass up. Five clocks are filled squares on the axis and a "
+        "candidate sixth clock is an open square. Two solid stems topped with "
+        "dots mark the two masses of the truth; three dashed stems topped with "
+        "open diamonds mark the three masses of the other world: two lighter "
+        "masses either side of the left mass of the truth, and one almost on "
+        "top of its right mass. The right panel has position along the track "
+        "across and, up, the rate of the three-mass world minus that of the "
+        "truth in standard errors, with a shaded band from minus one to plus "
+        "one. The points at the five clocks sit at zero; the point at the sixth "
+        "clock lies far above the band.",
     ),
     "story/gravitational-echolocation.html": (
         "Two stacked scatter plots sharing a logarithmic range axis in head "
@@ -674,6 +686,36 @@ _HORIZON = re.compile(
     rf"center, that term is only {_VALUE}, {_ORDER} times beneath the floor\."
 )
 
+# Page 7's impersonator sentences (`clocks._impersonator`): masses to four
+# decimals, positions as `:g` prints them for the truth and to four decimals
+# for the solved world, a power of ten as superscripts, and the sixth clock's
+# gap to one decimal with its direction.
+_FOUR = r"\d\.\d{4}"
+_X4 = r"-?\d+\.\d{4}"
+_COUNTING = re.compile(
+    r"A three-mass world has six numbers to choose, a position and a mass for each, "
+    r"and the five clocks give five readings to match, so there is room for a whole "
+    r"family of three-mass worlds whose noise-free readings all match the truth’s\. "
+    rf"The figure shows one member, found by fixing the lightest mass at {_X} and "
+    r"solving for the other five numbers\."
+)
+_WORLD = re.compile(
+    rf"The world in the figure has masses {_FOUR}, {_FOUR} and {_FOUR} at x = "
+    rf"{_X4}, {_X4} and {_X4}, where the truth has {_X} at x = {_X} and {_X} at "
+    rf"x = {_X}; its masses add up to {_FOUR}, against the truth’s {_X}\."
+)
+_MATCH = re.compile(
+    r"As solved, before rounding, its noise-free rates at the five clocks differ "
+    r"from the truth’s by less than 10⁻?[⁰¹²³⁴⁵⁶⁷⁸⁹]+ standard errors of the average "
+    r"of \d+ readings; with the values rounded as printed here, by less than "
+    r"\d+\.\d{2}\."
+)
+_SIXTH = re.compile(
+    rf"At a sixth clock at x = {_X}, on the same line, the three-mass world’s clock "
+    r"would tick (?:faster|slower) than the truth’s by \d+\.\d standard errors of "
+    r"the same average\."
+)
+
 # Page -> patterns for its computed sentences, in rendered order.
 EXPECTED_PROSE: dict[str, tuple[re.Pattern[str], ...]] = {
     "story/clocks-as-gravimeters.html": (_SCALE,),
@@ -689,6 +731,10 @@ EXPECTED_PROSE: dict[str, tuple[re.Pattern[str], ...]] = {
         _SPREAD,
         _RANKING,
         _VERDICT,
+        _COUNTING,
+        _WORLD,
+        _MATCH,
+        _SIXTH,
     ),
     "story/gravitational-echolocation.html": (
         _BAND_PASSES,

@@ -440,7 +440,8 @@ DEPLOY_SOURCE_COUNTS = {
     # density; ridge; twin profiles; the spreading plot
     "story/point-or-blob.html": (1, 1, 1, 1),
     "story/two-hidden-masses.html": (0, 1, 0, 1),  # labels; superposition
-    "story/how-many-masses.html": (0, 0, 0, 2),  # the two study plots
+    # the two study plots; the impersonator
+    "story/how-many-masses.html": (0, 0, 0, 3),
     # direction and distance, and the range study; the signal plot
     "story/gravitational-echolocation.html": (2, 0, 0, 1),
     "method/the-particle-filter.html": (0, 0, 0, 1),
@@ -463,7 +464,7 @@ def test_deploy_source_counts_add_up_to_each_pages_plots() -> None:
     counts = DEPLOY_SOURCE_COUNTS
     assert {page: sum(row) for page, row in counts.items()} == _listed_plots()
     totals = tuple(sum(column) for column in zip(*counts.values(), strict=True))
-    assert totals == (4, 5, 2, 7)
+    assert totals == (4, 5, 2, 8)
 
 
 REPLAY_DATA_ENDING = (
