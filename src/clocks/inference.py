@@ -424,6 +424,7 @@ class Estimate(TypedDict):
     mean: NDArray[np.floating]
     std: NDArray[np.floating]
     ess: float
+    distinct: int
 
 
 class ConvergenceInfo(TypedDict):
@@ -431,6 +432,7 @@ class ConvergenceInfo(TypedDict):
     per_param_std: NDArray[np.floating]
     per_param_converged: NDArray[np.bool_]
     ess: float
+    distinct: int
     estimates_stable: bool
 
 
@@ -830,6 +832,15 @@ class ParticleFilter:
         return self._state
 
     def estimate(self) -> Estimate:
+        """Weighted mean and standard deviation, ESS, and distinct particles.
+
+        ``ess`` is ``1 / sum(w**2)``. Resampling resets it to N and it counts
+        every copy of a duplicated particle separately, so it cannot see a
+        cloud collapsed onto a few hypotheses. ``distinct`` counts the
+        distinct particle rows, compared whole, that carry positive weight;
+        computing it sorts the weighted rows (``np.unique``), O(N log N) on
+        every call.
+        """
         particles = self._state.particles
         weights = self._state.weights
         mean = np.average(particles, weights=weights, axis=0)
@@ -838,6 +849,7 @@ class ParticleFilter:
             "mean": mean,
             "std": np.sqrt(variance),
             "ess": _effective_sample_size(weights),
+            "distinct": len(np.unique(particles[weights > 0], axis=0)),
         }
 
     def converged(
@@ -846,6 +858,12 @@ class ParticleFilter:
         window: int = 10,
         stability_threshold: float = 0.001,
     ) -> ConvergenceInfo:
+        """Report whether the cloud is concentrated and its mean is stable.
+
+        A concentration-and-stability heuristic, not a convergence proof: a
+        stable, fully collapsed cloud can also satisfy it. ``distinct`` is
+        reported alongside so a caller can see that case.
+        """
         estimate = self.estimate()
         per_param_std = estimate["std"]
         per_param_converged = per_param_std < std_threshold
@@ -864,6 +882,7 @@ class ParticleFilter:
             "per_param_std": per_param_std,
             "per_param_converged": per_param_converged,
             "ess": estimate["ess"],
+            "distinct": estimate["distinct"],
             "estimates_stable": stable,
         }
 
@@ -919,7 +938,7 @@ class ModelComparison:
             raise
 
     def evidence(self) -> ModelComparisonResult:
-        """Each model's log evidence and posterior probability (log-space).
+        """Each model's log evidence, and its posterior normalized in log space.
 
         Raises ``ValueError`` if any log evidence is NaN or +inf, or none is
         finite; ``estimate()`` without ``k`` therefore raises it too.
