@@ -957,20 +957,24 @@ def test_constant_unlikely_observation_keeps_equal_weights_and_finite_evidence()
     assert pf.last_diagnostics.tempering_stages == 1
 
 
-def _echolocation_style_filter() -> ParticleFilter:
-    """Two particles whose predictions differ by two noise widths, in one channel."""
+def _unit_noise_pair_filter() -> ParticleFilter:
+    """Two particles predicting (-1, 0) and (1, 0) at unit noise.
+
+    The inputs the second observation's symmetry depends on (the predictions and
+    that observation) are exactly representable.
+    """
 
     def forward_batch(particles: np.ndarray) -> np.ndarray:
         predictions = np.empty((len(particles), 2))
-        predictions[:, 0] = 1.0 + 1e-9 * particles[:, 0]
-        predictions[:, 1] = 1.0
+        predictions[:, 0] = particles[:, 0]
+        predictions[:, 1] = 0.0
         return predictions
 
     return ParticleFilter(
         2,
         lambda rng, n: np.array([[-1.0], [1.0]]),
         lambda params: forward_batch(np.atleast_2d(params))[0],
-        1e-9,
+        1.0,
         log_prior_density=lambda particles: np.zeros(len(particles)),
         forward_model_batch=forward_batch,
         ess_target=0.8,
@@ -979,28 +983,34 @@ def _echolocation_style_filter() -> ParticleFilter:
 
 
 def test_huge_constant_log_likelihood_preserves_nonuniform_weights() -> None:
-    """A constant but enormous log likelihood must not erase prior weights.
+    """A likelihood equal across particles must not erase their prior weights.
 
-    The second observation misses one channel by 1.5e8 noise widths, so its log
-    likelihood is ``-1.125e16`` for *both* particles.  A likelihood that is
-    constant across particles leaves the posterior unchanged, yet
-    ``log(weights) + delta * likelihood`` quantizes the order-one
-    ``log(weights)`` away at that magnitude (the float spacing near 1e16 is
-    2.0) and collapses the particles toward equal weight.
+    The second observation misses both particles by exactly one noise width
+    in its first channel, in opposite directions, and by 1.5e8 noise widths
+    in its second, so its likelihood is exactly equal for the two particles
+    and exact Bayes leaves their weights where the first observation put
+    them. The shared log likelihood is about -1.125e16, where the float
+    spacing is 2.0, so ``log(weights) + delta * likelihood`` without
+    centering quantizes the order-one log weights away: with the centering
+    removed (``_centering_shift`` returning 0.0) the weights come back
+    0.5/0.5.
 
     ``test_constant_unlikely_observation_keeps_equal_weights_and_finite_evidence``
     cannot catch this: it starts from uniform weights, whose collapse is
     indistinguishable from the correct answer.
     """
-    pf = _echolocation_style_filter()
-
-    first = pf.update(Observation(np.array([1.0 + 0.2e-9, 1.0]), 0.0))
-    np.testing.assert_allclose(first.weights, [0.40131236, 0.59868764], rtol=1e-7)
+    pf = _unit_noise_pair_filter()
+    first = pf.update(Observation(np.array([0.2, 0.0]), 0.0))
+    expected_first = np.array([1.0, np.exp(0.4)]) / (1.0 + np.exp(0.4))
+    np.testing.assert_allclose(first.weights, expected_first, rtol=1e-12)
     evidence_after_first = pf.log_evidence
 
-    unlikely = Observation(np.array([1.0 + 0.2e-9, 1.0 + 0.15]), 1.0)
-    # Premise of the test: both particles are exactly this (un)likely, at a
-    # magnitude where one float step is 2.0.
+    unlikely = Observation(np.array([0.0, 1.5e8]), 1.0)
+    # Premises: the residuals are equal channel by channel, before squares
+    # are summed, and the summed likelihood is where one float step is 2.0.
+    residual = pf.forward_model_batch(pf.state.particles) - unlikely.rates
+    assert abs(residual[0, 0]) == abs(residual[1, 0]) == 1.0
+    assert residual[0, 1] == residual[1, 1] == -1.5e8
     shared = pf._observation_log_likelihood(pf.state.particles, unlikely)
     assert shared[0] == shared[1] < -1e16
 
@@ -1286,23 +1296,31 @@ def _weightless_prediction_filter(ess_target: float = 0.4) -> ParticleFilter:
 def test_zero_weight_particle_does_not_erase_the_survivors_weights() -> None:
     """The centering shift must come from particles that still carry weight.
 
-    A particle driven to zero weight keeps its log likelihood, and that
-    likelihood can still be the array maximum.  Centering on it leaves the
-    *surviving* particles' centered likelihoods enormous, so adding their
-    order-one log weights loses every bit of the prior information: two
-    particles that the first observation separated 0.599/0.401 come back out
-    of the second one at exactly 0.5/0.5.  Silently, at the time this was
-    found; the loud all-zero-weight failure that a later fix added now catches
-    the mutant, so the mutation raises rather than returning even weights.
+    The first observation misses particle 0 by 1e9 noise widths and separates
+    the survivors 0.599/0.401. The second misses particle 0 by (4e8, 1) and
+    both survivors by (6e8, 1), so particle 0's likelihood is the array
+    maximum and the survivors' likelihoods are exactly equal. In exact
+    arithmetic particle 0's relative weight after both observations is about
+    e**(-4e17): positive, but far below the smallest binary64 value, so its
+    correctly rounded weight is zero; and the survivors' ratio is unchanged.
+    The computed weights may differ from that by one ulp. Centering on every
+    particle instead of the weighted ones leaves the survivors' centered
+    likelihoods near -1e17, rounds their order-one log weights away, and
+    returns (0, 0.5, 0.5).
     """
     pf = _weightless_prediction_filter()
     first = pf.update(Observation([1e9, 0.8], 0.0))
     assert first.weights[0] == 0.0
     np.testing.assert_allclose(first.weights[1:], [0.59868766, 0.40131234], rtol=1e-6)
 
-    # The second observation is equally likely under both survivors, so it
-    # carries no information about them and must leave their ratio alone.
-    second = pf.update(Observation([0.0, 1.0], 1.0))
+    second_observation = Observation([4e8, 1.0], 1.0)
+    # Premises, before squares are summed: particle 0 misses by (4e8, 1) and
+    # both survivors by (6e8, 1), so particle 0 is the array maximum.
+    residual = np.abs(pf.state.particles - second_observation.rates)
+    np.testing.assert_array_equal(residual, [[4e8, 1.0], [6e8, 1.0], [6e8, 1.0]])
+    likelihood = pf._observation_log_likelihood(pf.state.particles, second_observation)
+    assert likelihood[1] == likelihood[2] < likelihood[0]
+    second = pf.update(second_observation)
     assert second.weights[0] == 0.0
     np.testing.assert_allclose(second.weights[1:], first.weights[1:], rtol=1e-12)
 
