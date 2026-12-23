@@ -26,6 +26,7 @@ from clocks._population_study import (
 )
 from clocks._reach_figure import (
     REACH_SIZE,
+    BandErrors,
     angle_and_distance_error,
     band_errors,
     band_passes_sentence,
@@ -153,6 +154,19 @@ def test_band_errors(release: PopulationStudy) -> None:
             np.testing.assert_allclose(
                 actual, np.percentile(values[members], [25, 50, 75]), rtol=1e-12, atol=0
             )
+
+
+def test_band_errors_carry_the_wilson_interval(release: PopulationStudy) -> None:
+    bands = band_errors(release)
+    assert BandErrors._fields[-2:] == ("wilson_lower", "wilson_upper")
+    for band, summary in zip(bands, stratum_summary(release), strict=True):
+        assert (band.wilson_lower, band.wilson_upper) == (
+            summary.wilson_lower,
+            summary.wilson_upper,
+        )
+    assert (bands[2].wilson_lower, bands[2].wilson_upper) == pytest.approx(
+        (0.395816, 0.633664), abs=1e-6
+    )
 
 
 def test_band_passes_sentence(release: PopulationStudy) -> None:
@@ -439,44 +453,45 @@ def test_saturation_sentence_takes_a_constant_far_estimate_as_uncorrelated(
 
 
 def test_reach_verdict_sentence(release: PopulationStudy) -> None:
-    bands = band_errors(release)
-    farthest = [b for b in bands if b.successes / b.n > 0.5][-1]
-    largest = max(b.direction[1] for b in bands)
-    actual = reach_verdict_sentence(release)
-    assert actual == (
-        "In this sample, the farthest band in which most cases passed was "
-        f"{farthest.lower:.2f} to {farthest.upper:.2f} head circumradii, where "
-        f"{farthest.successes} of {farthest.n} passed, and the largest median "
-        f"direction error in any band was {largest:.1f}°."
+    assert reach_verdict_sentence(release) == (
+        "In this sample, the farthest band where most cases passed was 3.17 to "
+        "4.00 head circumradii: 33 of 64 passed (52%; 95% Wilson interval 40% to "
+        "63%), leaving it open whether the true rate beats half. The largest "
+        "median direction error was 6.7°."
     )
-    assert "3.17 to 4.00 head circumradii, where 33 of 64 passed" in actual
-    assert actual.endswith("was 6.7°.")
+
+
+def test_reach_verdict_omits_the_open_clause_when_the_interval_clears_half() -> None:
+    study = load_population_study(
+        encode(release_document(stratum_passes((64, 45, 0, 0, 0, 0)))), MANIFEST
+    )
+    assert band_errors(study)[1].wilson_lower > 0.5
+    actual = reach_verdict_sentence(study)
+    assert "45 of 64 passed (" in actual
+    assert "). The largest median direction error was " in actual
+    assert "leaving it open" not in actual
 
 
 def test_population_mass_sentence(
     release: PopulationStudy, manifest: Mapping[str, object]
 ) -> None:
-    acceptance = release.header["acceptance"]
-    p, m = acceptance["position_error_max"], acceptance["mass_error_max"]
-    lo, hi = manifest["population"]["mass"]["bounds"]
-    k = sum(c.mass_error > m for c in release.cases)
-    actual = population_mass_sentence(release, manifest)
-    assert actual == (
-        f"In the population study, a fixed guess of {(lo + hi) / 2:.2f}, halfway "
-        f"between the population’s mass bounds of {lo:.2f} and {hi:.2f}, would pass "
-        f"the mass check for every mass between them. The check rejected {k} of the "
-        f"{len(release.cases)} estimates, but every case that placed the mass within "
-        f"{p:g} model unit{'' if p == 1 else 's'} of its true position also passed "
-        "on mass, so in this "
-        "study a case passed exactly when it passed on position."
+    assert population_mass_sentence(release, manifest) == (
+        "Guessing 0.05 — halfway between the study’s mass bounds of 0.02 and "
+        "0.08 — passes every case on mass, though the filter is never given "
+        "those bounds. Guessing the middle of the filter’s own prior (0.0775) "
+        "passes 212 of 384 cases, against 278 for the filter. Even so, every "
+        "case that passed on position also passed on mass."
     )
-    assert (
-        "fixed guess of 0.05, halfway between the population’s mass bounds "
-        "of 0.02 and 0.08" in actual
-    )
-    assert "rejected 106 of the 384 estimates" in actual
-    assert "within 1 model unit of its true position also passed" in actual
-    assert all(c.mass_error <= m for c in release.cases if c.position_error <= p)
+
+
+def test_population_mass_sentence_refuses_a_prior_baseline_that_beats_the_filter(
+    release: PopulationStudy,
+    manifest: Mapping[str, object],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(_reach_figure, "ECHO_MASS_RANGE", (0.02, 0.08))
+    with pytest.raises(ValueError, match=r"384.*278"):
+        population_mass_sentence(release, manifest)
 
 
 def test_verdict_needs_a_strict_majority() -> None:
@@ -488,8 +503,8 @@ def test_verdict_needs_a_strict_majority() -> None:
     study = study_with_counts((64, 32, 0, 0, 0, 0))
     first = stratum_summary(study)[0]
     assert (
-        f"was {first.lower:.2f} to {first.upper:.2f} head circumradii, "
-        "where 64 of 64 passed,"
+        f"was {first.lower:.2f} to {first.upper:.2f} head circumradii: "
+        "64 of 64 passed ("
     ) in reach_verdict_sentence(study)
     with pytest.raises(
         ValueError,
@@ -715,13 +730,3 @@ def test_reach_figure_axes(release: PopulationStudy, theme: str) -> None:
             np.testing.assert_array_equal(zero.get_ydata(), [0.0, 0.0])
         finally:
             plt.close(fig)
-
-
-@pytest.mark.parametrize(
-    ("length", "text"),
-    [(1.0, "1 model unit"), (0.5, "0.5 model units"), (2.0, "2 model units")],
-)
-def test_model_units_is_singular_only_for_one(length: float, text: str) -> None:
-    from clocks._reach_figure import _model_units
-
-    assert _model_units(length) == text

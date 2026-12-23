@@ -4992,12 +4992,28 @@ def test_population_mass_pattern_fits_the_sentence() -> None:
     assert check_site_figures._POPULATION_MASS.fullmatch(sentence)
 
 
-def test_population_mass_pattern_refuses_the_bare_tolerance() -> None:
-    """The clause names what was within the tolerance, and of what."""
+@pytest.mark.parametrize("bad", ["(0.077)", "(0.08)", "(0.07750)"])
+def test_population_mass_pattern_refuses_a_malformed_prior_midpoint(bad: str) -> None:
     sentence = population_mass_sentence(
         _load_population_release(), _population_manifest()
     )
-    edited = sentence.replace(" model unit of its true position", "")
+    edited = sentence.replace("(0.0775)", bad)
+    assert edited != sentence
+    assert not check_site_figures._POPULATION_MASS.fullmatch(edited)
+
+
+@pytest.mark.parametrize(
+    "clause",
+    [
+        ", against 278 for the filter",
+        ", though the filter is never given those bounds",
+    ],
+)
+def test_population_mass_pattern_refuses_a_dropped_clause(clause: str) -> None:
+    sentence = population_mass_sentence(
+        _load_population_release(), _population_manifest()
+    )
+    edited = sentence.replace(clause, "")
     assert edited != sentence
     assert not check_site_figures._POPULATION_MASS.fullmatch(edited)
 
@@ -5073,6 +5089,16 @@ def test_reach_verdict_pattern_refuses_an_edge_with_one_decimal(index: int) -> N
     assert not check_site_figures._REACH_VERDICT.fullmatch(edited)
 
 
+def test_reach_verdict_pattern_fits_when_the_interval_clears_half() -> None:
+    study = load_population_study(
+        encode(release_document(stratum_passes((64, 45, 0, 0, 0, 0)))), MANIFEST
+    )
+    sentence = reach_verdict_sentence(study)
+    assert "; 95% Wilson interval " in sentence
+    assert "leaving it open" not in sentence
+    assert check_site_figures._REACH_VERDICT.fullmatch(sentence)
+
+
 def test_lost_pattern_refuses_a_fractional_fold() -> None:
     sentence = lost_sentence(
         load_study(REPO / "assets" / "echolocation_range_study.json")
@@ -5080,25 +5106,6 @@ def test_lost_pattern_refuses_a_fractional_fold() -> None:
     edited = _replace_match(sentence, r"\d+(?=-fold)", 0, "66.5")
     assert edited != sentence
     assert not check_site_figures._LOST.fullmatch(edited)
-
-
-@pytest.mark.parametrize(
-    ("old", "new", "fits"),
-    [
-        ("within 1 model unit of", "within 1 model units of", False),
-        ("within 1 model unit of", "within 0.5 model units of", True),
-        ("within 1 model unit of", "within 0.5 model unit of", False),
-    ],
-)
-def test_population_mass_pattern_takes_the_unit_s_number(
-    old: str, new: str, fits: bool
-) -> None:
-    sentence = population_mass_sentence(
-        _load_population_release(), _population_manifest()
-    )
-    edited = sentence.replace(old, new)
-    assert edited != sentence
-    assert bool(check_site_figures._POPULATION_MASS.fullmatch(edited)) is fits
 
 
 def test_page_8_head_is_the_lattice() -> None:

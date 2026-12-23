@@ -12,7 +12,7 @@ from scipy.stats import pearsonr, spearmanr
 
 from clocks._population_study import PopulationStudy, stratum_summary
 from clocks._reliability import RELIABILITY_RANGE_STRATUM_EDGES
-from clocks._scenarios import ECHO_R_HEAD, build_head_lattice
+from clocks._scenarios import ECHO_MASS_RANGE, ECHO_R_HEAD, build_head_lattice
 
 if TYPE_CHECKING:
     from matplotlib.figure import Figure
@@ -32,7 +32,7 @@ class CaseErrors(NamedTuple):
 
 
 class BandErrors(NamedTuple):
-    """A band's edges, counts, and (q25, median, q75) for each error."""
+    """A band's edges, counts, error quartiles (q25, median, q75), and Wilson bounds."""
 
     lower: float
     upper: float
@@ -40,6 +40,8 @@ class BandErrors(NamedTuple):
     successes: int
     direction: tuple[float, float, float]
     distance: tuple[float, float, float]
+    wilson_lower: float
+    wilson_upper: float
 
 
 class _ZeroPosition(ValueError):
@@ -102,6 +104,8 @@ def _band_errors(study: PopulationStudy, errors: CaseErrors) -> tuple[BandErrors
                 successes=summary.successes,
                 direction=_quartiles(errors.direction_deg[members]),
                 distance=_quartiles(errors.distance_error[members]),
+                wilson_lower=summary.wilson_lower,
+                wilson_upper=summary.wilson_upper,
             )
         )
     return tuple(bands)
@@ -377,7 +381,8 @@ def saturation_sentence(study: PopulationStudy) -> str:
 
 
 def reach_verdict_sentence(study: PopulationStudy) -> str:
-    """State the farthest majority band and the largest direction-error median."""
+    """State the farthest majority band, its Wilson interval, and the largest
+    direction-error median."""
     bands = band_errors(study)
     farthest = next((b for b in reversed(bands) if 2 * b.successes > b.n), None)
     if farthest is None:
@@ -386,18 +391,26 @@ def reach_verdict_sentence(study: PopulationStudy) -> str:
             f"no range band has a majority of cases passing: {counts} passed"
         )
     largest = max(b.direction[1] for b in bands)
+    rate = farthest.successes / farthest.n
+    open_clause = (
+        ", leaving it open whether the true rate beats half"
+        if farthest.wilson_lower <= 0.5 <= farthest.wilson_upper
+        else ""
+    )
     return (
-        "In this sample, the farthest band in which most cases passed was "
-        f"{farthest.lower:.2f} to {farthest.upper:.2f} head circumradii, where "
-        f"{farthest.successes} of {farthest.n} passed, and the largest median "
-        f"direction error in any band was {largest:.1f}°."
+        "In this sample, the farthest band where most cases passed was "
+        f"{farthest.lower:.2f} to {farthest.upper:.2f} head circumradii: "
+        f"{farthest.successes} of {farthest.n} passed ({100 * rate:.0f}%; "
+        f"95% Wilson interval {100 * farthest.wilson_lower:.0f}% to "
+        f"{100 * farthest.wilson_upper:.0f}%){open_clause}. "
+        f"The largest median direction error was {largest:.1f}°."
     )
 
 
 def population_mass_sentence(
     study: PopulationStudy, manifest: Mapping[str, object]
 ) -> str:
-    """State what the mass threshold and the observed failures imply here."""
+    """State the study-bound and prior-midpoint mass baselines and pass rule."""
     population = cast(Mapping[str, object], manifest["population"])
     mass = cast(Mapping[str, object], population["mass"])
     lo, hi = cast(tuple[float, float], mass["bounds"])
@@ -408,25 +421,28 @@ def population_mass_sentence(
             f"the midpoint mass guess {guess!r} fails at a population bound: it "
             f"is more than the mass tolerance {m!r} from one of {lo!r} and {hi!r}"
         )
-    rejected = [case for case in study.cases if case.mass_error > m]
-    for case in rejected:
-        if case.position_error <= p:
+    for case in study.cases:
+        if case.mass_error > m and case.position_error <= p:
             raise ValueError(
                 f"case {case.case_id} passed on position (error "
                 f"{case.position_error!r}, tolerance {p!r}) but failed on mass "
                 f"(error {case.mass_error!r}, tolerance {m!r})"
             )
+    prior_lo, prior_hi = ECHO_MASS_RANGE
+    prior_mid = (prior_lo + prior_hi) / 2
+    filter_passed = sum(case.mass_error <= m for case in study.cases)
+    prior_passed = sum(abs(prior_mid - case.mass) <= m for case in study.cases)
+    if not (prior_passed < filter_passed):
+        raise ValueError(
+            f"the prior midpoint mass guess ({prior_mid:.4f}) passed "
+            f"{prior_passed} of {len(study.cases)} cases, not fewer than "
+            f"the filter’s {filter_passed}"
+        )
     return (
-        f"In the population study, a fixed guess of {guess:.2f}, halfway between "
-        f"the population’s mass bounds of {lo:.2f} and {hi:.2f}, would pass the "
-        f"mass check for every mass between them. The check rejected {len(rejected)} "
-        f"of the {len(study.cases)} estimates, but every case that placed the mass "
-        f"within {_model_units(p)} of its true position also passed on mass, so in "
-        "this study a case passed exactly when it passed on position."
+        f"Guessing {guess:.2f} — halfway between the study’s mass bounds of "
+        f"{lo:.2f} and {hi:.2f} — passes every case on mass, though the filter "
+        "is never given those bounds. Guessing the middle of the filter’s own "
+        f"prior ({prior_mid:.4f}) passes {prior_passed} of {len(study.cases)} "
+        f"cases, against {filter_passed} for the filter. Even so, every case "
+        "that passed on position also passed on mass."
     )
-
-
-def _model_units(length: float) -> str:
-    """``length`` in model units, as ``:g`` prints it: "1 model unit", else
-    "0.5 model units"."""
-    return f"{length:g} model unit" + ("" if length == 1 else "s")

@@ -576,18 +576,15 @@ _LABEL_AVERAGE = re.compile(
 )
 
 # Page 8's population mass sentence (`clocks._reach_figure`): the guess and the
-# population's mass bounds to two decimals, the rejected and total counts, and
-# the position tolerance as `:g` prints it, "1 model unit" singular and any
-# other length plural.
+# study's mass bounds to two decimals, the prior midpoint to four decimals, and
+# the prior-pass, total and filter-pass counts.
 _MASS = r"\d+\.\d{2}"
 _POPULATION_MASS = re.compile(
-    rf"In the population study, a fixed guess of {_MASS}, halfway between the "
-    rf"population’s mass bounds of {_MASS} and {_MASS}, would pass the mass check "
-    r"for every mass between them\. The check rejected \d+ of the \d+ estimates, "
-    r"but every case that placed the mass within (?:1 model unit|(?!1 model)"
-    r"\d+(?:\.\d+)? model units) of its true position also passed on mass, so in "
-    r"this study a case passed exactly "
-    r"when it passed on position\."
+    rf"Guessing {_MASS} — halfway between the study’s mass bounds of {_MASS} "
+    rf"and {_MASS} — passes every case on mass, though the filter is never "
+    r"given those bounds\. Guessing the middle of the filter’s own prior "
+    r"\(\d\.\d{4}\) passes \d+ of \d+ cases, against \d+ for the filter\. "
+    r"Even so, every case that passed on position also passed on mass\."
 )
 
 # Page 8's population-study sentences (`clocks._reach_figure`): pass counts,
@@ -595,7 +592,8 @@ _POPULATION_MASS = re.compile(
 # decimals; each of six bands' median and middle half, angles to one decimal
 # and distances as whole signed percents; the far-band saturation comparison
 # with radii to two decimals and whole percents; and the verdict's band edges
-# to two decimals.
+# to two decimals, pass rate and 95% Wilson interval as whole percents,
+# optional open clause, and largest direction median to one decimal.
 _TOLERANCE = r"\d+(?:\.\d+)?"
 _BAND_PASSES = re.compile(
     r"Nearest band first, \d+(?:, \d+)* and \d+ of the \d+ cases in each band "
@@ -625,10 +623,13 @@ _SATURATION = re.compile(
     rf"{_NONNEG_SHARE} to {_NONNEG_SHARE}\. The median true distance in the "
     r"farthest band is closer to that guess\."
 )
+_PERCENT = r"(?:100|[1-9]?\d)%"
 _REACH_VERDICT = re.compile(
-    r"In this sample, the farthest band in which most cases passed was "
-    r"\d+\.\d{2} to \d+\.\d{2} head circumradii, where \d+ of \d+ passed, and "
-    r"the largest median direction error in any band was \d+\.\d°\."
+    r"In this sample, the farthest band where most cases passed was "
+    r"\d+\.\d{2} to \d+\.\d{2} head circumradii: \d+ of \d+ passed "
+    rf"\({_PERCENT}; 95% Wilson interval {_PERCENT} to {_PERCENT}\)"
+    r"(?:, leaving it open whether the true rate beats half)?\. "
+    r"The largest median direction error was \d+\.\d°\."
 )
 
 # Page 8's range-study sentences (`clocks._echo_study`): a whole-number fold,
