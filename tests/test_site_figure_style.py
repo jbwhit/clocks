@@ -3371,6 +3371,8 @@ def test_the_sentence_lists_cover_both_verdict_forms_and_a_rounded_one() -> None
     assert "one mass, two masses and three masses each led" in three[2]
     assert "1.00 for two" in second[4]
     assert "2,000" in first[0] and "20,000" in first[1]
+    assert "would tick faster than" in first[10]
+    assert "would tick slower than" in three[10]
 
 
 _A_PROBABILITY = re.compile(r"\b[01]\.\d{2}\b")
