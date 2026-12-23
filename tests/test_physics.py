@@ -1112,7 +1112,7 @@ class TestGaussianDensity:
             #   strictly inside the interval.
             # Each subinterval is divided into P uniform panels; P = 10 vs
             # P = 20 agree to < 2e-18 relative for every case below except the
-            # h = 1e-310 cases (about 5e-14 there), for which P = 20 vs P = 40
+            # h = 1e-310 cases (up to 5e-14 there), for which P = 20 vs P = 40
             # agree to < 1e-18. Centred L >= 10
             # cases are additionally cross-checked against Phi = -A * exp(eta^2/4) *
             # K_0(eta^2/4) (via scipy.special.k0e, or its small-eta asymptotic
@@ -1439,6 +1439,39 @@ class TestGaussianDensity:
         )
         with pytest.raises(PhysicsDomainError, match="uncertainty overlaps"):
             clock_rates_density_gaussian(np.array([0.0, 1.0, 0.05]), ca_smooth)
+
+    @pytest.mark.parametrize(("steps", "refused"), [(-1, False), (0, False), (1, True)])
+    def test_density_scalar_boundary_comparison_is_exact(
+        self, monkeypatch: pytest.MonkeyPatch, steps: int, refused: bool
+    ) -> None:
+        """Uncertainty one float step below, equal to, or above the gap.
+
+        The physical regression above depends on quadrature rounding; this pins
+        the comparison itself. At |Phi| = 0.05 - 2**-40 the sum |Phi| + gap rounds
+        onto 0.05 for every uncertainty near the gap, so only an exact comparison
+        separates the three cases. Equality reaches the cutoff without crossing it
+        and is accepted, as ``|2 Phi| = 0.1`` itself is.
+        """
+        import clocks.physics as physics
+
+        magnitude = 0.05 - 2.0**-40
+        gap = 0.05 - magnitude
+        uncertainty = gap
+        for _ in range(abs(steps)):
+            uncertainty = np.nextafter(uncertainty, np.inf if steps > 0 else 0.0)
+        monkeypatch.setattr(
+            physics,
+            "_scalar_density_potential",
+            lambda *args: (-magnitude, float(uncertainty)),
+        )
+        ca = ClockArray(positions=np.array([[0.0]]), track_offset=1.0)
+        params = np.array([0.0, 1.0, 0.01])
+        if refused:
+            with pytest.raises(PhysicsDomainError, match="uncertainty overlaps"):
+                clock_rates_density_gaussian(params, ca)
+        else:
+            rate = float(clock_rates_density_gaussian(params, ca)[0])
+            assert rate == pytest.approx(np.sqrt(1.0 - 2.0 * magnitude), rel=1e-15)
 
     def test_asinh_ratio_asymptotic_branch_matches_logarithmic_formula(self) -> None:
         """Overflowing ratios must use ``sign(d) * (log(2) + log|d| - log(h))``.

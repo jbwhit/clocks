@@ -636,8 +636,10 @@ def _fraction_ldexp_float(value: Fraction, exp_shift: int) -> float:
 def _fraction_log(value: Fraction) -> float:
     """Return ``log(value)`` for any positive exact rational without overflow.
 
-    The rational is first rounded to a float mantissa, so the absolute error is
-    about one float64 ULP of 1; values within ``2**-53`` of one can return 0.
+    The rational is first rounded to a float mantissa (so values within
+    ``2**-53`` of one can return 0), and ``exp * log(2)`` adds an error that
+    grows with the binary exponent: about ``7e-14`` absolute at ``2**-1000``.
+    Callers use the result only where that absolute error is negligible.
     """
     mantissa, exp = _fraction_frexp(value)
     if mantissa < math.sqrt(0.5):
