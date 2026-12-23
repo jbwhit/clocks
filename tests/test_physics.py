@@ -1447,10 +1447,10 @@ class TestGaussianDensity:
         """Uncertainty one float step below, equal to, or above the gap.
 
         The physical regression above depends on quadrature rounding; this pins
-        the comparison itself. At |Phi| = 0.05 - 2**-40 the sum |Phi| + gap rounds
-        onto 0.05 for every uncertainty near the gap, so only an exact comparison
-        separates the three cases. Equality reaches the cutoff without crossing it
-        and is accepted, as ``|2 Phi| = 0.1`` itself is.
+        the comparison itself. At |Phi| = 0.05 - 2**-40 the sum |Phi| + uncertainty
+        rounds onto 0.05 for every uncertainty near the gap, so only an exact
+        comparison separates the three cases. Equality reaches the cutoff without
+        crossing it and is accepted, as ``|2 Phi| = 0.1`` itself is.
         """
         import clocks.physics as physics
 
