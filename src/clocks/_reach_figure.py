@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, NamedTuple, cast
 
 import numpy as np
 from numpy.typing import NDArray
+from scipy.stats import pearsonr, spearmanr
 
 from clocks._population_study import PopulationStudy, stratum_summary
 from clocks._reliability import RELIABILITY_RANGE_STRATUM_EDGES
@@ -50,7 +51,7 @@ class _ZeroPosition(ValueError):
 def angle_and_distance_error(
     truth: NDArray, estimate: NDArray
 ) -> tuple[NDArray, NDArray]:
-    """Return the angle in degrees and the relative radial error for each row."""
+    """Return the angle in degrees and the signed relative radial error for each row."""
     truth = np.asarray(truth, dtype=np.float64)
     estimate = np.asarray(estimate, dtype=np.float64)
     true_norm = np.linalg.norm(truth, axis=1)
@@ -62,7 +63,7 @@ def angle_and_distance_error(
     cross_norm = np.linalg.norm(np.cross(truth, estimate), axis=1)
     dot = np.sum(truth * estimate, axis=1)
     direction = np.degrees(np.arctan2(cross_norm, dot))
-    distance = np.abs(estimate_norm - true_norm) / true_norm
+    distance = (estimate_norm - true_norm) / true_norm
     return direction, distance
 
 
@@ -117,6 +118,14 @@ def reach_figure(study: PopulationStudy, colors: Palette) -> Figure:
     from matplotlib.ticker import NullLocator
 
     errors = case_errors(study)
+    nonpositive = np.flatnonzero(~(errors.direction_deg > 0.0))
+    if nonpositive.size:
+        index = int(nonpositive[0])
+        case_id = study.cases[index].case_id
+        raise ValueError(
+            f"direction error must be positive on a log axis: case {case_id} "
+            f"has {float(errors.direction_deg[index])!r}"
+        )
     bands = _band_errors(study, errors)
     edges = RELIABILITY_RANGE_STRATUM_EDGES
     fig, (direction, distance) = plt.subplots(2, 1, figsize=REACH_SIZE, sharex=True)
@@ -159,8 +168,17 @@ def reach_figure(study: PopulationStudy, colors: Palette) -> Figure:
                 zorder=4,
                 gid=f"{name}-median-{i}",
             )
-        peak = float(values.max()) or 1.0
-        ax.set_ylim(-0.02 * peak, 1.08 * peak)
+
+    direction.set_yscale("log")
+    dir_lo = float(errors.direction_deg.min())
+    dir_hi = float(errors.direction_deg.max())
+    direction.set_ylim(dir_lo / 1.4, dir_hi * 1.4)
+
+    distance.axhline(0.0, color=colors.threshold, linestyle="--", gid="zero-distance")
+    dist_lo = min(0.0, float(errors.distance_error.min()))
+    dist_hi = max(0.0, float(errors.distance_error.max()))
+    span = (dist_hi - dist_lo) or 1.0
+    distance.set_ylim(dist_lo - 0.06 * span, dist_hi + 0.08 * span)
 
     distance.set_xscale("log")
     distance.set_xlim(edges[0], edges[-1])
@@ -168,7 +186,7 @@ def reach_figure(study: PopulationStudy, colors: Palette) -> Figure:
     distance.set_xticks(list(edges), [f"{edge:.2f}" for edge in edges])
     distance.set_xlabel("range (head circumradii)")
     direction.set_ylabel("direction error (degrees)")
-    distance.set_ylabel("distance error (fraction of true distance)")
+    distance.set_ylabel("signed distance error (fraction of true)")
     return fig
 
 
@@ -229,15 +247,132 @@ def direction_sentence(study: PopulationStudy) -> str:
     )
 
 
+def _signed_percent(fraction: float) -> str:
+    """Round ``100 * fraction`` to an integer and sign it with ``+`` or ``−``."""
+    percent = round(100 * fraction)
+    if percent > 0:
+        return f"+{percent}"
+    if percent < 0:
+        return f"−{-percent}"
+    return "0"
+
+
 def distance_sentence(study: PopulationStudy) -> str:
-    """State the relative radial-error median and middle half of each band."""
+    """State the signed relative radial-error median and middle half of each band."""
     bands = "; ".join(
-        f"{100 * median:.0f}% ({100 * q25:.0f}–{100 * q75:.0f}%)"
+        f"{_signed_percent(median)}% "
+        f"({_signed_percent(q25)} to {_signed_percent(q75)}%)"
         for q25, median, q75 in (b.distance for b in band_errors(study))
     )
     return (
-        "Median error in the estimated distance, as a share of the true distance, "
-        f"nearest band first, with the middle half of cases in brackets: {bands}."
+        "Median signed distance error, as a share of the true distance (positive "
+        "means too far), nearest band first, with the middle half in brackets: "
+        f"{bands}."
+    )
+
+
+def saturation_sentence(study: PopulationStudy) -> str:
+    """Explain why a smaller far-band percentage error need not mean better sensing."""
+    b4_cases = [case for case in study.cases if case.stratum_index == 4]
+    b5_cases = [case for case in study.cases if case.stratum_index == 5]
+    if not b4_cases or not b5_cases:
+        raise ValueError(
+            f"Bands 4 and 5 must both be non-empty, got {len(b4_cases)} and "
+            f"{len(b5_cases)} cases"
+        )
+
+    errors = case_errors(study)
+    b4_mask = errors.stratum == 4
+    b5_mask = errors.stratum == 5
+    err_b4 = errors.distance_error[b4_mask]
+    err_b5 = errors.distance_error[b5_mask]
+
+    truth = np.array([case.truth_position for case in study.cases], dtype=np.float64)
+    estimate = np.array([case.mean[:3] for case in study.cases], dtype=np.float64)
+    true_r = np.linalg.norm(truth, axis=1) / ECHO_R_HEAD
+    est_r = np.linalg.norm(estimate, axis=1) / ECHO_R_HEAD
+
+    true_r_b4, est_r_b4 = true_r[b4_mask], est_r[b4_mask]
+    true_r_b5, est_r_b5 = true_r[b5_mask], est_r[b5_mask]
+
+    n_b4, n_b5 = len(true_r_b4), len(true_r_b5)
+    over_b4 = int(np.sum(est_r_b4 > true_r_b4))
+    over_b5 = int(np.sum(est_r_b5 > true_r_b5))
+    if not (over_b4 > n_b4 / 2):
+        raise ValueError(
+            f"Band 4 did not overestimate a majority of cases: {over_b4} of {n_b4}"
+        )
+    if not (over_b5 > n_b5 / 2):
+        raise ValueError(
+            f"Band 5 did not overestimate a majority of cases: {over_b5} of {n_b5}"
+        )
+
+    med_err_b4 = float(np.median(err_b4))
+    med_err_b5 = float(np.median(err_b5))
+    if not (0.0 < med_err_b5 < med_err_b4):
+        raise ValueError(
+            "Band 5 median signed distance error is not strictly between 0 and "
+            f"Band 4's: {med_err_b5!r} vs {med_err_b4!r}"
+        )
+
+    med_est_b4 = float(np.median(est_r_b4))
+    r_far = float(np.median(est_r_b5))
+    if not (r_far > med_est_b4):
+        raise ValueError(
+            "Band 5 median estimated radius does not exceed Band 4's: "
+            f"{r_far!r} vs {med_est_b4!r}"
+        )
+
+    med_true_b4 = float(np.median(true_r_b4))
+    med_true_b5 = float(np.median(true_r_b5))
+    if not (med_true_b4 < med_true_b5):
+        raise ValueError(
+            "Band 5 median true radius does not exceed Band 4's: "
+            f"{med_true_b5!r} vs {med_true_b4!r}"
+        )
+    if not (med_true_b5 < r_far):
+        raise ValueError(
+            f"Band 5 median true radius is not below r_far: {med_true_b5!r} vs "
+            f"{r_far!r}"
+        )
+
+    const_err_b4 = float(np.median((r_far - true_r_b4) / true_r_b4))
+    const_err_b5 = float(np.median((r_far - true_r_b5) / true_r_b5))
+    if not (0.0 < const_err_b5 < const_err_b4):
+        raise ValueError(
+            "Band 5 constant-distance error is not strictly between 0 and "
+            f"Band 4's: {const_err_b5!r} vs {const_err_b4!r}"
+        )
+
+    if true_r_b5.size < 2 or float(np.ptp(true_r_b5)) == 0.0:
+        raise ValueError("Band 5 true radii have zero variance")
+
+    if float(np.ptp(est_r_b5)) == 0.0:
+        pearson = 0.0
+        spearman = 0.0
+    else:
+        pearson = float(pearsonr(true_r_b5, est_r_b5).statistic)
+        spearman = float(spearmanr(true_r_b5, est_r_b5).statistic)
+        if not (math.isfinite(pearson) and math.isfinite(spearman)):
+            raise ValueError(
+                f"Band 5 estimated-vs-true radius correlation is not finite: "
+                f"pearson={pearson!r}, spearman={spearman!r}"
+            )
+    if not (abs(pearson) < 0.5 and abs(spearman) < 0.5):
+        raise ValueError(
+            f"Band 5 estimates track true distance too closely: "
+            f"pearson={pearson:.3f}, spearman={spearman:.3f}"
+        )
+
+    return (
+        "A smaller percentage error in the farthest band need not mean better "
+        "range sensing. In the two farthest bands, the filter placed the mass "
+        f"too far out in {over_b4 + over_b5} of {n_b4 + n_b5} cases. Its median "
+        f"estimates were {med_est_b4:.2f} and {r_far:.2f} head circumradii. "
+        f"Guessing a fixed {r_far:.2f} head circumradii for every case in both "
+        f"bands would still cut the median error from "
+        f"{_signed_percent(const_err_b4)}% to {_signed_percent(const_err_b5)}%. "
+        "The median true distance in the farthest band is closer to that guess."
     )
 
 

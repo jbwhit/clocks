@@ -1,8 +1,10 @@
 import math
 import re
+import warnings
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -15,6 +17,7 @@ from matplotlib.lines import Line2D
 
 from clocks import _reach_figure
 from clocks._population_study import (
+    CaseRecord,
     PopulationStudy,
     load_population_study,
     read_population_study,
@@ -32,6 +35,7 @@ from clocks._reach_figure import (
     population_mass_sentence,
     reach_figure,
     reach_verdict_sentence,
+    saturation_sentence,
 )
 from clocks._reliability import RELIABILITY_RANGE_STRATUM_EDGES, load_manifest
 from clocks._scenarios import ECHO_R_HEAD, build_head_lattice
@@ -88,7 +92,7 @@ def test_case_errors_by_hand(
         true_norm, est_norm = np.linalg.norm(truth), np.linalg.norm(estimate)
         cosine = np.dot(truth, estimate) / (true_norm * est_norm)
         expected_angle = np.degrees(np.arccos(np.clip(cosine, -1.0, 1.0)))
-        expected_distance = abs(est_norm - true_norm) / true_norm
+        expected_distance = (est_norm - true_norm) / true_norm
         assert errors.direction_deg[i] == pytest.approx(expected_angle, abs=1e-9)
         np.testing.assert_allclose(
             errors.distance_error[i], expected_distance, rtol=1e-12, atol=0
@@ -195,27 +199,243 @@ def test_direction_sentence(release: PopulationStudy) -> None:
 
 
 def test_distance_sentence(release: PopulationStudy) -> None:
-    bands = [b.distance for b in band_errors(release)]
-    clauses = [
-        f"{100 * mid:.0f}% ({100 * lo:.0f}–{100 * hi:.0f}%)" for lo, mid, hi in bands
-    ]
-    actual = distance_sentence(release)
-    assert actual == (
-        "Median error in the estimated distance, as a share of the true distance, "
-        "nearest band first, with the middle half of cases in brackets: "
-        + "; ".join(clauses)
-        + "."
+    assert distance_sentence(release) == (
+        "Median signed distance error, as a share of the true distance "
+        "(positive means too far), nearest band first, with the middle half "
+        "in brackets: +1% (−1 to +3%); +2% (−2 to +6%); +16% (+3 to +50%); "
+        "+23% (+11 to +64%); +44% (+27 to +64%); +28% (+16 to +39%)."
     )
-    body = actual.partition(": ")[2].removesuffix(".").split("; ")
-    assert len(body) == 6
-    assert [clause.split()[0] for clause in body] == [
-        "2%",
-        "4%",
-        "16%",
-        "23%",
-        "44%",
-        "28%",
-    ]
+    assert direction_sentence(release) == (
+        "Median angle between the estimated and true directions, nearest band "
+        "first, with the middle half of cases in brackets: 0.5° (0.4–0.9°); "
+        "0.9° (0.5–1.6°); 1.5° (0.9–2.5°); 2.3° (1.5–3.8°); 4.3° (2.5–6.7°); "
+        "6.7° (4.7–11.7°)."
+    )
+
+
+@pytest.mark.parametrize(
+    ("fraction", "expected"),
+    [
+        (0.0053, "+1"),
+        (-0.0172, "−2"),
+        (-0.004, "0"),
+        (0.004, "0"),
+        (0.4388, "+44"),
+    ],
+)
+def test_signed_percent(fraction: float, expected: str) -> None:
+    assert _reach_figure._signed_percent(fraction) == expected
+
+
+def _synthetic_population(
+    radii: dict[int, list[tuple[float, float]]],
+) -> PopulationStudy:
+    cases: list[CaseRecord] = []
+    case_index = 0
+    for stratum, pairs in radii.items():
+        for within, (true_r, est_r) in enumerate(pairs):
+            cases.append(
+                CaseRecord(
+                    case_id=f"synthetic-s0{stratum}-c{within:03d}",
+                    case_index=case_index,
+                    stratum_index=stratum,
+                    range_r=true_r,
+                    mass=0.05,
+                    truth_position=(true_r * ECHO_R_HEAD, 0.0, 0.0),
+                    mean=(est_r * ECHO_R_HEAD, 0.0, 0.0, 0.05),
+                    position_error=abs(est_r - true_r) * ECHO_R_HEAD,
+                    mass_error=0.0,
+                    passed=False,
+                    scenario_passed=False,
+                )
+            )
+            case_index += 1
+    return PopulationStudy(header={}, cases=tuple(cases))
+
+
+_BASE_B4 = [(5.2, 7.6), (5.5, 8.0), (5.9, 8.2), (6.2, 8.8)]
+_BASE_B5 = [(6.5, 8.8), (6.9, 9.2), (7.3, 9.2), (7.7, 8.8)]
+
+
+def test_saturation_sentence(release: PopulationStudy) -> None:
+    assert saturation_sentence(release) == (
+        "A smaller percentage error in the farthest band need not mean better "
+        "range sensing. In the two farthest bands, the filter placed the mass "
+        "too far out in 126 of 128 cases. Its median estimates were 8.12 and "
+        "8.95 head circumradii. Guessing a fixed 8.95 head circumradii for "
+        "every case in both bands would still cut the median error from +57% "
+        "to +26%. The median true distance in the farthest band is closer to "
+        "that guess."
+    )
+
+
+@pytest.mark.parametrize(
+    ("b4", "b5", "patch_target", "match"),
+    [
+        pytest.param(
+            [(5.2, 5.2), (5.5, 5.5), (5.9, 10.5), (6.2, 11.5)],
+            _BASE_B5,
+            None,
+            "Band 4 did not overestimate",
+            id="over_b4",
+        ),
+        pytest.param(
+            _BASE_B4,
+            [(6.5, 11.0), (6.9, 6.9), (7.3, 7.3), (7.7, 11.0)],
+            None,
+            "Band 5 did not overestimate",
+            id="over_b5",
+        ),
+        pytest.param(
+            [(5.2, 5.8), (5.5, 6.2), (5.9, 6.6), (6.2, 7.0)],
+            _BASE_B5,
+            None,
+            "median signed distance error",
+            id="med_err",
+        ),
+        pytest.param(
+            [(5.2, 9.1), (5.5, 9.2), (5.9, 9.3), (6.2, 9.4)],
+            _BASE_B5,
+            None,
+            "median estimated radius",
+            id="med_est",
+        ),
+        pytest.param(
+            [(2.0, 5.5), (2.0, 5.5), (12.4, 12.5), (12.4, 12.5)],
+            [(6.5, 9.2), (6.9, 9.6), (7.3, 9.6), (7.7, 9.2)],
+            None,
+            "Band 5 median true radius does not exceed Band 4",
+            id="med_true_order",
+        ),
+        pytest.param(
+            [(4.0, 6.5), (4.5, 7.0), (5.0, 7.5), (5.5, 8.0)],
+            [(2.0, 8.7), (6.0, 8.9), (12.0, 12.5), (13.0, 8.7)],
+            None,
+            "Band 5 median true radius is not below r_far",
+            id="med_true_vs_rfar",
+        ),
+        pytest.param(
+            [(6.8, 8.9), (6.85, 8.95), (6.95, 9.05), (7.0, 9.1)],
+            [(3.0, 10.5), (4.0, 4.1), (10.0, 10.2), (11.0, 9.2)],
+            None,
+            "constant-distance error",
+            id="const_err",
+        ),
+        pytest.param(
+            _BASE_B4,
+            [(t, 1.28 * t) for t in (6.5, 6.9, 7.3, 7.7)],
+            None,
+            "track true distance too closely",
+            id="high_correlation",
+        ),
+        pytest.param(
+            _BASE_B4,
+            [(7.1, 8.8), (7.1, 9.0), (7.1, 9.2), (7.1, 9.4)],
+            None,
+            "Band 5 true radii have zero variance",
+            id="degenerate_truth",
+        ),
+        pytest.param(
+            _BASE_B4,
+            _BASE_B5,
+            "pearsonr",
+            "correlation is not finite",
+            id="nan_correlation",
+        ),
+    ],
+)
+def test_saturation_sentence_guards(
+    b4: list[tuple[float, float]],
+    b5: list[tuple[float, float]],
+    patch_target: str | None,
+    match: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Verify the synthetic baseline itself satisfies every guard.
+    assert "head circumradii" in saturation_sentence(
+        _synthetic_population({4: _BASE_B4, 5: _BASE_B5})
+    )
+    if patch_target is not None:
+        monkeypatch.setattr(
+            _reach_figure,
+            patch_target,
+            lambda *_: SimpleNamespace(statistic=float("nan")),
+        )
+    study = _synthetic_population({4: b4, 5: b5})
+    with pytest.raises(ValueError, match=match):
+        saturation_sentence(study)
+
+
+@pytest.mark.parametrize(
+    ("b5", "patch_target", "match"),
+    [
+        pytest.param(
+            [
+                (6.4, 9.2),
+                (6.5, 9.1),
+                (6.6, 9.0),
+                (6.7, 8.9),
+                (6.8, 8.8),
+                (6.9, 8.7),
+                (7.9, 13.0),
+            ],
+            None,
+            "track true distance too closely",
+            id="pearson_only_high",
+        ),
+        pytest.param(
+            [(6.4 + 0.1 * i, 8.8 + 0.05 * i) for i in range(11)] + [(7.9, 8.2)],
+            None,
+            "track true distance too closely",
+            id="spearman_only_high",
+        ),
+        pytest.param(
+            [(6.5, 9.4), (6.9, 9.2), (7.3, 8.8), (7.7, 8.6)],
+            None,
+            "track true distance too closely",
+            id="negative_high_correlation",
+        ),
+        pytest.param(
+            _BASE_B5,
+            "spearmanr",
+            "correlation is not finite",
+            id="nan_spearman",
+        ),
+    ],
+)
+def test_saturation_sentence_checks_both_correlations_and_signs(
+    b5: list[tuple[float, float]],
+    patch_target: str | None,
+    match: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if patch_target is not None:
+        monkeypatch.setattr(
+            _reach_figure,
+            patch_target,
+            lambda *_: SimpleNamespace(statistic=float("nan")),
+        )
+    study = _synthetic_population({4: _BASE_B4, 5: b5})
+    with pytest.raises(ValueError, match=match):
+        saturation_sentence(study)
+
+
+def test_saturation_sentence_takes_a_constant_far_estimate_as_uncorrelated(
+    release: PopulationStudy,
+) -> None:
+    constant_pos = (8.9481 * ECHO_R_HEAD, 0.0, 0.0)
+    cases = tuple(
+        replace(case, mean=(*constant_pos, case.mean[3]))
+        if case.stratum_index == 5
+        else case
+        for case in release.cases
+    )
+    study = replace(release, cases=cases)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        sentence = saturation_sentence(study)
+    assert caught == []
+    assert "8.95" in sentence
 
 
 def test_reach_verdict_sentence(release: PopulationStudy) -> None:
@@ -383,7 +603,7 @@ def test_reach_figure_draws_every_case_and_band(
             direction, distance = fig.axes
             assert direction.get_shared_x_axes().joined(direction, distance)
             assert direction.get_ylabel() == "direction error (degrees)"
-            assert distance.get_ylabel() == "distance error (fraction of true distance)"
+            assert distance.get_ylabel() == "signed distance error (fraction of true)"
             assert distance.get_xlabel() == "range (head circumradii)"
             fig.canvas.draw()
             assert off_palette(fig, colors) == set()
@@ -438,6 +658,61 @@ def test_reach_figure_draws_every_case_and_band(
                         rtol=1e-12,
                         atol=0,
                     )
+        finally:
+            plt.close(fig)
+
+
+def test_reach_figure_refuses_a_zero_angle() -> None:
+    truth = MANIFEST["cases"][7]
+    study = _study_with_mean(7, [*truth["position"], truth["mass"]])
+    assert case_errors(study).direction_deg[7] == 0.0
+    before = set(plt.get_fignums())
+    with style("light") as colors:
+        with pytest.raises(ValueError, match=re.escape(study.cases[7].case_id)):
+            reach_figure(study, colors)
+    assert set(plt.get_fignums()) == before
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_reach_figure_axes(release: PopulationStudy, theme: str) -> None:
+    errors = case_errors(release)
+    with style(theme) as colors:
+        fig = reach_figure(release, colors)
+        try:
+            direction, distance = fig.axes
+            assert direction.get_xscale() == "log"
+            assert distance.get_xscale() == "log"
+            assert direction.get_yscale() == "log"
+            assert distance.get_yscale() == "linear"
+
+            dir_lo = float(errors.direction_deg.min())
+            dir_hi = float(errors.direction_deg.max())
+            assert direction.get_ylim() == pytest.approx(
+                (dir_lo / 1.4, dir_hi * 1.4), rel=1e-12, abs=0
+            )
+            assert direction.get_ylim()[0] < dir_lo <= dir_hi < direction.get_ylim()[1]
+
+            dist_lo = min(0.0, float(errors.distance_error.min()))
+            dist_hi = max(0.0, float(errors.distance_error.max()))
+            span = (dist_hi - dist_lo) or 1.0
+            assert distance.get_ylim() == pytest.approx(
+                (dist_lo - 0.06 * span, dist_hi + 0.08 * span), rel=1e-12, abs=0
+            )
+            assert errors.distance_error.min() == pytest.approx(-0.199466, abs=1e-5)
+            assert (
+                distance.get_ylim()[0]
+                < errors.distance_error.min()
+                < 0.0
+                < errors.distance_error.max()
+                < distance.get_ylim()[1]
+            )
+
+            zero = one(distance, "zero-distance")
+            assert isinstance(zero, Line2D)
+            assert_shown(zero, "line")
+            assert zero.get_color() == colors.threshold
+            assert zero.get_linestyle() == "--"
+            np.testing.assert_array_equal(zero.get_ydata(), [0.0, 0.0])
         finally:
             plt.close(fig)
 

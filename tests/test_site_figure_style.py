@@ -129,6 +129,7 @@ from clocks._reach_figure import (
     distance_sentence,
     population_mass_sentence,
     reach_verdict_sentence,
+    saturation_sentence,
 )
 from clocks._reliability import load_manifest
 from clocks._replay import Replay, load_replay
@@ -5050,6 +5051,18 @@ def test_distance_pattern_accepts_a_hundred_percent() -> None:
     sentence = distance_sentence(_load_population_release())
     edited = _replace_match(sentence, r"\d+(?=% \()", 0, "100")
     assert check_site_figures._DISTANCE.fullmatch(edited)
+
+
+def test_distance_pattern_refuses_a_hyphen_minus() -> None:
+    sentence = distance_sentence(_load_population_release())
+    edited = sentence.replace("−", "-", 1)
+    assert edited != sentence
+    assert not check_site_figures._DISTANCE.fullmatch(edited)
+
+
+def test_saturation_pattern_fits_the_sentence() -> None:
+    sentence = saturation_sentence(_load_population_release())
+    assert check_site_figures._SATURATION.fullmatch(sentence)
 
 
 @pytest.mark.parametrize("index", range(2))

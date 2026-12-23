@@ -593,7 +593,9 @@ _POPULATION_MASS = re.compile(
 # Page 8's population-study sentences (`clocks._reach_figure`): pass counts,
 # the tolerances as `:g` prints them and the spacing in head circumradii to two
 # decimals; each of six bands' median and middle half, angles to one decimal
-# and distances as whole percents; and the verdict's band edges to two decimals.
+# and distances as whole signed percents; the far-band saturation comparison
+# with radii to two decimals and whole percents; and the verdict's band edges
+# to two decimals.
 _TOLERANCE = r"\d+(?:\.\d+)?"
 _BAND_PASSES = re.compile(
     r"Nearest band first, \d+(?:, \d+)* and \d+ of the \d+ cases in each band "
@@ -606,11 +608,22 @@ _DIRECTION = re.compile(
     r"Median angle between the estimated and true directions, nearest band first, "
     rf"with the middle half of cases in brackets: {_ANGLES}(?:; {_ANGLES}){{5}}\."
 )
-_SHARES = r"\d+% \(\d+–\d+%\)"
+_SIGNED_INT = r"(?:[+−][1-9]\d*|0)"
+_SHARES = rf"{_SIGNED_INT}% \({_SIGNED_INT} to {_SIGNED_INT}%\)"
 _DISTANCE = re.compile(
-    r"Median error in the estimated distance, as a share of the true distance, "
-    r"nearest band first, with the middle half of cases in brackets: "
+    r"Median signed distance error, as a share of the true distance \(positive "
+    r"means too far\), nearest band first, with the middle half in brackets: "
     rf"{_SHARES}(?:; {_SHARES}){{5}}\."
+)
+_NONNEG_SHARE = r"(?:\+[1-9]\d*|0)%"
+_SATURATION = re.compile(
+    r"A smaller percentage error in the farthest band need not mean better range "
+    r"sensing\. In the two farthest bands, the filter placed the mass too far out "
+    r"in \d+ of \d+ cases\. Its median estimates were \d+\.\d{2} and "
+    r"(\d+\.\d{2}) head circumradii\. Guessing a fixed \1 head circumradii for "
+    rf"every case in both bands would still cut the median error from "
+    rf"{_NONNEG_SHARE} to {_NONNEG_SHARE}\. The median true distance in the "
+    r"farthest band is closer to that guess\."
 )
 _REACH_VERDICT = re.compile(
     r"In this sample, the farthest band in which most cases passed was "
