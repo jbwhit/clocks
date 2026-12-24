@@ -373,9 +373,10 @@ def saturation_sentence(study: PopulationStudy) -> str:
         "range sensing. In the two farthest bands, the filter placed the mass "
         f"too far out in {over_b4 + over_b5} of {n_b4 + n_b5} cases. Its median "
         f"estimates were {med_est_b4:.2f} and {r_far:.2f} head circumradii. "
-        f"Guessing a fixed {r_far:.2f} head circumradii for every case in both "
-        f"bands would still cut the median error from "
-        f"{_signed_percent(const_err_b4)}% to {_signed_percent(const_err_b5)}%. "
+        f"Even a fixed guess of {r_far:.2f} head circumradii for every case in "
+        "both bands would show the same drop: its median error falls from "
+        f"{_signed_percent(const_err_b4)}% in the second-farthest band to "
+        f"{_signed_percent(const_err_b5)}% in the farthest. "
         "The median true distance in the farthest band is closer to that guess."
     )
 

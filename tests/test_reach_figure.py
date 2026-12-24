@@ -276,9 +276,10 @@ def test_saturation_sentence(release: PopulationStudy) -> None:
         "A smaller percentage error in the farthest band need not mean better "
         "range sensing. In the two farthest bands, the filter placed the mass "
         "too far out in 126 of 128 cases. Its median estimates were 8.12 and "
-        "8.95 head circumradii. Guessing a fixed 8.95 head circumradii for "
-        "every case in both bands would still cut the median error from +57% "
-        "to +26%. The median true distance in the farthest band is closer to "
+        "8.95 head circumradii. Even a fixed guess of 8.95 head circumradii "
+        "for every case in both bands would show the same drop: its median "
+        "error falls from +57% in the second-farthest band to +26% in the "
+        "farthest. The median true distance in the farthest band is closer to "
         "that guess."
     )
 

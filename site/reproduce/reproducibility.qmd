@@ -312,8 +312,9 @@ the file's SHA-256, its match to the release's means, its interval bounds and
 its coverage flags, without rerunning inference on Linux, where cross-platform
 drift is unmeasured.
 
-In the farthest band, the correlations between estimated and true distance
-across its 64 cases are weak: +0.289 (Pearson) and +0.249 (Spearman).
+From the release's posterior means, in the farthest band the correlations
+between estimated and true distance across its 64 cases are weak: +0.289
+(Pearson) and +0.249 (Spearman).
 
 From a clean checkout with the diagnostic committed, run the command below,
 replacing `<path>` with a new output path outside the repository; add

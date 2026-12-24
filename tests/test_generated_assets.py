@@ -733,8 +733,9 @@ def test_far_band_correlations_are_the_releases() -> None:
     pearson = float(pearsonr(est_r, true_r).statistic)
     spearman = float(spearmanr(est_r, true_r).statistic)
     expected = (
-        "In the farthest band, the correlations between estimated and true "
-        f"distance across its {len(band)} cases are weak: "
+        "From the release's posterior means, in the farthest band the "
+        "correlations between estimated and true distance across its "
+        f"{len(band)} cases are weak: "
         f"{_signed_corr(pearson)} (Pearson) and "
         f"{_signed_corr(spearman)} (Spearman)."
     )

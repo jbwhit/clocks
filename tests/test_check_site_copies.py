@@ -205,7 +205,7 @@ def test_a_second_mention_of_the_post_release_diagnostic_is_one_too_many(
     failures: Callable[[str], list[str]],
 ) -> None:
     sentence = "<p>The post-release diagnostic proves the clouds match.</p>\n"
-    beside = edited(before("<p>In the farthest band,", sentence))
+    beside = edited(before("<p>From the release’s posterior means,", sentence))
     assert failures(beside) == [
         not_once(POST_RELEASE, UNCERTAINTY_HOME, 2),
         in_all(POST_RELEASE, 2),
