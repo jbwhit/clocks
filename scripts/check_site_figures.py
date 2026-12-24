@@ -295,6 +295,7 @@ EXPECTED_FIGURES: dict[str, tuple[Fig, ...]] = {
         Fig("plot", 420),
         Fig("plot", 540),
         Fig("plot", 420),
+        Fig("plot", 420),
     ),
     "story/two-hidden-masses.html": (
         Fig("clip", 500, "demo_multi_mass"),
@@ -380,6 +381,12 @@ EXPECTED_ALT: dict[str, tuple[str, ...]] = {
         "the noise-free tick rate of the truth as a dot and of the twin as a diamond, "
         "with a vertical bar reaching one observation-noise standard deviation either "
         "side of the true rate.",
+        "Stem plot along the track with a tick at each clock. At each clock two stems "
+        "rise or fall from a dashed zero line: a dashed stem ending in an open diamond "
+        "for the twin, set just left of the clock, and a solid stem ending in a filled "
+        "circle for the fitted point mass, set just right. A wide shaded band spans "
+        "one reading's noise either side of zero and a narrow one the noise of the "
+        "averaged readings. A triangle marks the blob's centre.",
         "Scatter plot with width sigma across and amplitude A up. Small dots, a sample "
         "of the final cloud of hypotheses, slope down from left to right: wider "
         "hypotheses tend to have lower amplitudes. One larger dot marks the true width "
@@ -790,7 +797,12 @@ EXPECTED_PROSE: dict[str, tuple[re.Pattern[str], ...]] = {
     "story/clocks-as-gravimeters.html": (_SCALE,),
     "story/one-clock-is-not-enough.html": (_TWIN, _SURVIVING),
     "story/the-search.html": (_MOVES, _SPREAD_1D),
-    "story/point-or-blob.html": (_TWIN_GAP, _RIDGE),
+    "story/point-or-blob.html": (
+        _TWIN_GAP,
+        _POINT_IMPOSTOR,
+        _POINT_READINGS,
+        _RIDGE,
+    ),
     "story/two-hidden-masses.html": (_LABEL_AVERAGE,),
     "story/how-many-masses.html": (
         _SPREAD,

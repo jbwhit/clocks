@@ -4351,6 +4351,27 @@ def test_spreading_caption_is_the_cells_curves(monkeypatch: pytest.MonkeyPatch) 
         assert "Each curve dips near the mass" in entry
 
 
+def test_spreading_caption_mass_is_the_cells() -> None:
+    """The spreading figure's caption states the pinned cell's total_mass literal."""
+    masses = [
+        node.value.value
+        for node in ast.parse(_PAGE_5_SPREADING).body
+        if isinstance(node, ast.Assign)
+        and len(node.targets) == 1
+        and isinstance(node.targets[0], ast.Name)
+        and node.targets[0].id == "total_mass"
+        and isinstance(node.value, ast.Constant)
+        and isinstance(node.value.value, (int, float))
+        and not isinstance(node.value.value, bool)
+    ]
+    assert len(masses) == 1
+    value = masses[0]
+    captions = _option_entries(_page_5_cell("clock_rates_density_gaussian"), "fig-cap")
+    assert len(captions) == 2
+    for caption in captions:
+        assert f"({value:g})" in caption
+
+
 def _half_depth_width(xs: np.ndarray, rates: np.ndarray) -> float:
     """The dip's full width at half depth, between the two crossings of the
     half-depth level, each found by linear interpolation between the grid
@@ -5909,6 +5930,22 @@ for theme in THEMES:
         fig = twin_profiles_figure(replay, colors)
         show(fig)
 """
+_PAGE_5_POINT_SETUP = """\
+from clocks._blob_figures import (
+    fit_point_impostor,
+    point_comparison_figure,
+    point_impostor_sentence,
+    point_repeated_readings_sentence,
+)
+
+point_impostor = fit_point_impostor(replay)
+"""
+_PAGE_5_POINT = """\
+for theme in THEMES:
+    with style(theme) as colors:
+        fig = point_comparison_figure(point_impostor, colors)
+        show(fig)
+"""
 _PAGE_5_RIDGE = """\
 for theme in THEMES:
     with style(theme) as colors:
@@ -6089,6 +6126,8 @@ PAGE_CELLS: dict[str, tuple[PinnedCell, ...]] = {
         PinnedCell(None, _PAGE_5_SPREADING),
         PinnedCell("#| code-fold: true", _PAGE_5_SETUP),
         PinnedCell(None, _PAGE_5_TWIN),
+        PinnedCell("#| code-fold: true", _PAGE_5_POINT_SETUP),
+        PinnedCell(None, _PAGE_5_POINT),
         PinnedCell(None, _PAGE_5_RIDGE),
     ),
     # The setup cell binds ``replay``, which F6 and the inline expression reuse;
@@ -6124,6 +6163,8 @@ PAGE_EXPRESSIONS: dict[str, list[str]] = {
     "story/where-to-put-the-clocks.qmd": [],
     "story/point-or-blob.qmd": [
         "twin_gap_sentence(replay)",
+        "point_impostor_sentence(point_impostor)",
+        "point_repeated_readings_sentence(point_impostor)",
         "ridge_sentence(replay)",
     ],
     "story/two-hidden-masses.qmd": ["label_average_sentence(replay)"],
@@ -6156,13 +6197,22 @@ PAGE_SENTENCES: dict[str, Callable[[], list[str]]] = {
         relative_spread_sentence(_demo_1d()),
     ],
     "story/where-to-put-the-clocks.qmd": lambda: [],
-    "story/point-or-blob.qmd": lambda: [
-        twin_gap_sentence(_demo_density()),
-        ridge_sentence(_demo_density()),
-    ],
+    "story/point-or-blob.qmd": lambda: _page_5_sentences(),
     "story/two-hidden-masses.qmd": lambda: [label_average_sentence(_demo_multi_mass())],
     "story/gravitational-echolocation.qmd": lambda: _page_8_sentences(),
 }
+
+
+def _page_5_sentences() -> list[str]:
+    """Page 5's four sentences on the density archive, in page order."""
+    replay = _demo_density()
+    impostor = fit_point_impostor(replay)
+    return [
+        twin_gap_sentence(replay),
+        point_impostor_sentence(impostor),
+        point_repeated_readings_sentence(impostor),
+        ridge_sentence(replay),
+    ]
 
 
 def _page_8_sentences() -> list[str]:
@@ -6614,7 +6664,8 @@ BOTHWELL_DOI = "https://doi.org/10.1038/s41586-021-04349-7"
 # one paragraph claim their literals' occurrences in row order.
 PROSE_NUMBERS: dict[str, tuple[ProseNumber, ...]] = {
     # The density caption, kept from before: its cloud size is pinned by a
-    # dedicated test, its band width read from the builder's percentiles.
+    # dedicated test, its band width read from the builder's percentiles; the
+    # spreading caption's total mass is pinned to its cell's literal.
     "story/point-or-blob.qmd": (
         ProseNumber(
             "The density demo, one simulated run.",
@@ -6625,6 +6676,11 @@ PROSE_NUMBERS: dict[str, tuple[ProseNumber, ...]] = {
             "The density demo, one simulated run.",
             "68%",
             lambda: f"{PROFILE_BAND[1] - PROFILE_BAND[0]}%",
+        ),
+        ProseNumber(
+            "A point mass vs Gaussian profiles",
+            "0.02",
+            BoundBy("test_spreading_caption_mass_is_the_cells"),
         ),
     ),
     # The superposition figure's offset and its widest clock, each pinned with
