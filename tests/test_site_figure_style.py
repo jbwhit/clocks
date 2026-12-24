@@ -146,9 +146,11 @@ from clocks._replay import Replay, load_replay
 from clocks._scale import scale_sentence
 from clocks._style import style
 from clocks._uncertainty_diagnostic import (
+    UncertaintyDiagnostic,
     coverage_mass_split_sentence,
     coverage_summary_sentence,
     load_uncertainty_diagnostic,
+    read_uncertainty_diagnostic,
     uncertainty_verdict_sentence,
 )
 from clocks._worlds_figures import (
@@ -474,6 +476,7 @@ PRIVATE_FIGURE_MODULES: tuple[str, ...] = (
     "clocks._reach_figure",
     "clocks._impersonator",
     "clocks._echo_study",
+    "clocks._uncertainty_diagnostic",
 )
 PRIVATE_FIGURE_HEIGHTS: dict[str, int] = {
     "surviving_worlds_figure": 300,
@@ -487,6 +490,7 @@ PRIVATE_FIGURE_HEIGHTS: dict[str, int] = {
     "reach_figure": 540,
     "impersonator_figure": 420,
     "paired_spread_figure": 540,
+    "coverage_figure": 420,
 }
 
 
@@ -495,6 +499,16 @@ def _load_population_release() -> PopulationStudy:
     manifest = load_manifest(assets / "echolocation_population_manifest.json")
     return read_population_study(
         assets / "echolocation_population_study.json", manifest
+    )
+
+
+def _load_uncertainty_diagnostic() -> UncertaintyDiagnostic:
+    assets = REPO / "assets"
+    manifest = load_manifest(assets / "echolocation_population_manifest.json")
+    return read_uncertainty_diagnostic(
+        assets / "echolocation_population_uncertainty.json",
+        manifest,
+        assets / "echolocation_population_study.json",
     )
 
 
@@ -514,6 +528,7 @@ PRIVATE_FIGURE_INPUTS: dict[str, Callable[[], object]] = {
     "paired_spread_figure": lambda: load_study(
         REPO / "assets/echolocation_range_study.json"
     ),
+    "coverage_figure": _load_uncertainty_diagnostic,
 }
 
 # Retired image files and library modules that draw figures; later tasks add to

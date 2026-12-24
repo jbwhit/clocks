@@ -59,6 +59,13 @@ RETIRED_VISUALS = {
 ECHO_CERT_SOURCE_HASH = (
     "a4c6b1b7c3c2fce273aaa19f01289e6ca34de2ed8d633f827e798e1af4f47941"
 )
+POPULATION_RELEASE_HASH = (
+    "3fd9836a84ad396ce4e4527c743ca52a14c5cc21375643227c80cc6d2468a87b"
+)
+POPULATION_UNCERTAINTY_HASH = (
+    "082fe2987bca412fa595973bec88c76b316a3332635da3ce7d8cd90325c0078d"
+)
+UNCERTAINTY_GENERATING_REVISION = "83d50cc7dd902ea3aa8b22f61786cf4cf1dc3c55"
 
 
 def test_certified_range_json_matches_raw_hash_and_tracked_records() -> None:
@@ -78,6 +85,16 @@ def test_certified_range_json_matches_raw_hash_and_tracked_records() -> None:
         "format": "schema_v1",
         "sha256": ECHO_CERT_SOURCE_HASH,
     }
+
+
+def test_population_release_is_the_pinned_file() -> None:
+    shipped_bytes = (ASSETS / "echolocation_population_study.json").read_bytes()
+    assert sha256(shipped_bytes).hexdigest() == POPULATION_RELEASE_HASH
+
+
+def test_uncertainty_diagnostic_is_the_pinned_file() -> None:
+    shipped_bytes = (ASSETS / "echolocation_population_uncertainty.json").read_bytes()
+    assert sha256(shipped_bytes).hexdigest() == POPULATION_UNCERTAINTY_HASH
 
 
 def _certified_range_summary() -> tuple[str, str, str]:

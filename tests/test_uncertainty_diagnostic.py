@@ -33,9 +33,13 @@ from matplotlib.colors import to_hex, to_rgba_array
 from matplotlib.legend import Legend
 from matplotlib.lines import Line2D
 from matplotlib.ticker import NullLocator
+from test_generated_assets import (
+    POPULATION_RELEASE_HASH,
+    UNCERTAINTY_GENERATING_REVISION,
+)
 
 from clocks._echo_study import load_study
-from clocks._population_study import wilson_interval
+from clocks._population_study import DIAGNOSTIC_CASE_IDS, wilson_interval
 from clocks._reliability import RELIABILITY_RANGE_STRATUM_EDGES
 from clocks._scenarios import ECHO_M_TRUE, echo_mass_position
 from clocks._style import THEMES, style
@@ -1558,6 +1562,125 @@ def test_coverage_figure_keeps_matplotlib_lazy() -> None:
         check=False,
     )
     assert result.returncode == 0, result.stderr
+
+
+# --- committed uncertainty diagnostic pins ---------------------------------
+
+
+@pytest.fixture(scope="module")
+def committed_diagnostic() -> UncertaintyDiagnostic:
+    return read_uncertainty_diagnostic(
+        REPO_ROOT / DIAGNOSTIC_PATH,
+        MANIFEST,
+        RELEASE_PATH,
+    )
+
+
+def test_committed_diagnostic_matches_the_release(
+    committed_diagnostic: UncertaintyDiagnostic,
+) -> None:
+    header = committed_diagnostic.header
+    assert header["status"] == "diagnostic"
+    assert len(committed_diagnostic.cases) == 384
+    assert header["max_mean_diff_vs_release"] == 0.0
+    assert header["release_sha256"] == RELEASE_SHA256 == POPULATION_RELEASE_HASH
+    assert header["manifest_semantic_sha256"] == MANIFEST["semantic_sha256"]
+    assert header["generating_revision"] == UNCERTAINTY_GENERATING_REVISION
+    for diag_case, release_case in zip(
+        committed_diagnostic.cases, RELEASE.cases, strict=True
+    ):
+        assert diag_case.case_id == release_case.case_id
+        assert diag_case.mean == release_case.mean
+
+
+def test_committed_band_coverage(
+    committed_diagnostic: UncertaintyDiagnostic,
+) -> None:
+    bands = band_coverage(committed_diagnostic)
+    assert len(bands) == 6
+    assert tuple(band.n for band in bands) == (64, 64, 64, 64, 64, 64)
+    assert tuple(band.radial_covered for band in bands) == (61, 61, 52, 53, 50, 64)
+    assert tuple(band.mass_covered for band in bands) == (61, 60, 49, 53, 50, 64)
+    assert sum(band.radial_covered for band in bands) == 341
+    assert sum(band.mass_covered for band in bands) == 337
+
+    sigma3_by_band = tuple(
+        sum(
+            1
+            for case in committed_diagnostic.cases
+            if case.stratum_index == stratum and case.covered_3sigma
+        )
+        for stratum in range(6)
+    )
+    assert sigma3_by_band == (63, 64, 60, 62, 62, 64)
+    assert sum(sigma3_by_band) == 375
+
+
+def test_committed_mass_split(
+    committed_diagnostic: UncertaintyDiagnostic,
+) -> None:
+    split = mass_split_coverage(committed_diagnostic, MANIFEST)
+    assert split == MassSplit(
+        threshold=0.04,
+        light_n=182,
+        light_radial=149,
+        light_mass=146,
+        heavy_n=202,
+        heavy_radial=192,
+        heavy_mass=191,
+    )
+
+
+def test_committed_spot_check_cases(
+    committed_diagnostic: UncertaintyDiagnostic,
+) -> None:
+    by_id = {case.case_id: case for case in committed_diagnostic.cases}
+
+    s00_c027 = by_id["echolocation-population-v1-release-s00-c027"]
+    assert s00_c027.radial_95_covered is False
+    assert s00_c027.marginal_95_covered == (False, False, False, False)
+    assert s00_c027.covered_3sigma is False
+
+    s03_c005 = by_id["echolocation-population-v1-release-s03-c005"]
+    assert s03_c005.radial_95_covered is False
+    assert s03_c005.marginal_95_covered == (False, False, False, False)
+    assert s03_c005.covered_3sigma is True
+
+    default_ids = tuple(
+        f"echolocation-population-v1-release-s0{stratum}-c000" for stratum in range(6)
+    )
+    assert default_ids == DIAGNOSTIC_CASE_IDS
+    for case_id in default_ids:
+        case = by_id[case_id]
+        assert case.radial_95_covered is True, case_id
+        assert case.marginal_95_covered[3] is True, case_id
+        assert case.covered_3sigma is True, case_id
+
+
+def test_committed_coverage_sentences(
+    committed_diagnostic: UncertaintyDiagnostic,
+) -> None:
+    assert coverage_summary_sentence(committed_diagnostic) == (
+        "Across all 384 population cases, the 95% interval covered the true "
+        "distance in 341 cases (89%) and the true mass in 337 (88%). Coverage "
+        "stayed near 95% in the two closest bands (94% to 95%), dipped to 77% "
+        "to 83% in the middle three bands, and hit 100% (all 64 cases) in the "
+        "farthest band."
+    )
+    assert coverage_mass_split_sentence(committed_diagnostic, MANIFEST) == (
+        "Splitting at 0.04, the median of the study’s mass distribution, "
+        "shows where the misses fall: the 95% distance interval covered the "
+        "true distance in 192 of 202 heavier-mass cases (95%), against 149 "
+        "of 182 lighter-mass cases (82%)."
+    )
+    assert uncertainty_verdict_sentence(
+        _committed_range_study(), committed_diagnostic
+    ) == (
+        "The uncertainty checks add a caution: median position spread widens "
+        "with range, yet inside both far ranges larger errors tend to come with "
+        "smaller spreads. Across the population, the 95% intervals covered 89% "
+        "of distances and 88% of masses."
+    )
 
 
 # --- slow integration tests ------------------------------------------------
