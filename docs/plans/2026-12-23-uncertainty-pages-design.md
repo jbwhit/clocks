@@ -205,7 +205,7 @@ coefficients, Gaussian reference ratios) live on Reproducibility.
     > sensing. In the two farthest bands, the filter placed the mass too far out
     > in 126 of 128 cases. Its median estimates were 8.12 and 8.95 head
     > circumradii. Even a fixed guess of 8.95 head circumradii for every case in
-    > both bands would show the same drop: its median error falls from +57% in
+    > both bands would also show a drop: its median error falls from +57% in
     > the second-farthest band to +26% in the farthest. The median true distance
     > in the farthest band is closer to that guess.
 

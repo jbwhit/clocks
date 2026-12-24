@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import hashlib
 import json
 import math
 import os
@@ -36,6 +37,7 @@ from matplotlib.lines import Line2D
 from matplotlib.ticker import NullLocator
 from test_generated_assets import (
     POPULATION_RELEASE_HASH,
+    POPULATION_UNCERTAINTY_HASH,
     UNCERTAINTY_GENERATING_REVISION,
 )
 
@@ -1823,11 +1825,13 @@ def test_coverage_figure_keeps_matplotlib_lazy() -> None:
 
 @pytest.fixture(scope="module")
 def committed_diagnostic() -> UncertaintyDiagnostic:
-    return read_uncertainty_diagnostic(
-        REPO_ROOT / DIAGNOSTIC_PATH,
-        MANIFEST,
-        RELEASE_PATH,
+    # Every committed_* pin below reads this fixture, so it refuses any file
+    # other than the accepted one even when those tests run on their own.
+    path = REPO_ROOT / DIAGNOSTIC_PATH
+    assert hashlib.sha256(path.read_bytes()).hexdigest() == (
+        POPULATION_UNCERTAINTY_HASH
     )
+    return read_uncertainty_diagnostic(path, MANIFEST, RELEASE_PATH)
 
 
 def test_committed_diagnostic_matches_the_release(

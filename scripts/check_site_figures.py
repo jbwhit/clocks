@@ -658,7 +658,7 @@ _SATURATION = re.compile(
     r"sensing\. In the two farthest bands, the filter placed the mass too far out "
     r"in \d+ of \d+ cases\. Its median estimates were \d+\.\d{2} and "
     r"(\d+\.\d{2}) head circumradii\. Even a fixed guess of \1 head circumradii "
-    r"for every case in both bands would show the same drop: its median error "
+    r"for every case in both bands would also show a drop: its median error "
     rf"falls from {_NONNEG_SHARE} in the second-farthest band to "
     rf"{_NONNEG_SHARE} in the farthest\. The median true distance in the "
     r"farthest band is closer to that guess\."
