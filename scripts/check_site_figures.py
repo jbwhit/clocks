@@ -676,6 +676,30 @@ _RANGE_MASS = re.compile(
     rf"inside the mass tolerance of {_TOLERANCE}\."
 )
 
+# Page 8's population-coverage and uncertainty-verdict sentences
+# (`clocks._uncertainty_diagnostic`): whole percents (with D9 equal-endpoint
+# range collapse), counts, and mass threshold as `:g` prints it.
+_PERCENT_RANGE = rf"{_PERCENT}(?: to {_PERCENT})?"
+_COVERAGE_SUMMARY = re.compile(
+    r"Across all \d+ population cases, the 95% interval covered the true "
+    rf"distance in \d+ cases \({_PERCENT}\) and the true mass in \d+ "
+    rf"\({_PERCENT}\)\. Coverage stayed near 95% in the two closest bands "
+    rf"\({_PERCENT_RANGE}\), dipped to {_PERCENT_RANGE} in the middle three "
+    r"bands, and hit 100% \(all \d+ cases\) in the farthest band\."
+)
+_COVERAGE_SPLIT = re.compile(
+    rf"Splitting at {_TOLERANCE}, the median of the study’s mass distribution, "
+    r"shows where the misses fall: the 95% distance interval covered the true "
+    rf"distance in \d+ of \d+ heavier-mass cases \({_PERCENT}\), against \d+ "
+    rf"of \d+ lighter-mass cases \({_PERCENT}\)\."
+)
+_UNCERTAINTY_VERDICT = re.compile(
+    r"The uncertainty checks add a caution: median position spread widens "
+    r"with range, yet inside both far ranges larger errors tend to come with "
+    rf"smaller spreads\. Across the population, the 95% intervals covered "
+    rf"{_PERCENT} of distances and {_PERCENT} of masses\."
+)
+
 # Page 8's coda sentences (`clocks._coda`): powers of ten and values to two
 # significant figures in Unicode superscripts, number words, durations in one
 # unit, and orders of magnitude named in words.

@@ -9,7 +9,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import NamedTuple, cast
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 import numpy as np
 from numpy.typing import NDArray
@@ -35,7 +35,13 @@ from clocks._scenarios import (
 )
 from clocks._validation import finite_float, finite_float_array
 
+if TYPE_CHECKING:
+    from matplotlib.figure import Figure
+
+    from clocks._style import Palette
+
 COVERAGE_LEVEL = 0.95
+COVERAGE_SIZE = (7.5, 4.2)
 DIAGNOSTIC_PATH = Path("assets") / "echolocation_population_uncertainty.json"
 
 _SCHEMA_VERSION = 1
@@ -719,4 +725,284 @@ def mass_split_coverage(
         heavy_n=len(heavy),
         heavy_radial=sum(1 for case in heavy if case.radial_95_covered),
         heavy_mass=sum(1 for case in heavy if case.marginal_95_covered[3]),
+    )
+
+
+def _coverage_percent() -> str:
+    return f"{100 * COVERAGE_LEVEL:.0f}%"
+
+
+def _percent_range(rates: Sequence[float]) -> str:
+    low = f"{100 * min(rates):.0f}%"
+    high = f"{100 * max(rates):.0f}%"
+    return low if low == high else f"{low} to {high}"
+
+
+def coverage_figure(diagnostic: UncertaintyDiagnostic, colors: Palette) -> Figure:
+    """Plot per-band 95% distance and mass coverage rates with Wilson bars.
+
+    Call inside ``with style(theme) as colors:``. Matplotlib is imported here
+    so importing this module (for example in a spawn worker) never starts it.
+    """
+    import matplotlib.pyplot as plt
+    from matplotlib.ticker import NullLocator
+
+    bands = band_coverage(diagnostic)
+    if not bands:
+        raise ValueError("coverage_figure requires at least one band")
+
+    edges = RELIABILITY_RANGE_STRATUM_EDGES
+    level = _coverage_percent()
+    fig, ax = plt.subplots(figsize=COVERAGE_SIZE)
+    ax.grid(visible=False, axis="x")
+    for edge in edges:
+        ax.axvline(edge, color=colors.grid, linewidth=0.8, zorder=0)
+
+    for i, band in enumerate(bands):
+        mid = math.sqrt(band.lower * band.upper)
+        radial_x = mid / 1.04
+        mass_x = mid * 1.04
+        radial_rate = band.radial_covered / band.n
+        mass_rate = band.mass_covered / band.n
+
+        ax.vlines(
+            radial_x,
+            band.radial_wilson[0],
+            band.radial_wilson[1],
+            color=colors.belief,
+            linewidth=1.5,
+            zorder=3,
+            gid=f"radial-interval-{i}",
+        )
+        ax.plot(
+            [radial_x],
+            [radial_rate],
+            linestyle="none",
+            marker="o",
+            markersize=5.5,
+            color=colors.belief,
+            zorder=4,
+            label="distance" if i == 0 else None,
+            gid=f"radial-rate-{i}",
+        )
+        ax.vlines(
+            mass_x,
+            band.mass_wilson[0],
+            band.mass_wilson[1],
+            color=colors.belief_alt,
+            linewidth=1.5,
+            zorder=3,
+            gid=f"mass-interval-{i}",
+        )
+        ax.plot(
+            [mass_x],
+            [mass_rate],
+            linestyle="none",
+            marker="D",
+            markersize=5,
+            color=colors.belief_alt,
+            zorder=4,
+            label="mass" if i == 0 else None,
+            gid=f"mass-rate-{i}",
+        )
+
+    ax.axhline(
+        COVERAGE_LEVEL,
+        color=colors.threshold,
+        linestyle="--",
+        zorder=2,
+        label=f"{level} nominal",
+        gid="nominal-95",
+    )
+
+    ax.set_xscale("log")
+    ax.set_xlim(edges[0], edges[-1])
+    ax.xaxis.set_minor_locator(NullLocator())
+    ax.set_xticks(list(edges), [f"{edge:.2f}" for edge in edges])
+    ax.set_xlabel("range (head circumradii)")
+
+    yticks = [0.0, 0.25, 0.5, 0.75, 1.0]
+    ax.set_ylim(0.0, 1.05)
+    ax.set_yticks(yticks, [f"{100 * y:.0f}%" for y in yticks])
+    ax.set_ylabel(f"cases inside {level} interval")
+    ax.legend(loc="lower left")
+    return fig
+
+
+def coverage_summary_sentence(diagnostic: UncertaintyDiagnostic) -> str:
+    """State overall and per-band 95% distance and mass coverage."""
+    bands = band_coverage(diagnostic)
+    if len(bands) != 6:
+        raise ValueError(
+            f"coverage_summary_sentence requires 6 bands, got {len(bands)}"
+        )
+    n = bands[0].n
+    if any(band.n != n for band in bands):
+        raise ValueError(
+            f"range bands must all have equal size, got {[band.n for band in bands]}"
+        )
+
+    near_rates = [
+        rate
+        for band in bands[:2]
+        for rate in (band.radial_covered / band.n, band.mass_covered / band.n)
+    ]
+    if not all(0.90 <= rate <= 1.00 for rate in near_rates):
+        raise ValueError(
+            "the two closest bands must all have coverage in [0.90, 1.00], "
+            f"got {[round(rate, 4) for rate in near_rates]}"
+        )
+
+    mid_rates = [
+        rate
+        for band in bands[2:5]
+        for rate in (band.radial_covered / band.n, band.mass_covered / band.n)
+    ]
+    min_near = min(near_rates)
+    if not all(rate < 0.90 and rate < min_near for rate in mid_rates):
+        raise ValueError(
+            "the middle three bands must all have coverage below 0.90 and "
+            f"below the closest bands ({min_near:.4f}), "
+            f"got {[round(rate, 4) for rate in mid_rates]}"
+        )
+
+    farthest = bands[5]
+    if farthest.radial_covered != n or farthest.mass_covered != n:
+        raise ValueError(
+            "the farthest band must cover every case on both distance and "
+            f"mass, got {farthest.radial_covered}/{n} and "
+            f"{farthest.mass_covered}/{n}"
+        )
+
+    total_n = sum(band.n for band in bands)
+    total_radial = sum(band.radial_covered for band in bands)
+    total_mass = sum(band.mass_covered for band in bands)
+    level = _coverage_percent()
+    return (
+        f"Across all {total_n} population cases, the {level} interval covered "
+        f"the true distance in {total_radial} cases "
+        f"({100 * total_radial / total_n:.0f}%) and the true mass in "
+        f"{total_mass} ({100 * total_mass / total_n:.0f}%). Coverage stayed "
+        f"near {level} in the two closest bands "
+        f"({_percent_range(near_rates)}), dipped to "
+        f"{_percent_range(mid_rates)} in the middle three bands, and hit "
+        f"100% (all {n} cases) in the farthest band."
+    )
+
+
+def coverage_mass_split_sentence(
+    diagnostic: UncertaintyDiagnostic,
+    manifest: Mapping[str, object],
+) -> str:
+    """State distance coverage above and below the study's mass median."""
+    split = mass_split_coverage(diagnostic, manifest)
+    if split.light_n == 0 or split.heavy_n == 0:
+        raise ValueError(
+            "both mass-split groups must be non-empty, got "
+            f"light_n={split.light_n} and heavy_n={split.heavy_n}"
+        )
+    light_rate = split.light_radial / split.light_n
+    heavy_rate = split.heavy_radial / split.heavy_n
+    if not (split.light_radial * split.heavy_n < split.heavy_radial * split.light_n):
+        raise ValueError(
+            f"lighter-mass distance coverage ({light_rate:.4f}) must be "
+            f"strictly below heavier-mass coverage ({heavy_rate:.4f})"
+        )
+    level = _coverage_percent()
+    return (
+        f"Splitting at {split.threshold:g}, the median of the study’s mass "
+        f"distribution, shows where the misses fall: the {level} distance "
+        f"interval covered the true distance in {split.heavy_radial} of "
+        f"{split.heavy_n} heavier-mass cases ({100 * heavy_rate:.0f}%), "
+        f"against {split.light_radial} of {split.light_n} lighter-mass cases "
+        f"({100 * light_rate:.0f}%)."
+    )
+
+
+def uncertainty_verdict_sentence(
+    study: Mapping[str, Any],
+    diagnostic: UncertaintyDiagnostic,
+) -> str:
+    """Summarize the range-study spread reversal and population coverage."""
+    # D11: _echo_study imports matplotlib at module level; keep imports lazy.
+    from clocks._echo_study import _spearman, error_spread_correlations, summarize
+
+    summary = summarize(study["results"])
+    if len(summary) < 2:
+        raise ValueError(
+            f"uncertainty_verdict_sentence needs at least 2 ranges, got {len(summary)}"
+        )
+    closest, farthest = summary[0], summary[-1]
+    if not (farthest["med_pos_std"] > closest["med_pos_std"]):
+        raise ValueError(
+            "farthest median position spread must exceed closest: "
+            f"{farthest['med_pos_std']!r} at {farthest['range_r']:g} vs "
+            f"{closest['med_pos_std']!r} at {closest['range_r']:g}"
+        )
+    ranges = [row["range_r"] for row in summary]
+    std_trend = _spearman(
+        ranges,
+        [row["med_pos_std"] for row in summary],
+        "median position spread vs range",
+    )
+    if not (std_trend > 0.0):
+        raise ValueError(
+            "median position spread must be positively correlated with range: "
+            f"Spearman correlation is {std_trend!r}"
+        )
+
+    for far_range in ranges[-2:]:
+        far_pos, far_mass = error_spread_correlations(study, far_range)
+        if not (far_pos < 0.0):
+            raise ValueError(
+                "position error-vs-spread Spearman correlation at range "
+                f"{far_range:g} must be negative, got {far_pos!r}"
+            )
+        if not (far_mass < 0.0):
+            raise ValueError(
+                "mass error-vs-spread Spearman correlation at range "
+                f"{far_range:g} must be negative, got {far_mass!r}"
+            )
+
+    bands = band_coverage(diagnostic)
+    if len(bands) != 6:
+        raise ValueError(
+            f"uncertainty_verdict_sentence requires 6 bands, got {len(bands)}"
+        )
+    total_n = sum(band.n for band in bands)
+    total_radial = sum(band.radial_covered for band in bands)
+    total_mass = sum(band.mass_covered for band in bands)
+    overall_radial = total_radial / total_n
+    overall_mass = total_mass / total_n
+    if not (overall_radial < COVERAGE_LEVEL):
+        raise ValueError(
+            f"overall radial coverage ({overall_radial:.4f}) must be below "
+            f"{COVERAGE_LEVEL!r}"
+        )
+    if not (overall_mass < COVERAGE_LEVEL):
+        raise ValueError(
+            f"overall mass coverage ({overall_mass:.4f}) must be below "
+            f"{COVERAGE_LEVEL!r}"
+        )
+    for band_index in range(2, 5):
+        band = bands[band_index]
+        radial_rate = band.radial_covered / band.n
+        mass_rate = band.mass_covered / band.n
+        if not (radial_rate < 0.90):
+            raise ValueError(
+                f"Band {band_index} radial coverage ({radial_rate:.4f}) "
+                "must be below 0.90"
+            )
+        if not (mass_rate < 0.90):
+            raise ValueError(
+                f"Band {band_index} mass coverage ({mass_rate:.4f}) must be below 0.90"
+            )
+
+    level = _coverage_percent()
+    return (
+        "The uncertainty checks add a caution: median position spread widens "
+        "with range, yet inside both far ranges larger errors tend to come "
+        f"with smaller spreads. Across the population, the {level} intervals "
+        f"covered {100 * overall_radial:.0f}% of distances and "
+        f"{100 * overall_mass:.0f}% of masses."
     )

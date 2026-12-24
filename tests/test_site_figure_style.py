@@ -65,6 +65,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
+import _uncertainty_fixtures
 import matplotlib.pyplot as plt
 import numpy as np
 import pytest
@@ -144,6 +145,12 @@ from clocks._reliability import load_manifest
 from clocks._replay import Replay, load_replay
 from clocks._scale import scale_sentence
 from clocks._style import style
+from clocks._uncertainty_diagnostic import (
+    coverage_mass_split_sentence,
+    coverage_summary_sentence,
+    load_uncertainty_diagnostic,
+    uncertainty_verdict_sentence,
+)
 from clocks._worlds_figures import (
     CONTOUR_MASSES,
     F1_PANELS,
@@ -533,6 +540,7 @@ LIBRARY_DRAWING_MODULES: tuple[str, ...] = (
     "src/clocks/_echo_study.py",
     "src/clocks/_model_study.py",
     "src/clocks/_population_study.py",
+    "src/clocks/_uncertainty_diagnostic.py",
     "src/clocks/_clip_parts.py",
     "src/clocks/_clip_maps.py",
     "src/clocks/_clip_models.py",
@@ -5172,6 +5180,77 @@ def test_range_and_paired_patterns_fit_the_sentences() -> None:
     study = load_study(REPO / "assets" / "echolocation_range_study.json")
     assert check_site_figures._RANGE_SPREAD.fullmatch(range_spread_sentence(study))
     assert check_site_figures._PAIRED_SPREAD.fullmatch(paired_spread_sentence(study))
+
+
+def test_new_page_8_patterns_fit_the_sentences() -> None:
+    design_counts = _uncertainty_fixtures.synthetic_diagnostic(
+        [
+            (64, 61, 61),
+            (64, 61, 60),
+            (64, 52, 49),
+            (64, 53, 53),
+            (64, 50, 50),
+            (64, 64, 64),
+        ]
+    )
+    summary_text = coverage_summary_sentence(design_counts)
+    assert check_site_figures._COVERAGE_SUMMARY.fullmatch(summary_text)
+    assert not check_site_figures._COVERAGE_SUMMARY.fullmatch(
+        summary_text.replace("89%", "88.8%")
+    )
+    assert not check_site_figures._COVERAGE_SUMMARY.fullmatch(
+        summary_text.replace("94% to 95%", "94–95%")
+    )
+
+    equal_endpoints = _uncertainty_fixtures.synthetic_diagnostic(
+        [
+            (64, 61, 61),
+            (64, 61, 61),
+            (64, 51, 51),
+            (64, 51, 51),
+            (64, 51, 51),
+            (64, 64, 64),
+        ]
+    )
+    equal_summary_text = coverage_summary_sentence(equal_endpoints)
+    assert "(95%)" in equal_summary_text
+    assert "dipped to 80%" in equal_summary_text
+    assert check_site_figures._COVERAGE_SUMMARY.fullmatch(equal_summary_text)
+
+    manifest = _uncertainty_fixtures.MANIFEST
+    light_indices = [
+        int(c["case_index"]) for c in manifest["cases"] if c["mass"] < 0.04
+    ]
+    heavy_indices = [
+        int(c["case_index"]) for c in manifest["cases"] if c["mass"] >= 0.04
+    ]
+    misses = set(light_indices[:33]) | set(heavy_indices[:10])
+    split_cases = [
+        _uncertainty_fixtures.case_record(i, radial_covered=(i not in misses))
+        for i in range(len(manifest["cases"]))
+    ]
+    loaded = load_uncertainty_diagnostic(
+        _uncertainty_fixtures.encode(
+            _uncertainty_fixtures.diagnostic_document(cases=split_cases)
+        ),
+        manifest,
+        _uncertainty_fixtures.RELEASE_BYTES,
+    )
+    split_text = coverage_mass_split_sentence(loaded, manifest)
+    assert check_site_figures._COVERAGE_SPLIT.fullmatch(split_text)
+    assert not check_site_figures._COVERAGE_SPLIT.fullmatch(
+        split_text.replace("82%", "81.9%")
+    )
+    assert not check_site_figures._COVERAGE_SPLIT.fullmatch(
+        split_text.replace("study’s", "study's")
+    )
+
+    study = load_study(REPO / "assets" / "echolocation_range_study.json")
+    verdict_text = uncertainty_verdict_sentence(study, design_counts)
+    assert check_site_figures._UNCERTAINTY_VERDICT.fullmatch(verdict_text)
+    assert not check_site_figures._UNCERTAINTY_VERDICT.fullmatch(
+        verdict_text.replace("89%", "88.8%")
+    )
 
 
 def test_page_8_head_is_the_lattice() -> None:

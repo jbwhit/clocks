@@ -5,13 +5,16 @@ import json
 import math
 import os
 import platform
+import statistics
 import subprocess
 import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pytest
+from _figure_artists import assert_shown, off_palette, one
 from _uncertainty_fixtures import (
     MANIFEST,
     MANIFEST_PATH,
@@ -19,15 +22,23 @@ from _uncertainty_fixtures import (
     RELEASE_BYTES,
     RELEASE_PATH,
     RELEASE_SHA256,
+    REPO_ROOT,
     case_record,
     diagnostic_document,
     encode,
     synthetic_diagnostic,
 )
+from matplotlib.collections import LineCollection
+from matplotlib.colors import to_hex, to_rgba_array
+from matplotlib.legend import Legend
+from matplotlib.lines import Line2D
+from matplotlib.ticker import NullLocator
 
+from clocks._echo_study import load_study
 from clocks._population_study import wilson_interval
 from clocks._reliability import RELIABILITY_RANGE_STRATUM_EDGES
 from clocks._scenarios import ECHO_M_TRUE, echo_mass_position
+from clocks._style import THEMES, style
 from clocks._uncertainty_diagnostic import (
     COVERAGE_LEVEL,
     DIAGNOSTIC_PATH,
@@ -37,10 +48,14 @@ from clocks._uncertainty_diagnostic import (
     UncertaintyDiagnostic,
     band_coverage,
     cloud_diagnostics,
+    coverage_figure,
+    coverage_mass_split_sentence,
+    coverage_summary_sentence,
     load_uncertainty_diagnostic,
     mass_split_coverage,
     read_uncertainty_diagnostic,
     run_diagnostic_case,
+    uncertainty_verdict_sentence,
 )
 
 _CONTROLS = MANIFEST["controls"]
@@ -888,6 +903,661 @@ def test_band_coverage_and_mass_split_on_a_fixture() -> None:
     uniform_manifest["population"]["mass"]["distribution"] = "uniform"
     with pytest.raises(ValueError, match="log_uniform"):
         mass_split_coverage(loaded, uniform_manifest)
+
+
+# --- coverage sentences and figure -----------------------------------------
+
+_DESIGN_BANDS: tuple[tuple[int, int, int], ...] = (
+    (64, 61, 61),
+    (64, 61, 60),
+    (64, 52, 49),
+    (64, 53, 53),
+    (64, 50, 50),
+    (64, 64, 64),
+)
+_DESIGN_COUNTS = synthetic_diagnostic(_DESIGN_BANDS)
+_RANGE_STUDY_PATH = REPO_ROOT / "assets" / "echolocation_range_study.json"
+
+
+def _committed_range_study() -> dict:
+    return load_study(_RANGE_STUDY_PATH)
+
+
+def test_coverage_summary_sentence_on_design_counts() -> None:
+    assert coverage_summary_sentence(_DESIGN_COUNTS) == (
+        "Across all 384 population cases, the 95% interval covered the true "
+        "distance in 341 cases (89%) and the true mass in 337 (88%). Coverage "
+        "stayed near 95% in the two closest bands (94% to 95%), dipped to 77% "
+        "to 83% in the middle three bands, and hit 100% (all 64 cases) in the "
+        "farthest band."
+    )
+
+    # D9: equal rounded endpoints collapse to a single percent.
+    equal_endpoints = synthetic_diagnostic(
+        [
+            (64, 61, 61),
+            (64, 61, 61),
+            (64, 51, 51),
+            (64, 51, 51),
+            (64, 51, 51),
+            (64, 64, 64),
+        ]
+    )
+    assert coverage_summary_sentence(equal_endpoints) == (
+        "Across all 384 population cases, the 95% interval covered the true "
+        "distance in 339 cases (88%) and the true mass in 339 (88%). Coverage "
+        "stayed near 95% in the two closest bands (95%), dipped to 80% in the "
+        "middle three bands, and hit 100% (all 64 cases) in the farthest band."
+    )
+
+
+@pytest.mark.parametrize(
+    ("bands", "match"),
+    [
+        pytest.param(
+            [
+                (64, 61, 61),
+                (64, 61, 60),
+                (64, 52, 49),
+                (64, 53, 53),
+                (64, 50, 50),
+                (64, 63, 64),
+            ],
+            "farthest band",
+            id="band-5-radial-63",
+        ),
+        pytest.param(
+            [
+                (64, 61, 61),
+                (64, 61, 60),
+                (64, 52, 49),
+                (64, 53, 53),
+                (64, 50, 50),
+                (64, 64, 63),
+            ],
+            "farthest band",
+            id="band-5-mass-63",
+        ),
+        pytest.param(
+            [
+                (64, 61, 61),
+                (64, 57, 60),
+                (64, 52, 49),
+                (64, 53, 53),
+                (64, 50, 50),
+                (64, 64, 64),
+            ],
+            "closest bands",
+            id="band-1-radial-57",
+        ),
+        pytest.param(
+            [
+                (64, 61, 61),
+                (64, 61, 57),
+                (64, 52, 49),
+                (64, 53, 53),
+                (64, 50, 50),
+                (64, 64, 64),
+            ],
+            "closest bands",
+            id="band-1-mass-57",
+        ),
+        pytest.param(
+            [
+                (64, 61, 61),
+                (64, 61, 60),
+                (64, 52, 49),
+                (64, 58, 53),
+                (64, 50, 50),
+                (64, 64, 64),
+            ],
+            "middle three bands",
+            id="band-3-radial-58",
+        ),
+        pytest.param(
+            [
+                (64, 61, 61),
+                (64, 61, 60),
+                (64, 52, 49),
+                (64, 53, 58),
+                (64, 50, 50),
+                (64, 64, 64),
+            ],
+            "middle three bands",
+            id="band-3-mass-58",
+        ),
+        pytest.param(
+            [
+                (63, 60, 60),
+                (64, 61, 60),
+                (64, 52, 49),
+                (64, 53, 53),
+                (64, 50, 50),
+                (64, 64, 64),
+            ],
+            "equal size",
+            id="unequal-sizes",
+        ),
+        pytest.param(
+            list(_DESIGN_BANDS[:5]),
+            "6 bands",
+            id="five-bands",
+        ),
+    ],
+)
+def test_coverage_summary_sentence_guards(
+    bands: Sequence[tuple[int, int, int]], match: str
+) -> None:
+    with pytest.raises(ValueError, match=match):
+        coverage_summary_sentence(synthetic_diagnostic(bands))
+
+
+def test_coverage_mass_split_sentence() -> None:
+    lo, hi = MANIFEST["population"]["mass"]["bounds"]
+    threshold = math.sqrt(lo * hi)
+    light_indices = [
+        int(case["case_index"])
+        for case in MANIFEST["cases"]
+        if case["mass"] < threshold
+    ]
+    heavy_indices = [
+        int(case["case_index"])
+        for case in MANIFEST["cases"]
+        if case["mass"] >= threshold
+    ]
+    assert len(light_indices) == 182
+    assert len(heavy_indices) == 202
+
+    # Choose 33 light misses and 10 heavy misses; compute expected counts independently.
+    radial_misses = set(light_indices[:33]) | set(heavy_indices[:10])
+    cases = [
+        case_record(index, radial_covered=(index not in radial_misses))
+        for index in range(len(MANIFEST["cases"]))
+    ]
+    loaded = load_uncertainty_diagnostic(
+        encode(diagnostic_document(cases=cases)), MANIFEST, RELEASE_BYTES
+    )
+    expected_heavy_n = len(heavy_indices)
+    expected_heavy_cov = sum(i not in radial_misses for i in heavy_indices)
+    expected_light_n = len(light_indices)
+    expected_light_cov = sum(i not in radial_misses for i in light_indices)
+    expected = (
+        f"Splitting at {threshold:g}, the median of the study’s mass "
+        "distribution, shows where the misses fall: the 95% distance interval "
+        f"covered the true distance in {expected_heavy_cov} of "
+        f"{expected_heavy_n} heavier-mass cases "
+        f"({100 * expected_heavy_cov / expected_heavy_n:.0f}%), against "
+        f"{expected_light_cov} of {expected_light_n} lighter-mass cases "
+        f"({100 * expected_light_cov / expected_light_n:.0f}%)."
+    )
+    assert coverage_mass_split_sentence(loaded, MANIFEST) == expected
+    assert expected == (
+        "Splitting at 0.04, the median of the study’s mass distribution, "
+        "shows where the misses fall: the 95% distance interval covered the "
+        "true distance in 192 of 202 heavier-mass cases (95%), against 149 "
+        "of 182 lighter-mass cases (82%)."
+    )
+
+    # A second miss choice verifies the numbers are computed, not fixed.
+    alt_misses = set(light_indices[:50]) | set(heavy_indices[:12])
+    alt_cases = [
+        case_record(index, radial_covered=(index not in alt_misses))
+        for index in range(len(MANIFEST["cases"]))
+    ]
+    alt_loaded = load_uncertainty_diagnostic(
+        encode(diagnostic_document(cases=alt_cases)), MANIFEST, RELEASE_BYTES
+    )
+    assert coverage_mass_split_sentence(alt_loaded, MANIFEST) == (
+        "Splitting at 0.04, the median of the study’s mass distribution, "
+        "shows where the misses fall: the 95% distance interval covered the "
+        "true distance in 190 of 202 heavier-mass cases (94%), against 132 "
+        "of 182 lighter-mass cases (73%)."
+    )
+
+    # Refusal: light rate == heavy rate (100% vs 100%).
+    all_covered = load_uncertainty_diagnostic(
+        encode(
+            diagnostic_document(
+                cases=[
+                    case_record(i, radial_covered=True)
+                    for i in range(len(MANIFEST["cases"]))
+                ]
+            )
+        ),
+        MANIFEST,
+        RELEASE_BYTES,
+    )
+    with pytest.raises(ValueError, match="lighter-mass"):
+        coverage_mass_split_sentence(all_covered, MANIFEST)
+
+    # Refusal: light rate > heavy rate.
+    heavy_misses_only = set(heavy_indices[:20])
+    light_higher = load_uncertainty_diagnostic(
+        encode(
+            diagnostic_document(
+                cases=[
+                    case_record(i, radial_covered=(i not in heavy_misses_only))
+                    for i in range(len(MANIFEST["cases"]))
+                ]
+            )
+        ),
+        MANIFEST,
+        RELEASE_BYTES,
+    )
+    with pytest.raises(ValueError, match="lighter-mass"):
+        coverage_mass_split_sentence(light_higher, MANIFEST)
+
+    # Refusal: empty light group and empty heavy group.
+    only_heavy = UncertaintyDiagnostic(
+        header=loaded.header,
+        cases=tuple(c for c in loaded.cases if c.mass >= threshold),
+    )
+    with pytest.raises(ValueError, match="non-empty"):
+        coverage_mass_split_sentence(only_heavy, MANIFEST)
+
+    only_light = UncertaintyDiagnostic(
+        header=loaded.header,
+        cases=tuple(c for c in loaded.cases if c.mass < threshold),
+    )
+    with pytest.raises(ValueError, match="non-empty"):
+        coverage_mass_split_sentence(only_light, MANIFEST)
+
+    # Refusal: non-log-uniform manifest (D8).
+    uniform_manifest = json.loads(MANIFEST_PATH.read_bytes())
+    uniform_manifest["population"]["mass"]["distribution"] = "uniform"
+    with pytest.raises(ValueError, match="log_uniform"):
+        coverage_mass_split_sentence(loaded, uniform_manifest)
+
+
+def test_uncertainty_verdict_sentence() -> None:
+    study = _committed_range_study()
+    assert uncertainty_verdict_sentence(study, _DESIGN_COUNTS) == (
+        "The uncertainty checks add a caution: median position spread widens "
+        "with range, yet inside both far ranges larger errors tend to come with "
+        "smaller spreads. Across the population, the 95% intervals covered 89% "
+        "of distances and 88% of masses."
+    )
+
+
+def _study_far_not_above_closest() -> dict:
+    study = _committed_range_study()
+    closest_med = statistics.median(
+        run["pos_std"] for run in study["results"] if run["range_r"] == 2.0
+    )
+    far_med = statistics.median(
+        run["pos_std"] for run in study["results"] if run["range_r"] == 8.0
+    )
+    scale = closest_med / far_med
+    for run in study["results"]:
+        if run["range_r"] == 8.0:
+            run["pos_std"] *= scale
+    new_far_med = statistics.median(
+        run["pos_std"] for run in study["results"] if run["range_r"] == 8.0
+    )
+    if new_far_med > closest_med:
+        for run in study["results"]:
+            if run["range_r"] == 8.0:
+                run["pos_std"] = math.nextafter(run["pos_std"], 0.0)
+    assert (
+        statistics.median(
+            run["pos_std"] for run in study["results"] if run["range_r"] == 8.0
+        )
+        <= closest_med
+    )
+    return study
+
+
+def _study_nonpositive_trend() -> dict:
+    study = _committed_range_study()
+    shifts = {2.6: 10.0, 3.5: 9.0, 4.6: 8.0}
+    for run in study["results"]:
+        if run["range_r"] in shifts:
+            run["pos_std"] += shifts[run["range_r"]]
+    closest_med = statistics.median(
+        run["pos_std"] for run in study["results"] if run["range_r"] == 2.0
+    )
+    far_med = statistics.median(
+        run["pos_std"] for run in study["results"] if run["range_r"] == 8.0
+    )
+    assert far_med > closest_med
+    return study
+
+
+def _study_with_positive_far_correlation(
+    range_r: float, error_key: str, spread_key: str
+) -> dict:
+    study = _committed_range_study()
+    at_range = [run for run in study["results"] if run["range_r"] == range_r]
+    ordered_by_error = sorted(at_range, key=lambda r: r[error_key])
+    sorted_spreads = sorted(run[spread_key] for run in at_range)
+    for run, spread in zip(ordered_by_error, sorted_spreads, strict=True):
+        run[spread_key] = spread
+    return study
+
+
+_OVERALL_RADIAL_HIGH = synthetic_diagnostic(
+    [
+        (200, 200, 190),
+        (200, 200, 190),
+        (10, 8, 8),
+        (10, 8, 8),
+        (10, 8, 8),
+        (200, 200, 190),
+    ]
+)
+_OVERALL_MASS_HIGH = synthetic_diagnostic(
+    [
+        (200, 190, 200),
+        (200, 190, 200),
+        (10, 8, 8),
+        (10, 8, 8),
+        (10, 8, 8),
+        (200, 190, 200),
+    ]
+)
+
+
+@pytest.mark.parametrize(
+    ("build_study", "diagnostic", "match"),
+    [
+        pytest.param(
+            _study_far_not_above_closest,
+            _DESIGN_COUNTS,
+            "farthest median position spread",
+            id="far-med-pos-std-not-above-closest",
+        ),
+        pytest.param(
+            _study_nonpositive_trend,
+            _DESIGN_COUNTS,
+            "positively correlated",
+            id="nonpositive-trend",
+        ),
+        pytest.param(
+            lambda: _study_with_positive_far_correlation(
+                6.1, "position_error", "pos_std"
+            ),
+            _DESIGN_COUNTS,
+            r"position error-vs-spread .* 6\.1 .* negative",
+            id="far-6.1-position-nonnegative",
+        ),
+        pytest.param(
+            lambda: _study_with_positive_far_correlation(6.1, "mass_error", "mass_std"),
+            _DESIGN_COUNTS,
+            r"mass error-vs-spread .* 6\.1 .* negative",
+            id="far-6.1-mass-nonnegative",
+        ),
+        pytest.param(
+            lambda: _study_with_positive_far_correlation(
+                8.0, "position_error", "pos_std"
+            ),
+            _DESIGN_COUNTS,
+            r"position error-vs-spread .* 8 .* negative",
+            id="far-8.0-position-nonnegative",
+        ),
+        pytest.param(
+            lambda: _study_with_positive_far_correlation(8.0, "mass_error", "mass_std"),
+            _DESIGN_COUNTS,
+            r"mass error-vs-spread .* 8 .* negative",
+            id="far-8.0-mass-nonnegative",
+        ),
+        pytest.param(
+            _committed_range_study,
+            _OVERALL_RADIAL_HIGH,
+            "overall radial coverage",
+            id="overall-radial-ge-95",
+        ),
+        pytest.param(
+            _committed_range_study,
+            _OVERALL_MASS_HIGH,
+            "overall mass coverage",
+            id="overall-mass-ge-95",
+        ),
+        pytest.param(
+            _committed_range_study,
+            synthetic_diagnostic(
+                [
+                    (64, 61, 61),
+                    (64, 61, 60),
+                    (64, 52, 49),
+                    (64, 58, 53),
+                    (64, 50, 50),
+                    (64, 64, 64),
+                ]
+            ),
+            "Band 3 radial coverage",
+            id="band-3-radial-ge-90",
+        ),
+        pytest.param(
+            _committed_range_study,
+            synthetic_diagnostic(
+                [
+                    (64, 61, 61),
+                    (64, 61, 60),
+                    (64, 52, 49),
+                    (64, 53, 58),
+                    (64, 50, 50),
+                    (64, 64, 64),
+                ]
+            ),
+            "Band 3 mass coverage",
+            id="band-3-mass-ge-90",
+        ),
+        pytest.param(
+            _committed_range_study,
+            synthetic_diagnostic(list(_DESIGN_BANDS[:5])),
+            "6 bands",
+            id="five-bands",
+        ),
+    ],
+)
+def test_uncertainty_verdict_sentence_guards(
+    build_study: Callable[[], dict],
+    diagnostic: UncertaintyDiagnostic,
+    match: str,
+) -> None:
+    if diagnostic is _OVERALL_RADIAL_HIGH:
+        radial_rate = sum(c.radial_95_covered for c in diagnostic.cases) / len(
+            diagnostic.cases
+        )
+        mass_rate = sum(c.marginal_95_covered[3] for c in diagnostic.cases) / len(
+            diagnostic.cases
+        )
+        assert radial_rate == pytest.approx(0.990, abs=1e-3)
+        assert mass_rate == pytest.approx(0.943, abs=1e-3)
+    if diagnostic is _OVERALL_MASS_HIGH:
+        radial_rate = sum(c.radial_95_covered for c in diagnostic.cases) / len(
+            diagnostic.cases
+        )
+        mass_rate = sum(c.marginal_95_covered[3] for c in diagnostic.cases) / len(
+            diagnostic.cases
+        )
+        assert radial_rate == pytest.approx(0.943, abs=1e-3)
+        assert mass_rate == pytest.approx(0.990, abs=1e-3)
+
+    with pytest.raises(ValueError, match=match):
+        uncertainty_verdict_sentence(build_study(), diagnostic)
+
+
+def test_uncertainty_verdict_sentence_takes_unequal_bands() -> None:
+    unequal = synthetic_diagnostic(
+        [
+            (100, 93, 93),
+            (100, 93, 93),
+            (10, 8, 8),
+            (10, 8, 8),
+            (10, 8, 8),
+            (100, 100, 100),
+        ]
+    )
+    total = len(unequal.cases)
+    assert total == 330
+    assert sum(c.radial_95_covered for c in unequal.cases) == 310
+    assert sum(c.marginal_95_covered[3] for c in unequal.cases) == 310
+    assert 310 / 330 == pytest.approx(0.939, abs=1e-3)
+
+    sentence = uncertainty_verdict_sentence(_committed_range_study(), unequal)
+    assert sentence == (
+        "The uncertainty checks add a caution: median position spread widens "
+        "with range, yet inside both far ranges larger errors tend to come with "
+        "smaller spreads. Across the population, the 95% intervals covered 94% "
+        "of distances and 94% of masses."
+    )
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_coverage_figure_artists(theme: str) -> None:
+    edges = RELIABILITY_RANGE_STRATUM_EDGES
+    bands = band_coverage(_DESIGN_COUNTS)
+    with style(theme) as colors:
+        fig = coverage_figure(_DESIGN_COUNTS, colors)
+        try:
+            fig.canvas.draw()
+            assert tuple(fig.get_size_inches()) == (7.5, 4.2)
+            assert len(fig.axes) == 1
+            (ax,) = fig.axes
+
+            assert ax.get_xscale() == "log"
+            assert ax.get_xlim() == (edges[0], edges[-1])
+            np.testing.assert_allclose(ax.get_xticks(), edges)
+            assert [t.get_text() for t in ax.get_xticklabels()] == [
+                f"{edge:.2f}" for edge in edges
+            ]
+            assert isinstance(ax.xaxis.get_minor_locator(), NullLocator)
+            assert len(ax.get_xticks(minor=True)) == 0
+            assert ax.get_xlabel() == "range (head circumradii)"
+
+            dividers = [
+                line
+                for line in ax.get_lines()
+                if line.get_gid() is None and len(set(line.get_xdata())) == 1
+            ]
+            assert sorted(
+                float(line.get_xdata()[0]) for line in dividers
+            ) == pytest.approx(sorted(edges))
+            for line in dividers:
+                assert to_hex(line.get_color()) == to_hex(colors.grid)
+
+            assert ax.get_ylim() == (0.0, 1.05)
+            assert ax.get_ylabel() == "cases inside 95% interval"
+            np.testing.assert_allclose(ax.get_yticks(), [0.0, 0.25, 0.5, 0.75, 1.0])
+            assert [t.get_text() for t in ax.get_yticklabels()] == [
+                "0%",
+                "25%",
+                "50%",
+                "75%",
+                "100%",
+            ]
+
+            nominal = one(ax, "nominal-95")
+            assert isinstance(nominal, Line2D)
+            assert_shown(nominal, "line")
+            np.testing.assert_allclose(
+                nominal.get_ydata(), [COVERAGE_LEVEL, COVERAGE_LEVEL]
+            )
+            assert to_hex(nominal.get_color()) == to_hex(colors.threshold)
+            assert nominal.get_linestyle() == "--"
+            assert nominal.get_label() == "95% nominal"
+
+            for i, band in enumerate(bands):
+                mid = math.sqrt(band.lower * band.upper)
+                radial_x = mid / 1.04
+                mass_x = mid * 1.04
+
+                r_mark = one(ax, f"radial-rate-{i}")
+                assert isinstance(r_mark, Line2D)
+                assert_shown(r_mark, "marks")
+                np.testing.assert_allclose(
+                    r_mark.get_xydata(),
+                    [[radial_x, band.radial_covered / band.n]],
+                    rtol=1e-12,
+                    atol=0,
+                )
+                assert r_mark.get_linestyle() == "None"
+                assert r_mark.get_marker() == "o"
+                assert to_hex(r_mark.get_color()) == to_hex(colors.belief)
+
+                r_bar = one(ax, f"radial-interval-{i}")
+                assert isinstance(r_bar, LineCollection)
+                assert_shown(r_bar, "segments")
+                np.testing.assert_allclose(
+                    r_bar.get_segments(),
+                    [
+                        [
+                            [radial_x, band.radial_wilson[0]],
+                            [radial_x, band.radial_wilson[1]],
+                        ]
+                    ],
+                    rtol=1e-12,
+                    atol=0,
+                )
+                assert {to_hex(c) for c in to_rgba_array(r_bar.get_colors())} == {
+                    to_hex(colors.belief)
+                }
+
+                m_mark = one(ax, f"mass-rate-{i}")
+                assert isinstance(m_mark, Line2D)
+                assert_shown(m_mark, "marks")
+                np.testing.assert_allclose(
+                    m_mark.get_xydata(),
+                    [[mass_x, band.mass_covered / band.n]],
+                    rtol=1e-12,
+                    atol=0,
+                )
+                assert m_mark.get_linestyle() == "None"
+                assert m_mark.get_marker() == "D"
+                assert to_hex(m_mark.get_color()) == to_hex(colors.belief_alt)
+
+                m_bar = one(ax, f"mass-interval-{i}")
+                assert isinstance(m_bar, LineCollection)
+                assert_shown(m_bar, "segments")
+                np.testing.assert_allclose(
+                    m_bar.get_segments(),
+                    [[[mass_x, band.mass_wilson[0]], [mass_x, band.mass_wilson[1]]]],
+                    rtol=1e-12,
+                    atol=0,
+                )
+                assert {to_hex(c) for c in to_rgba_array(m_bar.get_colors())} == {
+                    to_hex(colors.belief_alt)
+                }
+
+            legend = ax.get_legend()
+            assert legend is not None
+            assert legend._loc == Legend.codes["lower left"]
+            assert [t.get_text() for t in legend.get_texts()] == [
+                "distance",
+                "mass",
+                "95% nominal",
+            ]
+            leg_box = legend.get_window_extent()
+            ax_box = ax.get_window_extent()
+            assert (leg_box.x0 + leg_box.x1) / 2 < (ax_box.x0 + ax_box.x1) / 2
+            assert (leg_box.y0 + leg_box.y1) / 2 < (ax_box.y0 + ax_box.y1) / 2
+
+            assert off_palette(fig, colors) == set()
+        finally:
+            plt.close(fig)
+
+
+def test_coverage_figure_keeps_matplotlib_lazy() -> None:
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import sys; "
+                "from clocks._uncertainty_diagnostic import ("
+                "coverage_figure, coverage_summary_sentence, "
+                "coverage_mass_split_sentence, uncertainty_verdict_sentence"
+                "); "
+                "assert 'matplotlib' not in sys.modules; "
+                "assert 'clocks._echo_study' not in sys.modules"
+            ),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
 
 
 # --- slow integration tests ------------------------------------------------
