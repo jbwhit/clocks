@@ -15,6 +15,7 @@ on:
       - "assets/echolocation_range_study.json"
       - "assets/echolocation_population_manifest.json"
       - "assets/echolocation_population_study.json"
+      - "assets/echolocation_population_uncertainty.json"
       - "scripts/check_site_*.py"
       - "pyproject.toml"
       - "uv.lock"

@@ -468,8 +468,8 @@ DEPLOY_SOURCE_COUNTS = {
     "story/two-hidden-masses.html": (0, 1, 0, 1),  # labels; superposition
     # the two study plots; the impersonator
     "story/how-many-masses.html": (0, 0, 0, 3),
-    # direction and distance, and the range study; the signal plot
-    "story/gravitational-echolocation.html": (2, 0, 0, 1),
+    # direction and distance, range study, paired spread, coverage; the signal plot
+    "story/gravitational-echolocation.html": (4, 0, 0, 1),
     "method/the-particle-filter.html": (0, 0, 0, 1),
     "reproduce/reproducibility.html": (1, 0, 0, 0),  # the population study
 }
@@ -483,14 +483,14 @@ def test_deploy_source_counts_add_up_to_each_pages_plots() -> None:
     to see what it loads, and two plots of one page changing places between
     sources leave every count as it was. Which archive reaches which plot is
     pinned by the cell pins of tests/test_site_figure_style.py. The totals
-    are the figures the bullet names under each source: four from data files,
+    are the figures the bullet names under each source: six from data files,
     five from the replay archives (One Clock Is Not Enough has one and The
-    Search two), two from an archive and the library, and the rest.
+    Search two), three from an archive and the library, and the rest.
     """
     counts = DEPLOY_SOURCE_COUNTS
     assert {page: sum(row) for page, row in counts.items()} == _listed_plots()
     totals = tuple(sum(column) for column in zip(*counts.values(), strict=True))
-    assert totals == (4, 5, 3, 8)
+    assert totals == (6, 5, 3, 8)
 
 
 REPLAY_DATA_ENDING = (

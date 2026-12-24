@@ -70,6 +70,10 @@ FORBIDDEN_CURRENT_CLAIMS: dict[str, str] = {
     "meaningfully " + "alive": (
         "ESS measures how evenly weight is spread; it cannot see duplicates"
     ),
+    "sets each run's errors " + "against the spread": (
+        "range_study_figure compares medians; paired_spread_figure pairs each run"
+    ),
+    "noise of one " + "observation": "use one contrast's noise s.d.",
 }
 # Claims matched only where no word character follows them: the old command
 # module's name is a prefix of current ones (clocks._clips, the _clip_* modules).
@@ -300,6 +304,12 @@ CONTRACT: list[tuple[str, str, str, str | None]] = [
         "story/gravitational-echolocation.html",
         "reproduce/reproducibility.html",
         "sec-population-study",
+    ),
+    (
+        "content",
+        "story/gravitational-echolocation.html",
+        "reproduce/reproducibility.html",
+        "sec-population-uncertainty",
     ),
 ]
 

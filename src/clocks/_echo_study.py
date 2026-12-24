@@ -302,37 +302,6 @@ def paired_spread_sentence(study: Mapping[str, Any]) -> str:
     )
 
 
-def lost_sentence(study: Mapping[str, Any]) -> str:
-    """Report the rise in position uncertainty and farthest-range coverage.
-
-    The sentence says the uncertainty "grows about N-fold", so a ratio that
-    prints as less than 2-fold is refused: no growth, a fall, or a rise that
-    would read "about 1-fold".
-    """
-    results = study["results"]
-    summary = summarize(results)
-    closest, farthest = summary[0], summary[-1]
-    spread_ratio = farthest["med_pos_std"] / closest["med_pos_std"]
-    if float(f"{spread_ratio:.0f}") < 2:
-        raise ValueError(
-            "the median position uncertainty does not grow at least about 2-fold "
-            f"from the closest range to the farthest: its ratio is {spread_ratio!r} "
-            f"({closest['med_pos_std']!r} at {closest['range_r']:g} circumradii, "
-            f"{farthest['med_pos_std']!r} at {farthest['range_r']:g})"
-        )
-    farthest_range = farthest["range_r"]
-    covered = sum(
-        run["covered_3sigma"] for run in results if run["range_r"] == farthest_range
-    )
-    return (
-        "From the closest range to the farthest, the filter’s median position "
-        f"uncertainty grows about {spread_ratio:.0f}-fold, and at the farthest range, "
-        f"{farthest_range:g} circumradii, the truth lay within three posterior "
-        "standard deviations, coordinate by coordinate and in mass, "
-        f"in {covered} of the {farthest['n_runs']} runs."
-    )
-
-
 def range_mass_sentence(study: Mapping[str, Any]) -> str:
     """Report the nominal prior midpoint's error after checking the study truth."""
     for index, run in enumerate(study["results"]):

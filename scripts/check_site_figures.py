@@ -314,6 +314,8 @@ EXPECTED_FIGURES: dict[str, tuple[Fig, ...]] = {
         Fig("plot", 420),
         Fig("clip", 550, "demo_echolocation_3d"),
         Fig("plot", 540),
+        Fig("plot", 540),
+        Fig("plot", 420),
     ),
     "method/the-particle-filter.html": (Fig("plot", 540),),
     "reproduce/reproducibility.html": (Fig("plot", 420),),
@@ -435,21 +437,37 @@ EXPECTED_ALT: dict[str, tuple[str, ...]] = {
         "Two stacked scatter plots sharing a logarithmic range axis in head "
         "circumradii, divided into six bands by vertical lines. The top panel "
         "plots each case of the population study by its direction error in "
-        "degrees, the bottom panel by its distance error as a fraction of the "
-        "true distance. In each band a larger dot marks the median error and a "
-        "vertical bar spans the middle half of the cases.",
+        "degrees on a logarithmic axis, the bottom panel by its signed distance "
+        "error as a fraction of the true distance, with a dashed line at zero. "
+        "In each band a larger dot marks the median error and a vertical bar "
+        "spans the middle half of the cases.",
         "Line chart on a logarithmic vertical axis of the largest absolute "
-        "component, in the chosen orthonormal contrasts, of the noise-free rates "
-        "an exterior mass gives the head, against range in circumradii. The curve, "
-        "labeled differential signal, falls as the range grows. A dashed "
-        "horizontal line, labeled noise of one observation, marks the noise of a "
-        "single observation, and the region below it is shaded.",
-        "Two stacked panels sharing a range axis in circumradii, position error "
-        "above and mass error below, each on a logarithmic scale. Dots are "
-        "individual runs. At each range a circle marks the median error and a "
-        "square the median posterior standard deviation, each series joined by a "
-        "line. A dashed line in each panel marks the pass limit, and counts along "
-        "the top give the runs within both limits.",
+        "component, in the 26 orthonormal contrasts, of the noise-free rates "
+        "an exterior mass of 0.080 gives the head along the range study's "
+        "off-axis direction, against range in circumradii. The curve, labeled "
+        "differential signal with its mass, falls as the range grows. A dashed "
+        "horizontal line, labeled with one contrast's noise standard deviation, "
+        "marks 0.001, and the region below it is shaded.",
+        "Two stacked panels sharing a logarithmic range axis in circumradii, "
+        "position error above and mass error below, each in model units on a "
+        "logarithmic scale. Dots are individual runs. At each range a circle "
+        "marks the median error and a square the median posterior standard "
+        "deviation, each series joined by a line. A dashed line in each panel "
+        "marks the pass limit, and counts along the top give the runs within "
+        "both limits.",
+        "Four scatter panels in two rows, position on the left and mass on the "
+        "right, each plotting a run's error against its claimed spread. The top "
+        "panels show every run on logarithmic axes: circles for nearer ranges, "
+        "squares for the second-farthest range and diamonds for the farthest, a "
+        "dashed line where error equals spread, and a dotted box around the "
+        "farthest runs. The bottom panels enlarge that box on linear axes and "
+        "repeat only the squares and diamonds.",
+        "Dot plot across six range bands on a logarithmic axis in head "
+        "circumradii, with the vertical axis giving the share of cases inside "
+        "the 95% interval. In each band a circle gives the share covering the "
+        "true distance and a diamond the share covering the true mass, each "
+        "with a vertical Wilson interval bar, set slightly apart. A dashed "
+        "horizontal line marks the nominal 95%.",
     ),
     "method/the-particle-filter.html": (
         "Two stacked panels sharing an axis that numbers the observations. The "
@@ -657,12 +675,6 @@ _REACH_VERDICT = re.compile(
 # ranges as `:g` prints them, run counts, error/spread values to two decimals;
 # the mass guess and its error to four decimals, the true mass to three, and
 # the tolerance.
-_LOST = re.compile(
-    r"From the closest range to the farthest, the filter’s median position "
-    r"uncertainty grows about \d+-fold, and at the farthest range, "
-    rf"{_TOLERANCE} circumradii, the truth lay within three posterior standard "
-    r"deviations, coordinate by coordinate and in mass, in \d+ of the \d+ runs\."
-)
 _RANGE_SPREAD = re.compile(
     r"From the closest range to the farthest, the filter’s median claimed "
     r"position spread grows about \d+-fold alongside rising median position "
@@ -821,10 +833,15 @@ EXPECTED_PROSE: dict[str, tuple[re.Pattern[str], ...]] = {
         _BAND_PASSES,
         _DIRECTION,
         _DISTANCE,
-        _LOST,
+        _SATURATION,
+        _RANGE_SPREAD,
+        _PAIRED_SPREAD,
+        _COVERAGE_SUMMARY,
+        _COVERAGE_SPLIT,
         _RANGE_MASS,
         _POPULATION_MASS,
         _REACH_VERDICT,
+        _UNCERTAINTY_VERDICT,
         _ASSUMPTIONS,
         _EARTH,
         _SUN,
