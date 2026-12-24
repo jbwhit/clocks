@@ -863,28 +863,36 @@ class Claim(NamedTuple):
     inside: int = 1  # how many of those times are in its home
 
 
-# Reproducibility's three passages that Task 11 of the story rewrite pinned,
-# each as the rendered page reads it: a link is its label, a code span its
-# text, and an apostrophe is typographic. Tests tie each to the source passage
-# word for word (tests/test_check_site_claims.py).
+# Reproducibility's four pinned passages, each as the rendered page reads it: a
+# link is its label, a code span its text, and an apostrophe is typographic.
+# Tests tie each to the source passage word for word
+# (tests/test_check_site_claims.py).
 _DEPLOY_ITEM = (
     "site.yml is triggered by each push to main and re-renders and redeploys "
     "this site, so every figure and animation is redrawn at deploy time: the "
-    "six animations and the density, range-study, population-study and "
-    "direction-and-distance figures from committed data files; the figures on "
-    "One Clock Is Not Enough and The Search, the ridge figure on Point or Blob? "
-    "and the label-switching figure on Two Hidden Masses from the committed "
-    "replay archives; the figure on Where to Put the Clocks and the "
-    "twin-profile figure on Point or Blob? from a committed replay archive and "
-    "the library; and the rest by running the model again from source."
+    "six animations and the density, range-study, paired-spread, "
+    "population-study, direction-and-distance and population-coverage figures "
+    "from committed data files; the figures on One Clock Is Not Enough and "
+    "The Search, the ridge figure on Point or Blob? and the label-switching "
+    "figure on Two Hidden Masses from the committed replay archives; the "
+    "figure on Where to Put the Clocks and the twin-profile and "
+    "point-comparison figures on Point or Blob? from a committed replay "
+    "archive and the library; and the rest by running the model again from "
+    "source."
 )
 _REPLAY_FIGURES = (
     "The twin-profile figure on Point or Blob? computes noise-free rates by "
     "quadrature at the demo_density archive’s clocks, for its truth and for a "
     "twin profile set in the library (TWIN_PROFILE in "
-    "src/clocks/_blob_figures.py); the ridge figure there draws that archive’s "
-    "final cloud. The label-switching figure on Two Hidden Masses draws the "
-    "demo_multi_mass archive’s final cloud and its reflection."
+    "src/clocks/_blob_figures.py); the point-comparison figure there fits one "
+    "point mass to the same true rates by least squares with an analytic "
+    "Jacobian (fit_point_impostor in the same file), with no inference run: "
+    "it lands at x = 1.4989 with M = 0.05099, against the blob’s total mass "
+    "of 0.05013, and its largest one-clock gap is 0.488 noise standard "
+    "deviations at x = 6, against 0.522 for the fixed Gaussian; the ridge "
+    "figure there draws that archive’s final cloud. The label-switching "
+    "figure on Two Hidden Masses draws the demo_multi_mass archive’s final "
+    "cloud and its reflection."
 )
 _POPULATION_DEPARTURES = (
     "The implementation departs from the August design. One figure and "
@@ -904,6 +912,21 @@ _POPULATION_DEPARTURES = (
     "direction-and-distance figure is drawn from each case’s stored posterior "
     "mean and the manifest’s true position."
 )
+_UNCERTAINTY_DIAGNOSTIC = (
+    "The four-file population release above is unchanged, and it stored no "
+    "spreads, intervals or clouds. The coverage figure and sentences on "
+    "Gravitational Echolocation come from a separate post-release diagnostic, "
+    "assets/echolocation_population_uncertainty.json, which reran the same "
+    "384 cases of the same manifest and recorded, for each case, the final "
+    "cloud’s standard deviations, its central 95% intervals for distance and "
+    "for each coordinate and the mass, whether each interval covered the "
+    "truth, and its effective sample size and number of distinct particles. "
+    "On the recording machine its posterior means matched the release’s "
+    "exactly; that is a consistency check, not proof that the original clouds "
+    "were identical. CI checks the file’s SHA-256, its match to the release’s "
+    "means, its interval bounds and its coverage flags, without rerunning "
+    "inference on Linux, where cross-platform drift is unmeasured."
+)
 
 # Page -> the claims it must show (`_claim_failures`). Each passage is one
 # claim, whole, so no clause of it can go. A whole passage cannot catch a
@@ -911,9 +934,10 @@ _POPULATION_DEPARTURES = (
 # so the word that names each subject is a claim too, with the number of
 # times the rendered page reads it (measured on a clean render). The "Replay
 # data" paragraph names the surviving-worlds figure once. It and the CI list
-# each name the ridge and the label-switching figure once. The list reads
-# "twin" once and the paragraph three times: the twin-profile figure, a twin
-# profile and ``TWIN_PROFILE``.
+# each name the ridge, label-switching and point-comparison figures once. The
+# list reads "twin" once and the paragraph three times: the twin-profile
+# figure, a twin profile and ``TWIN_PROFILE``. The uncertainty subsection
+# names the post-release diagnostic once.
 EXPECTED_CLAIMS: dict[str, tuple[Claim, ...]] = {
     "reproduce/reproducibility.html": (
         Claim(_DEPLOY_ITEM, "ci", "li"),
@@ -923,10 +947,13 @@ EXPECTED_CLAIMS: dict[str, tuple[Claim, ...]] = {
         Claim("twin", "sec-figures", "p", 4, inside=3),
         Claim("ridge", "sec-figures", "p", 2),
         Claim("label-switching", "sec-figures", "p", 2),
+        Claim("point-comparison", "sec-figures", "p", 2, inside=1),
         Claim(_POPULATION_DEPARTURES, "sec-population-study", "p"),
         Claim("the implementation departs", "sec-population-study", "p"),
         Claim("August design", "sec-population-study", "p"),
         Claim("direction-and-distance figure", "sec-population-study", "p"),
+        Claim(_UNCERTAINTY_DIAGNOSTIC, "sec-population-uncertainty", "p"),
+        Claim("post-release diagnostic", "sec-population-uncertainty", "p", 1),
     ),
 }
 

@@ -37,13 +37,13 @@ Four workflows run on GitHub Actions:
 - [`site.yml`](https://github.com/jbwhit/clocks/blob/main/.github/workflows/site.yml)
   is triggered by each push to `main` and re-renders and redeploys this site, so every
   figure and animation is redrawn at deploy time: the six animations and the
-  density, range-study, population-study and direction-and-distance figures
-  from committed data files; the figures on One Clock Is Not Enough and The
-  Search, the ridge figure on Point or Blob? and the label-switching figure on
-  Two Hidden Masses from the committed replay archives; the figure on Where to
-  Put the Clocks and the twin-profile figure on Point or Blob? from a committed
-  replay archive and the library; and the rest by running the model again from
-  source.
+  density, range-study, paired-spread, population-study, direction-and-distance
+  and population-coverage figures from committed data files; the figures on One
+  Clock Is Not Enough and The Search, the ridge figure on Point or Blob? and the
+  label-switching figure on Two Hidden Masses from the committed replay
+  archives; the figure on Where to Put the Clocks and the twin-profile and
+  point-comparison figures on Point or Blob? from a committed replay archive and
+  the library; and the rest by running the model again from source.
 - [`site-check.yml`](https://github.com/jbwhit/clocks/blob/main/.github/workflows/site-check.yml)
   renders this site and runs the link and figure checks on non-draft pull
   requests targeting `main` that touch the site, the library, or the data the
@@ -94,7 +94,12 @@ panels are library constants. The twin-profile figure on
 [Point or Blob?](../story/point-or-blob.qmd) computes noise-free rates by
 quadrature at the `demo_density` archive's clocks, for its truth and for a
 twin profile set in the library (`TWIN_PROFILE` in
-`src/clocks/_blob_figures.py`); the ridge figure there draws that archive's
+`src/clocks/_blob_figures.py`); the point-comparison figure there fits one
+point mass to the same true rates by least squares with an analytic Jacobian
+(`fit_point_impostor` in the same file), with no inference run: it lands at
+x = 1.4989 with M = 0.05099, against the blob's total mass of 0.05013, and its
+largest one-clock gap is 0.488 noise standard deviations at x = 6, against
+0.522 for the fixed Gaussian; the ridge figure there draws that archive's
 final cloud. The label-switching figure on
 [Two Hidden Masses](../story/two-hidden-masses.qmd) draws the
 `demo_multi_mass` archive's final cloud and its reflection.
@@ -160,7 +165,15 @@ cases overall; pass counts from close to far were 12, 12, 11, 8, 3, 0. The close
 range passed 12/12. The far/close median position-standard-deviation ratio was
 66.524, above the frozen factor 20 gate, and the 12/12 far-range
 three-standard-deviation coverage is retained as a diagnostic rather than
-promoted after inspection into a new gate.
+promoted after inspection into a new gate. The paired-spread figure on the
+echolocation page draws the same records, each run's error against its own
+posterior standard deviation. The Spearman rank correlation between error and
+spread is +0.887 for position and +0.664 for mass across all 72 runs, −0.965
+and −0.986 at 6.1 circumradii, and −0.545 and −0.965 at 8.0. For reference, a
+centred Gaussian error that matched its claimed spread would have a median
+error-to-standard-deviation ratio of 0.6745 in one dimension, and of 0.8881
+for three independent coordinates of equal variance measured against their
+combined standard deviation.
 
 The completed protocol guards against tuning directly to the reported holdout,
 but its fixed seeds provide regression and calibration evidence only for those
@@ -282,6 +295,37 @@ versions, the operating system and its release, and the machine architecture.
 backend, review gate, run, and release commit. The
 [November design](https://github.com/jbwhit/clocks/blob/main/docs/plans/2026-11-29-population-reliability-design.md)
 defines the study as run.
+
+### Echolocation population uncertainty diagnostic {#sec-population-uncertainty}
+
+The four-file population release above is unchanged, and it stored no spreads,
+intervals or clouds. The coverage figure and sentences on Gravitational
+Echolocation come from a separate post-release diagnostic,
+`assets/echolocation_population_uncertainty.json`, which reran the same 384
+cases of the same manifest and recorded, for each case, the final cloud's
+standard deviations, its central 95% intervals for distance and for each
+coordinate and the mass, whether each interval covered the truth, and its
+effective sample size and number of distinct particles. On the recording
+machine its posterior means matched the release's exactly; that is a
+consistency check, not proof that the original clouds were identical. CI checks
+the file's SHA-256, its match to the release's means, its interval bounds and
+its coverage flags, without rerunning inference on Linux, where cross-platform
+drift is unmeasured.
+
+In the farthest band, the correlations between estimated and true distance
+across its 64 cases are weak: +0.289 (Pearson) and +0.249 (Spearman).
+
+From a clean checkout with the diagnostic committed, run the command below,
+replacing `<path>` with a new output path outside the repository; add
+`--cases` with comma-separated case ids to rerun others.
+
+```sh
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 \
+  uv run --locked scripts/run_echolocation_uncertainty_diagnostic.py reproduce --output "<path>"
+```
+
+[Pull request #40](https://github.com/jbwhit/clocks/pull/40) records the
+recording run, the independent comparison and the reproductions.
 
 ## Locked Python dependencies
 

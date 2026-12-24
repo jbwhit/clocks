@@ -28,6 +28,7 @@ from _rendered_claims import (
     ITEMS,
     LABELS,
     PAGE,
+    POINT_COMPARISON,
     POPULATION,
     POPULATION_CLAIMS,
     POPULATION_SECTION,
@@ -43,6 +44,9 @@ from _rendered_claims import (
     SURVIVING,
     TIMING_PARAGRAPH,
     TWIN,
+    UNCERTAINTY_CLAIMS,
+    UNCERTAINTY_HOME,
+    UNCERTAINTY_SECTION,
     before,
     check_site_figures,
     edited,
@@ -52,7 +56,11 @@ from _rendered_claims import (
     site_failures,
     unread,
 )
-from test_generated_assets import REPLAY_DATA_ENDING, _deploy_item
+from test_generated_assets import (
+    REPLAY_DATA_ENDING,
+    UNCERTAINTY_DIAGNOSTIC,
+    _deploy_item,
+)
 from test_site_figure_style import POPULATION_DEPARTURES
 
 
@@ -72,7 +80,7 @@ def test_the_real_claims_are_of_a_listed_page() -> None:
     ``tests/_rendered_claims.py``, replaces it."""
     claims = check_site_figures.EXPECTED_CLAIMS
     assert set(claims) == {PAGE} and set(claims) <= set(REAL_FIGURES)
-    assert len(CLAIMS) == 11
+    assert len(CLAIMS) == 14
     for claim in CLAIMS:
         assert check_site_figures._CLAIM_WORD.findall(claim.phrase), claim
         assert claim.home and 1 <= claim.inside <= claim.shown, claim
@@ -97,18 +105,26 @@ def test_the_rendered_passages_are_the_source_passages() -> None:
     show it, and its own home's passage as often as its home must: so no
     count leaves room for a mention the passages do not make."""
     passages = {c.home: c for c in CLAIMS if len(_words(c.phrase)) > 20}
-    deploy, replay, departures = (
-        passages[home] for home in ("ci", "sec-figures", "sec-population-study")
+    deploy, replay, departures, uncertainty = (
+        passages[home]
+        for home in (
+            "ci",
+            "sec-figures",
+            "sec-population-study",
+            "sec-population-uncertainty",
+        )
     )
     assert _words(deploy.phrase) == _words(_deploy_item())
     ending = _words(REPLAY_DATA_ENDING)
     assert _words(replay.phrase) == ending[-len(_words(replay.phrase)) :]
     assert _words(replay.phrase)[:3] == ["the", "twin", "profile"]
     assert _words(departures.phrase) == _words(POPULATION_DEPARTURES)
+    assert _words(uncertainty.phrase) == _words(UNCERTAINTY_DIAGNOSTIC)
     pinned = {
         "ci": _deploy_item(),
         "sec-figures": REPLAY_DATA_ENDING,
         "sec-population-study": POPULATION_DEPARTURES,
+        "sec-population-uncertainty": UNCERTAINTY_DIAGNOSTIC,
     }
     for claim in CLAIMS:
         times = {
@@ -237,6 +253,9 @@ def test_a_claim_under_a_section_with_an_inline_display_is_not_read(
     assert failures(edited((FIGURES_SECTION, tag))) == [
         *replay_unread(f"{tag} <p>"),
         *unread(POPULATION_CLAIMS, POPULATION, f"{tag} {POPULATION_SECTION} <p>"),
+        *unread(
+            UNCERTAINTY_CLAIMS, UNCERTAINTY_HOME, f"{tag} {UNCERTAINTY_SECTION} <p>"
+        ),
     ]
 
 
@@ -293,9 +312,14 @@ def test_a_claim_under_a_marked_main_is_not_read(
         not_once(SURVIVING, FIGURES, 0, f"{figures} <p>"),
         *(
             not_once(name, FIGURES, 0, item, f"{figures} <p>")
-            for name in (TWIN, RIDGE, LABELS)
+            for name in (TWIN, RIDGE, LABELS, POINT_COMPARISON)
         ),
         *unread(POPULATION_CLAIMS, POPULATION, f"{figures} {POPULATION_SECTION} <p>"),
+        *unread(
+            UNCERTAINTY_CLAIMS,
+            UNCERTAINTY_HOME,
+            f"{figures} {UNCERTAINTY_SECTION} <p>",
+        ),
     ]
 
 
@@ -360,11 +384,23 @@ def test_a_population_paragraph_in_a_hidden_subsection_is_not_read(
             _heading(4, "implementation-notes", "Implementation notes", " d-none"),
         ),
         before(TIMING_PARAGRAPH, f"</section>\n{_heading(4, 'timing', 'Timing')}"),
-        ("</section>\n</section>\n", "</section>\n</section>\n</section>\n"),
+        (
+            f"</section>\n{UNCERTAINTY_SECTION}",
+            f"</section>\n</section>\n{UNCERTAINTY_SECTION}",
+        ),
     )
     notes = '<section id="implementation-notes" class="level4 d-none">'
     place = f"{FIGURES_SECTION} {POPULATION_SECTION} {notes} <p>"
     assert failures(page) == unread(POPULATION_CLAIMS, POPULATION, place)
+
+
+def test_an_uncertainty_diagnostic_section_hidden_leaves_its_claims_unread(
+    failures: Callable[[str], list[str]],
+) -> None:
+    tag = '<section id="sec-population-uncertainty" class="level3 d-none">'
+    assert failures(edited((UNCERTAINTY_SECTION, tag))) == unread(
+        UNCERTAINTY_CLAIMS, UNCERTAINTY_HOME, f"{FIGURES_SECTION} {tag} <p>"
+    )
 
 
 @pytest.mark.parametrize(

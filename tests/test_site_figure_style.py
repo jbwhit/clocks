@@ -3567,7 +3567,7 @@ def _population_subsection(text: str) -> str:
         "consistent Monte Carlo estimator with finite-particle sampling error, not a\n"
         "deterministic exact integral."
     )
-    return after.split("\n## Locked Python dependencies", 1)[0]
+    return after.split("\n### Echolocation population uncertainty diagnostic", 1)[0]
 
 
 def test_population_imports_bind_each_name_to_itself() -> None:
@@ -3583,7 +3583,7 @@ def test_population_loads_the_study_before_using_it() -> None:
 def test_population_order_ignores_an_expression_shown_in_a_fence() -> None:
     text = (SITE / POPULATION_PAGE).read_text(encoding="utf-8")
     example = "\n```markdown\nIt is `{python} bands_sentence(study)` here.\n```\n"
-    end = text.index("\n## Locked Python dependencies")
+    end = text.index("\n### Echolocation population uncertainty diagnostic")
     _assert_population_order(text[:end] + example + text[end:])
 
 
@@ -3619,7 +3619,7 @@ def _assert_population_order(text: str) -> None:
     assert len(plots) == 1
     (plot_at, _) = plots[0]
     start = text.index(POPULATION_HEADING)
-    end = text.index("\n## Locked Python dependencies", start)
+    end = text.index("\n### Echolocation population uncertainty diagnostic", start)
     assert start < setup_at < plot_at < inline[0][0] < inline[1][0] < end
 
 
@@ -3731,7 +3731,7 @@ def test_population_fixed_prose_keeps_numbers_in_the_pinned_passages() -> None:
 )
 def test_population_prose_digit_guard(prose: str, digits: list[str]) -> None:
     text = (SITE / POPULATION_PAGE).read_text(encoding="utf-8")
-    end = text.index("\n## Locked Python dependencies")
+    end = text.index("\n### Echolocation population uncertainty diagnostic")
     text = text[:end] + prose + "\n\n" + text[end:]
     assert _population_prose_digits(_population_subsection(text)) == digits
 
@@ -3808,7 +3808,7 @@ def test_population_passages_are_the_pages_own_text(
 
 def test_a_repeated_population_passage_is_reported() -> None:
     text = (SITE / POPULATION_PAGE).read_text(encoding="utf-8")
-    end = text.index("\n## Locked Python dependencies")
+    end = text.index("\n### Echolocation population uncertainty diagnostic")
     text = text[:end] + "\n" + _in_an_example(POPULATION_TIMING) + "\n" + text[end:]
     assert _population_passage_problems(text) == ["'Before the manifest': 2 copies"]
 
