@@ -4489,6 +4489,22 @@ def test_page_5_says_the_demo_draws_fresh_noise_for_every_reading() -> None:
     assert len(np.unique(departures, axis=0)) == len(departures)
 
 
+def test_page_5_nearest_clocks_bracket_the_blobs_centre() -> None:
+    """Page 5's closing note says the nearest clocks lie to either side of the
+    blob's centre; verify that on the demo_density archive."""
+    note = "here the nearest clocks lie to either side of the blob's centre."
+    assert sum(note in paragraph for paragraph in _body_paragraphs(_PAGE_5)) == 1
+
+    replay = _demo_density()
+    centre = float(replay.arrays["true_params"][0])
+    clock_x = replay.arrays["clock_positions"][:, 0]
+    distances = np.abs(clock_x - centre)
+    order = np.argsort(distances)
+    assert distances[order[1]] < distances[order[2]]
+    near_left, near_right = sorted(float(clock_x[i]) for i in order[:2])
+    assert near_left < centre < near_right
+
+
 # --- page 6: the two labelings and the superposition figure ------------------
 
 _PAGE_6 = SITE / "story/two-hidden-masses.qmd"
@@ -5563,6 +5579,45 @@ def test_page_8_uncertainty_sections_keep_their_notes_and_order() -> None:
         "or in this study's different population. A finite particle cloud adds "
         "another source of error.",
     ]
+
+
+def _assert_page_8_uncertainty_figure_placement(text: str) -> None:
+    plots = [block for block in _python_blocks(text) if _is_plot_cell(block.body)]
+    (paired_cell,) = [b for b in plots if "paired_spread_figure" in b.body]
+    (coverage_cell,) = [b for b in plots if "coverage_figure" in b.body]
+
+    masked = _masked_fences(text)
+
+    def unique_span(needle: str) -> tuple[int, int]:
+        assert masked.count(needle) == 1, needle
+        start = masked.index(needle)
+        return start, start + len(needle)
+
+    _, range_sent_end = unique_span("`{python} range_spread_sentence(study)`")
+    paired_sent_start, _ = unique_span("`{python} paired_spread_sentence(study)`")
+    assert range_sent_end < paired_cell.start < paired_cell.end < paired_sent_start
+
+    lead_in_start, _ = unique_span(
+        "Because the range study tests a single mass and direction,"
+    )
+    _, lead_in_end = unique_span("not the filter's own error bar.")
+    coverage_sent_start, _ = unique_span(
+        "`{python} coverage_summary_sentence(diagnostic)`"
+    )
+    assert (
+        lead_in_start
+        < lead_in_end
+        < coverage_cell.start
+        < coverage_cell.end
+        < coverage_sent_start
+    )
+
+
+def test_page_8_uncertainty_figures_sit_in_place() -> None:
+    """In the raw qmd, paired_spread_figure sits between range_spread_sentence
+    and paired_spread_sentence, and coverage_figure sits between the coverage
+    lead-in and coverage_summary_sentence."""
+    _assert_page_8_uncertainty_figure_placement(_PAGE_8.read_text(encoding="utf-8"))
 
 
 def test_page_8_verdict_is_a_sample_result() -> None:

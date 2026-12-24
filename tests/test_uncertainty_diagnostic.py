@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import dataclasses
 import json
 import math
 import os
@@ -189,6 +190,82 @@ def test_cloud_diagnostics_on_an_analytic_cloud() -> None:
             _ANALYTIC_STD,
             truth_pos,
             truth_mass,
+        )
+        for key in (
+            "radial_95_lower",
+            "radial_95_upper",
+            "radial_95_covered",
+            "marginal_95_lower",
+            "marginal_95_upper",
+            "marginal_95_covered",
+            "covered_3sigma",
+        ):
+            assert scaled[key] == result[key]
+
+
+def test_cloud_diagnostics_separates_95_from_90_percent_intervals() -> None:
+    # Four particles strictly ascending in every coordinate (x, y, z, M) and in
+    # Euclidean radius r = (1, 3, 7, 9), with weights (0.03, 0.47, 0.47, 0.03).
+    # Sorted cumulative weights are [0.03, 0.50, 0.97, 1.00] for all five
+    # quantities:
+    #   - central 95% (q = 0.025, 0.975) picks indices 0 and 3:
+    #       marginal [1, 0, 0, 0.02]..[4, 4, 7, 0.09], radial [1.0, 9.0]
+    #   - central 90% (q = 0.05, 0.95) picks indices 1 and 2:
+    #       marginal [2, 1, 2, 0.04]..[3, 2, 6, 0.05], radial [3.0, 7.0]
+    # Weighted moments:
+    #   mean = (0.03*1 + 0.47*2 + 0.47*3 + 0.03*4,
+    #           0.03*0 + 0.47*1 + 0.47*2 + 0.03*4,
+    #           0.03*0 + 0.47*2 + 0.47*6 + 0.03*7,
+    #           0.03*0.02 + 0.47*0.04 + 0.47*0.05 + 0.03*0.09)
+    #        = (2.50, 1.53, 3.97, 0.0456)
+    #   var  = (0.37, 0.4891, 4.5091, 0.00010264), pos_std = sqrt(5.3682).
+    particles = np.array(
+        [
+            [1.0, 0.0, 0.0, 0.02],
+            [2.0, 1.0, 2.0, 0.04],
+            [3.0, 2.0, 6.0, 0.05],
+            [4.0, 4.0, 7.0, 0.09],
+        ],
+        dtype=np.float64,
+    )
+    weights = np.array([0.03, 0.47, 0.47, 0.03], dtype=np.float64)
+    mean = np.average(particles, weights=weights, axis=0)
+    std = np.sqrt(np.average((particles - mean) ** 2, weights=weights, axis=0))
+
+    expected_mean = (2.5, 1.53, 3.97, 0.0456)
+    expected_std = (
+        math.sqrt(0.37),
+        math.sqrt(0.4891),
+        math.sqrt(4.5091),
+        math.sqrt(0.00010264),
+    )
+    expected_pos_std = math.sqrt(5.3682)
+    assert tuple(float(v) for v in mean) == pytest.approx(expected_mean, abs=1e-15)
+    assert tuple(float(v) for v in std) == pytest.approx(expected_std, abs=1e-15)
+
+    # Both truths lie inside the central 95% interval and outside the central
+    # 90% interval on radius and all four marginals:
+    #   lower-tail truth r = sqrt(1.5^2 + 0.5^2 + 1.0^2) = sqrt(3.5) ≈ 1.871
+    #   upper-tail truth r = sqrt(3.5^2 + 3.0^2 + 6.5^2) = sqrt(63.5) ≈ 7.969
+    for truth_pos, truth_mass in (
+        ((1.5, 0.5, 1.0), 0.03),
+        ((3.5, 3.0, 6.5), 0.07),
+    ):
+        result = cloud_diagnostics(particles, weights, mean, std, truth_pos, truth_mass)
+        assert result["mean"] == pytest.approx(list(expected_mean), abs=1e-15)
+        assert result["std"] == pytest.approx(list(expected_std), abs=1e-15)
+        assert result["pos_std"] == pytest.approx(expected_pos_std, abs=1e-15)
+        assert result["mass_std"] == pytest.approx(expected_std[3], abs=1e-15)
+        assert result["radial_95_lower"] == 1.0
+        assert result["radial_95_upper"] == 9.0
+        assert result["radial_95_covered"] is True
+        assert result["marginal_95_lower"] == [1.0, 0.0, 0.0, 0.02]
+        assert result["marginal_95_upper"] == [4.0, 4.0, 7.0, 0.09]
+        assert result["marginal_95_covered"] == [True, True, True, True]
+        assert result["covered_3sigma"] is True
+
+        scaled = cloud_diagnostics(
+            particles, weights * 11.0, mean, std, truth_pos, truth_mass
         )
         for key in (
             "radial_95_lower",
@@ -463,6 +540,12 @@ def _repro_duplicate_index() -> dict:
     )
 
 
+def _repro_case_index_out_of_range(bad_index: int) -> dict:
+    doc = diagnostic_document(status="reproduction")
+    doc["cases"][0]["case_index"] = bad_index
+    return doc
+
+
 _BASE_DIAGNOSTIC = diagnostic_document()
 
 
@@ -616,6 +699,27 @@ _DOC_EDIT_REFUSALS: list[tuple[str, Callable[[dict], None], str]] = [
         r"cases\[0\]\.case_index must be 0, got 1",
     ),
     (
+        "manifest-case-id-mismatch",
+        _set(["cases", 0, "case_id"], MANIFEST["cases"][1]["case_id"]),
+        r"cases\[0\]\.case_id must be 'echolocation-population-v1-release-s00-c000', "
+        r"got 'echolocation-population-v1-release-s00-c001'",
+    ),
+    (
+        "manifest-stratum-index-mismatch",
+        _set(["cases", 0, "stratum_index"], 1),
+        r"cases\[0\]\.stratum_index must be 0, got 1",
+    ),
+    (
+        "manifest-range-r-mismatch",
+        lambda d: d["cases"][0].update(range_r=d["cases"][0]["range_r"] + 0.1),
+        r"cases\[0\]\.range_r must equal the manifest's ",
+    ),
+    (
+        "manifest-mass-mismatch",
+        lambda d: d["cases"][0].update(mass=d["cases"][0]["mass"] + 1e-4),
+        r"cases\[0\]\.mass must equal the manifest's ",
+    ),
+    (
         "mean-mass-zero",
         _set(["cases", 0, "mean", 3], 0.0),
         r"cases\[0\]\.mean\[3\] \(the mass\) must be positive",
@@ -754,6 +858,16 @@ _ALL_LOADER_REFUSALS: list[tuple[str, Callable[[], bytes], str]] = [
         "reproduction-duplicate-index",
         lambda: encode(_repro_duplicate_index()),
         r"cases\[1\]\.case_index is out of order or duplicated",
+    ),
+    (
+        "reproduction-case-index-negative",
+        lambda: encode(_repro_case_index_out_of_range(-1)),
+        r"cases\[0\]\.case_index -1 is outside the manifest",
+    ),
+    (
+        "reproduction-case-index-too-large",
+        lambda: encode(_repro_case_index_out_of_range(len(MANIFEST["cases"]))),
+        rf"cases\[0\]\.case_index {len(MANIFEST['cases'])} is outside the manifest",
     ),
 ]
 
@@ -907,6 +1021,47 @@ def test_band_coverage_and_mass_split_on_a_fixture() -> None:
     uniform_manifest["population"]["mass"]["distribution"] = "uniform"
     with pytest.raises(ValueError, match="log_uniform"):
         mass_split_coverage(loaded, uniform_manifest)
+
+
+def test_mass_split_coverage_puts_exact_threshold_in_heavy() -> None:
+    lo, hi = MANIFEST["population"]["mass"]["bounds"]
+    threshold = math.sqrt(lo * hi)
+    assert threshold == 0.04
+
+    base = synthetic_diagnostic([(3, 3, 3)])
+    cases = (
+        dataclasses.replace(
+            base.cases[0],
+            mass=math.nextafter(threshold, -math.inf),
+            radial_95_covered=True,
+            marginal_95_covered=(True, True, True, False),
+        ),
+        dataclasses.replace(
+            base.cases[1],
+            mass=threshold,
+            radial_95_covered=False,
+            marginal_95_covered=(True, True, True, True),
+        ),
+        dataclasses.replace(
+            base.cases[2],
+            mass=math.nextafter(threshold, math.inf),
+            radial_95_covered=True,
+            marginal_95_covered=(True, True, True, False),
+        ),
+    )
+    split = mass_split_coverage(
+        UncertaintyDiagnostic(header=base.header, cases=cases),
+        MANIFEST,
+    )
+    assert split == MassSplit(
+        threshold=0.04,
+        light_n=1,
+        light_radial=1,
+        light_mass=0,
+        heavy_n=2,
+        heavy_radial=1,
+        heavy_mass=1,
+    )
 
 
 # --- coverage sentences and figure -----------------------------------------

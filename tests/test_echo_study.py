@@ -330,7 +330,13 @@ def test_range_spread_sentence_needs_rising_error(
     for run in study["results"]:
         run["position_error"] = targets[run["range_r"]]
 
-    with pytest.raises(ValueError, match="median position error"):
+    with pytest.raises(
+        ValueError,
+        match=(
+            "median position error is not strictly higher at the farthest "
+            "range than at the closest"
+        ),
+    ):
         clocks._echo_study.range_spread_sentence(study)
 
 

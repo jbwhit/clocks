@@ -360,6 +360,12 @@ def test_range_study_provenance_names_its_source() -> None:
 # nothing here decides what a reader is shown.
 SITE_YML_ITEM = "- [`site.yml`]"
 REPLAY_DATA = "**Replay data.**"
+RANGE_STUDY_RECORDS = (
+    "The figure is drawn when the site is built, from the certified block-400"
+)
+UNCERTAINTY_DIAGNOSTIC_HEADING = (
+    "### Echolocation population uncertainty diagnostic {#sec-population-uncertainty}"
+)
 
 
 def _source_block(page: str, start: str) -> str:
@@ -642,7 +648,14 @@ def test_range_study_correlations_are_the_records() -> None:
         f"dimension, and of {gaussian_3d:.4f} for three independent coordinates "
         "of equal variance measured against their combined standard deviation."
     )
-    assert expected in " ".join(_reproducibility_page().split())
+    assert expected in _source_block(_reproducibility_page(), RANGE_STUDY_RECORDS)
+
+
+def _uncertainty_diagnostic_section(page: str) -> str:
+    assert page.splitlines().count(UNCERTAINTY_DIAGNOSTIC_HEADING) == 1
+    return page.split(UNCERTAINTY_DIAGNOSTIC_HEADING, 1)[1].split(
+        "\n## Locked Python dependencies", 1
+    )[0]
 
 
 def _check_uncertainty_diagnostic(page: str) -> None:
@@ -654,13 +667,8 @@ def _check_uncertainty_diagnostic(page: str) -> None:
 
 def test_uncertainty_diagnostic_section_is_pinned() -> None:
     raw = _reproducibility_page()
-    heading = (
-        "### Echolocation population uncertainty diagnostic "
-        "{#sec-population-uncertainty}"
-    )
-    assert raw.splitlines().count(heading) == 1
     _check_uncertainty_diagnostic(raw)
-    section = raw.split(heading, 1)[1].split("\n## Locked Python dependencies", 1)[0]
+    section = _uncertainty_diagnostic_section(raw)
     flat = " ".join(section.split())
     assert (
         "From a clean checkout with the diagnostic committed, run the command "
@@ -730,7 +738,11 @@ def test_far_band_correlations_are_the_releases() -> None:
         f"{_signed_corr(pearson)} (Pearson) and "
         f"{_signed_corr(spearman)} (Spearman)."
     )
-    assert expected in " ".join(_reproducibility_page().split())
+    section = _uncertainty_diagnostic_section(_reproducibility_page())
+    paragraphs = [
+        " ".join(block.split()) for block in re.split(r"\n[ \t]*\n", section.strip())
+    ]
+    assert expected in paragraphs
 
 
 def test_uncertainty_reproduce_parser_has_output_and_cases() -> None:
