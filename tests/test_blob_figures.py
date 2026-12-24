@@ -527,61 +527,164 @@ def test_polish_rejects_a_step_that_raises_the_gradient() -> None:
     )
     assert grad1 > grad0
 
-    polished = _polish_point_fit(residuals, jacobian, start)
+    polished = _polish_point_fit(residuals, jacobian, start, 1.0)
     np.testing.assert_array_equal(polished, start)
 
 
 def test_polish_caps_moves_from_the_start(replay: Replay) -> None:
     residuals, jacobian = _archive_point_fit_problem(replay)
+    x_low, x_high = replay.meta["prior_ranges"][0]
+    position_scale = float(x_high - x_low)
     start = np.array([1.0, 0.045], dtype=np.float64)
 
     res0 = residuals(start)
     jac0 = jacobian(start)
     grad0 = float(np.max(np.abs(jac0.T @ res0)))
     first_candidate = start + np.linalg.lstsq(jac0, -res0, rcond=None)[0]
-    assert np.any(
-        np.abs(first_candidate - start)
-        > _POINT_POLISH_MAX_RELATIVE_MOVE * np.abs(start)
+    max_move = np.array(
+        [
+            _POINT_POLISH_MAX_RELATIVE_MOVE * position_scale,
+            _POINT_POLISH_MAX_RELATIVE_MOVE * abs(start[1]),
+        ],
+        dtype=np.float64,
     )
+    assert np.any(np.abs(first_candidate - start) > max_move)
     grad1 = float(
         np.max(np.abs(jacobian(first_candidate).T @ residuals(first_candidate)))
     )
     assert grad1 < grad0
 
-    polished = _polish_point_fit(residuals, jacobian, start)
+    polished = _polish_point_fit(residuals, jacobian, start, position_scale)
     np.testing.assert_array_equal(polished, start)
 
-    unit_start = np.array([1.0, 1.0], dtype=np.float64)
+    # Position cap scales with position_scale; mass cap stays relative to |mass|.
+    mixed_start = np.array([1.0, 0.05], dtype=np.float64)
     identity = np.eye(2, dtype=np.float64)
+    pos_cap = _POINT_POLISH_MAX_RELATIVE_MOVE * position_scale
+    mass_cap = _POINT_POLISH_MAX_RELATIVE_MOVE * abs(mixed_start[1])
+    assert pos_cap > 10.0 * _POINT_POLISH_MAX_RELATIVE_MOVE * abs(mixed_start[0])
+    assert 2.0 * mass_cap < pos_cap
+
+    # Accepted inside each component's cap.
     for target in (
-        np.array([1.0 + 2.0 * _POINT_POLISH_MAX_RELATIVE_MOVE, 1.0]),
-        np.array([1.0, 1.0 + 2.0 * _POINT_POLISH_MAX_RELATIVE_MOVE]),
+        np.array([mixed_start[0] + 0.5 * pos_cap, mixed_start[1]]),
+        np.array([mixed_start[0], mixed_start[1] + 0.5 * mass_cap]),
     ):
-        linear_polished = _polish_point_fit(
+        accepted = _polish_point_fit(
             lambda params, t=target: params - t,
             lambda _params: identity,
-            unit_start,
+            mixed_start,
+            position_scale,
         )
-        np.testing.assert_array_equal(linear_polished, unit_start)
+        np.testing.assert_allclose(accepted, target, rtol=0, atol=1e-15)
 
-    # Cumulative cap from start (not per-step from current): step 1 moves 0.7e-6
-    # (accepted); step 2 moves 0.35e-6 further to 1.05e-6 from start (rejected).
-    quad_target = 1.0 + 1.4 * _POINT_POLISH_MAX_RELATIVE_MOVE
+    # Rejected outside each component's cap (mass move exceeds mass_cap even
+    # though it is well below pos_cap).
+    for target in (
+        np.array([mixed_start[0] + 2.0 * pos_cap, mixed_start[1]]),
+        np.array([mixed_start[0], mixed_start[1] + 2.0 * mass_cap]),
+    ):
+        rejected = _polish_point_fit(
+            lambda params, t=target: params - t,
+            lambda _params: identity,
+            mixed_start,
+            position_scale,
+        )
+        np.testing.assert_array_equal(rejected, mixed_start)
+
+    # Cumulative cap from start (not per-step from current): step 1 moves
+    # 0.7 * cap (accepted); step 2 moves 0.35 * cap further to 1.05 * cap
+    # from start (rejected).
+    quad_scale = 4.0
+    quad_cap = _POINT_POLISH_MAX_RELATIVE_MOVE * quad_scale
+    quad_target = 1.0 + 1.4 * quad_cap
     quad_polished = _polish_point_fit(
         lambda params: np.array([(params[0] - quad_target) ** 2, params[1] - 1.0]),
         lambda params: np.array([[2.0 * (params[0] - quad_target), 0.0], [0.0, 1.0]]),
-        unit_start,
+        np.array([1.0, 1.0], dtype=np.float64),
+        quad_scale,
     )
     np.testing.assert_allclose(
         quad_polished,
-        np.array([1.0 + 0.7 * _POINT_POLISH_MAX_RELATIVE_MOVE, 1.0]),
+        np.array([1.0 + 0.7 * quad_cap, 1.0]),
         rtol=0,
         atol=1e-15,
     )
 
 
+def test_polish_allows_moves_near_x_zero(
+    replay: Replay, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Near x = 0, scaling the position cap by the prior width allows polish
+    moves that scaling by |x| would block."""
+    identity = np.eye(2, dtype=np.float64)
+    position_scale = 16.0
+    for start_x in (0.0, 1e-12):
+        start = np.array([start_x, 0.05], dtype=np.float64)
+        target = np.array([1e-8, 0.05], dtype=np.float64)
+        assert abs(target[0] - start[0]) > _POINT_POLISH_MAX_RELATIVE_MOVE * abs(
+            start[0]
+        )
+        assert abs(target[0] - start[0]) <= (
+            _POINT_POLISH_MAX_RELATIVE_MOVE * position_scale
+        )
+        polished = _polish_point_fit(
+            lambda params, t=target: params - t,
+            lambda _params: identity,
+            start,
+            position_scale,
+        )
+        np.testing.assert_allclose(polished, target, rtol=0, atol=1e-15)
+
+    # End-to-end through fit_point_impostor with a stalled solver at x = 0.0
+    # and a prior width (40.0) larger than the default 16.0: a 2.5e-5 move from
+    # x = 0.0 is blocked under |x|, 1.0, or 16.0, and allowed under 40.0.
+    wide_prior = [(-20.0, 20.0), *replay.meta["prior_ranges"][1:]]
+    near_zero_replay = Replay(
+        meta={**replay.meta, "prior_ranges": wide_prior},
+        arrays={
+            **replay.arrays,
+            "true_params": np.array([2.5e-5, 2.0, 0.01], dtype=np.float64),
+            "clock_positions": np.array(
+                [[-6.0], [-3.0], [3.0], [6.0]], dtype=np.float64
+            ),
+        },
+    )
+    baseline = fit_point_impostor(near_zero_replay)
+    assert (
+        16.0 * _POINT_POLISH_MAX_RELATIVE_MOVE
+        < baseline.position
+        < 40.0 * _POINT_POLISH_MAX_RELATIVE_MOVE
+    )
+
+    real_least_squares = _blob_figures.least_squares
+
+    def stalled_at_zero(*args, **kwargs):
+        result = real_least_squares(*args, **kwargs)
+        result.x = np.array([0.0, result.x[1]], dtype=np.float64)
+        return result
+
+    monkeypatch.setattr(_blob_figures, "least_squares", stalled_at_zero)
+    recovered = fit_point_impostor(near_zero_replay)
+    assert recovered.position == pytest.approx(baseline.position, rel=1e-10, abs=1e-12)
+    assert recovered.mass == pytest.approx(baseline.mass, rel=1e-10, abs=1e-12)
+
+    for bad_scale in (0.0, -1.0, math.nan, math.inf):
+        with pytest.raises(
+            ValueError, match="position_scale must be finite and positive"
+        ):
+            _polish_point_fit(
+                lambda params: params,
+                lambda _params: identity,
+                np.array([0.0, 0.05], dtype=np.float64),
+                bad_scale,
+            )
+
+
 def test_polish_stops_on_domain_error(replay: Replay) -> None:
     residuals, jacobian = _archive_point_fit_problem(replay)
+    x_low, x_high = replay.meta["prior_ranges"][0]
+    position_scale = float(x_high - x_low)
     impostor = fit_point_impostor(replay)
     start = np.array([impostor.position + 1e-7, impostor.mass], dtype=np.float64)
 
@@ -594,7 +697,9 @@ def test_polish_stops_on_domain_error(replay: Replay) -> None:
             raise PhysicsDomainError("weak-field policy requires |2*Phi| <= 0.1")
         return residuals(params)
 
-    stopped_at_start = _polish_point_fit(raise_on_second, jacobian, start)
+    stopped_at_start = _polish_point_fit(
+        raise_on_second, jacobian, start, position_scale
+    )
     assert calls == 2
     np.testing.assert_array_equal(stopped_at_start, start)
 
@@ -612,7 +717,9 @@ def test_polish_stops_on_domain_error(replay: Replay) -> None:
             raise PhysicsDomainError("weak-field policy requires |2*Phi| <= 0.1")
         return residuals(params)
 
-    stopped_at_first = _polish_point_fit(raise_on_third, jacobian, start)
+    stopped_at_first = _polish_point_fit(
+        raise_on_third, jacobian, start, position_scale
+    )
     assert calls == 3
     np.testing.assert_array_equal(stopped_at_first, accepted_first)
 
@@ -628,7 +735,7 @@ def test_polish_stops_on_domain_error(replay: Replay) -> None:
         return residuals(params)
 
     with pytest.raises(ValueError, match="unexpected residual error"):
-        _polish_point_fit(raise_unexpected_value_error, jacobian, start)
+        _polish_point_fit(raise_unexpected_value_error, jacobian, start, position_scale)
 
 
 def test_fit_guards(replay: Replay, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -647,7 +754,7 @@ def test_fit_guards(replay: Replay, monkeypatch: pytest.MonkeyPatch) -> None:
                 mp.setattr(
                     _blob_figures,
                     "_polish_point_fit",
-                    lambda _res, _jac, x: np.asarray(x, dtype=np.float64),
+                    lambda _res, _jac, x, _scale: np.asarray(x, dtype=np.float64),
                 )
             with pytest.raises(ValueError) as exc_info:
                 fit_point_impostor(replay)
@@ -709,7 +816,7 @@ def test_fit_guards(replay: Replay, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         _blob_figures,
         "_polish_point_fit",
-        lambda _res, _jac, x: np.asarray(x, dtype=np.float64),
+        lambda _res, _jac, x, _scale: np.asarray(x, dtype=np.float64),
     )
     with pytest.raises(PhysicsDomainError, match="weak-field"):
         fit_point_impostor(replay)

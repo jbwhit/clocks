@@ -974,15 +974,18 @@ def uncertainty_verdict_sentence(
     total_mass = sum(band.mass_covered for band in bands)
     overall_radial = total_radial / total_n
     overall_mass = total_mass / total_n
-    if not (overall_radial < COVERAGE_LEVEL):
+    nominal_percent = int(f"{100 * COVERAGE_LEVEL:.0f}")
+    radial_percent = int(f"{100 * overall_radial:.0f}")
+    mass_percent = int(f"{100 * overall_mass:.0f}")
+    if not (radial_percent < nominal_percent):
         raise ValueError(
-            f"overall radial coverage ({overall_radial:.4f}) must be below "
-            f"{COVERAGE_LEVEL!r}"
+            f"overall radial coverage ({overall_radial:.4f}, printed as "
+            f"{radial_percent}%) must print below {nominal_percent}%"
         )
-    if not (overall_mass < COVERAGE_LEVEL):
+    if not (mass_percent < nominal_percent):
         raise ValueError(
-            f"overall mass coverage ({overall_mass:.4f}) must be below "
-            f"{COVERAGE_LEVEL!r}"
+            f"overall mass coverage ({overall_mass:.4f}, printed as "
+            f"{mass_percent}%) must print below {nominal_percent}%"
         )
     for band_index in range(2, 5):
         band = bands[band_index]
@@ -1003,6 +1006,6 @@ def uncertainty_verdict_sentence(
         "The uncertainty checks add a caution: median position spread widens "
         "with range, yet inside both far ranges larger errors tend to come "
         f"with smaller spreads. Across the population, the {level} intervals "
-        f"covered {100 * overall_radial:.0f}% of distances and "
-        f"{100 * overall_mass:.0f}% of masses."
+        f"covered {radial_percent}% of distances and "
+        f"{mass_percent}% of masses."
     )

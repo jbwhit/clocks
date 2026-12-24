@@ -422,6 +422,13 @@ def population_mass_sentence(
             f"is more than the mass tolerance {m!r} from one of {lo!r} and {hi!r}"
         )
     for case in study.cases:
+        if not (abs(guess - case.mass) <= m):
+            raise ValueError(
+                f"the midpoint mass guess {guess!r} fails case {case.case_id}: "
+                f"|{guess!r} - {case.mass!r}| = {abs(guess - case.mass)!r} "
+                f"exceeds mass tolerance {m!r}"
+            )
+    for case in study.cases:
         if case.mass_error > m and case.position_error <= p:
             raise ValueError(
                 f"case {case.case_id} passed on position (error "

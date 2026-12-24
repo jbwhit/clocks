@@ -1122,7 +1122,7 @@ def test_coverage_summary_sentence_on_design_counts() -> None:
                 (64, 50, 50),
                 (64, 63, 64),
             ],
-            "farthest band",
+            "the farthest band must cover every case on both distance and mass",
             id="band-5-radial-63",
         ),
         pytest.param(
@@ -1134,7 +1134,7 @@ def test_coverage_summary_sentence_on_design_counts() -> None:
                 (64, 50, 50),
                 (64, 64, 63),
             ],
-            "farthest band",
+            "the farthest band must cover every case on both distance and mass",
             id="band-5-mass-63",
         ),
         pytest.param(
@@ -1146,7 +1146,7 @@ def test_coverage_summary_sentence_on_design_counts() -> None:
                 (64, 50, 50),
                 (64, 64, 64),
             ],
-            "closest bands",
+            r"the two closest bands must all have coverage in \[0\.90, 1\.00\]",
             id="band-1-radial-57",
         ),
         pytest.param(
@@ -1158,7 +1158,7 @@ def test_coverage_summary_sentence_on_design_counts() -> None:
                 (64, 50, 50),
                 (64, 64, 64),
             ],
-            "closest bands",
+            r"the two closest bands must all have coverage in \[0\.90, 1\.00\]",
             id="band-1-mass-57",
         ),
         pytest.param(
@@ -1170,7 +1170,7 @@ def test_coverage_summary_sentence_on_design_counts() -> None:
                 (64, 50, 50),
                 (64, 64, 64),
             ],
-            "middle three bands",
+            r"the middle three bands must all have coverage below 0\.90",
             id="band-3-radial-58",
         ),
         pytest.param(
@@ -1182,7 +1182,7 @@ def test_coverage_summary_sentence_on_design_counts() -> None:
                 (64, 50, 50),
                 (64, 64, 64),
             ],
-            "middle three bands",
+            r"the middle three bands must all have coverage below 0\.90",
             id="band-3-mass-58",
         ),
         pytest.param(
@@ -1194,12 +1194,12 @@ def test_coverage_summary_sentence_on_design_counts() -> None:
                 (64, 50, 50),
                 (64, 64, 64),
             ],
-            "equal size",
+            "range bands must all have equal size",
             id="unequal-sizes",
         ),
         pytest.param(
             list(_DESIGN_BANDS[:5]),
-            "6 bands",
+            "coverage_summary_sentence requires 6 bands",
             id="five-bands",
         ),
     ],
@@ -1286,7 +1286,13 @@ def test_coverage_mass_split_sentence() -> None:
         MANIFEST,
         RELEASE_BYTES,
     )
-    with pytest.raises(ValueError, match="lighter-mass"):
+    with pytest.raises(
+        ValueError,
+        match=(
+            "lighter-mass distance coverage .* must be strictly below "
+            "heavier-mass coverage"
+        ),
+    ):
         coverage_mass_split_sentence(all_covered, MANIFEST)
 
     # Refusal: light rate > heavy rate.
@@ -1303,7 +1309,13 @@ def test_coverage_mass_split_sentence() -> None:
         MANIFEST,
         RELEASE_BYTES,
     )
-    with pytest.raises(ValueError, match="lighter-mass"):
+    with pytest.raises(
+        ValueError,
+        match=(
+            "lighter-mass distance coverage .* must be strictly below "
+            "heavier-mass coverage"
+        ),
+    ):
         coverage_mass_split_sentence(light_higher, MANIFEST)
 
     # Refusal: empty light group and empty heavy group.
@@ -1311,20 +1323,29 @@ def test_coverage_mass_split_sentence() -> None:
         header=loaded.header,
         cases=tuple(c for c in loaded.cases if c.mass >= threshold),
     )
-    with pytest.raises(ValueError, match="non-empty"):
+    with pytest.raises(
+        ValueError,
+        match=r"both mass-split groups must be non-empty.*light_n=0",
+    ):
         coverage_mass_split_sentence(only_heavy, MANIFEST)
 
     only_light = UncertaintyDiagnostic(
         header=loaded.header,
         cases=tuple(c for c in loaded.cases if c.mass < threshold),
     )
-    with pytest.raises(ValueError, match="non-empty"):
+    with pytest.raises(
+        ValueError,
+        match=r"both mass-split groups must be non-empty.*heavy_n=0",
+    ):
         coverage_mass_split_sentence(only_light, MANIFEST)
 
     # Refusal: non-log-uniform manifest (D8).
     uniform_manifest = json.loads(MANIFEST_PATH.read_bytes())
     uniform_manifest["population"]["mass"]["distribution"] = "uniform"
-    with pytest.raises(ValueError, match="log_uniform"):
+    with pytest.raises(
+        ValueError,
+        match="mass_split_coverage requires a 'log_uniform' mass distribution",
+    ):
         coverage_mass_split_sentence(loaded, uniform_manifest)
 
 
@@ -1414,6 +1435,26 @@ _OVERALL_MASS_HIGH = synthetic_diagnostic(
         (200, 190, 200),
     ]
 )
+_OVERALL_RADIAL_949 = synthetic_diagnostic(
+    [
+        (320, 305, 300),
+        (320, 305, 300),
+        (10, 8, 8),
+        (10, 8, 8),
+        (10, 8, 8),
+        (330, 315, 320),
+    ]
+)
+_OVERALL_MASS_949 = synthetic_diagnostic(
+    [
+        (320, 300, 305),
+        (320, 300, 305),
+        (10, 8, 8),
+        (10, 8, 8),
+        (10, 8, 8),
+        (330, 320, 315),
+    ]
+)
 
 
 @pytest.mark.parametrize(
@@ -1422,13 +1463,13 @@ _OVERALL_MASS_HIGH = synthetic_diagnostic(
         pytest.param(
             _study_far_not_above_closest,
             _DESIGN_COUNTS,
-            "farthest median position spread",
+            "farthest median position spread must exceed closest",
             id="far-med-pos-std-not-above-closest",
         ),
         pytest.param(
             _study_nonpositive_trend,
             _DESIGN_COUNTS,
-            "positively correlated",
+            "median position spread must be positively correlated with range",
             id="nonpositive-trend",
         ),
         pytest.param(
@@ -1436,13 +1477,16 @@ _OVERALL_MASS_HIGH = synthetic_diagnostic(
                 6.1, "position_error", "pos_std"
             ),
             _DESIGN_COUNTS,
-            r"position error-vs-spread .* 6\.1 .* negative",
+            (
+                r"position error-vs-spread Spearman correlation at range "
+                r"6\.1 must be negative"
+            ),
             id="far-6.1-position-nonnegative",
         ),
         pytest.param(
             lambda: _study_with_positive_far_correlation(6.1, "mass_error", "mass_std"),
             _DESIGN_COUNTS,
-            r"mass error-vs-spread .* 6\.1 .* negative",
+            r"mass error-vs-spread Spearman correlation at range 6\.1 must be negative",
             id="far-6.1-mass-nonnegative",
         ),
         pytest.param(
@@ -1450,26 +1494,41 @@ _OVERALL_MASS_HIGH = synthetic_diagnostic(
                 8.0, "position_error", "pos_std"
             ),
             _DESIGN_COUNTS,
-            r"position error-vs-spread .* 8 .* negative",
+            (
+                r"position error-vs-spread Spearman correlation at range "
+                r"8 must be negative"
+            ),
             id="far-8.0-position-nonnegative",
         ),
         pytest.param(
             lambda: _study_with_positive_far_correlation(8.0, "mass_error", "mass_std"),
             _DESIGN_COUNTS,
-            r"mass error-vs-spread .* 8 .* negative",
+            r"mass error-vs-spread Spearman correlation at range 8 must be negative",
             id="far-8.0-mass-nonnegative",
         ),
         pytest.param(
             _committed_range_study,
             _OVERALL_RADIAL_HIGH,
-            "overall radial coverage",
+            r"overall radial coverage .* must print below 95%",
             id="overall-radial-ge-95",
         ),
         pytest.param(
             _committed_range_study,
             _OVERALL_MASS_HIGH,
-            "overall mass coverage",
+            r"overall mass coverage .* must print below 95%",
             id="overall-mass-ge-95",
+        ),
+        pytest.param(
+            _committed_range_study,
+            _OVERALL_RADIAL_949,
+            r"overall radial coverage \(0\.9490, printed as 95%\) must print below 95%",
+            id="overall-radial-0.949-rounds-to-95",
+        ),
+        pytest.param(
+            _committed_range_study,
+            _OVERALL_MASS_949,
+            r"overall mass coverage \(0\.9490, printed as 95%\) must print below 95%",
+            id="overall-mass-0.949-rounds-to-95",
         ),
         pytest.param(
             _committed_range_study,
@@ -1483,7 +1542,7 @@ _OVERALL_MASS_HIGH = synthetic_diagnostic(
                     (64, 64, 64),
                 ]
             ),
-            "Band 3 radial coverage",
+            r"Band 3 radial coverage .* must be below 0\.90",
             id="band-3-radial-ge-90",
         ),
         pytest.param(
@@ -1498,13 +1557,13 @@ _OVERALL_MASS_HIGH = synthetic_diagnostic(
                     (64, 64, 64),
                 ]
             ),
-            "Band 3 mass coverage",
+            r"Band 3 mass coverage .* must be below 0\.90",
             id="band-3-mass-ge-90",
         ),
         pytest.param(
             _committed_range_study,
             synthetic_diagnostic(list(_DESIGN_BANDS[:5])),
-            "6 bands",
+            "uncertainty_verdict_sentence requires 6 bands",
             id="five-bands",
         ),
     ],
@@ -1532,9 +1591,49 @@ def test_uncertainty_verdict_sentence_guards(
         )
         assert radial_rate == pytest.approx(0.943, abs=1e-3)
         assert mass_rate == pytest.approx(0.990, abs=1e-3)
+    if diagnostic is _OVERALL_RADIAL_949:
+        radial_rate = sum(c.radial_95_covered for c in diagnostic.cases) / len(
+            diagnostic.cases
+        )
+        mass_rate = sum(c.marginal_95_covered[3] for c in diagnostic.cases) / len(
+            diagnostic.cases
+        )
+        assert radial_rate == 0.949
+        assert mass_rate == 0.944
+    if diagnostic is _OVERALL_MASS_949:
+        radial_rate = sum(c.radial_95_covered for c in diagnostic.cases) / len(
+            diagnostic.cases
+        )
+        mass_rate = sum(c.marginal_95_covered[3] for c in diagnostic.cases) / len(
+            diagnostic.cases
+        )
+        assert radial_rate == 0.944
+        assert mass_rate == 0.949
 
     with pytest.raises(ValueError, match=match):
         uncertainty_verdict_sentence(build_study(), diagnostic)
+
+
+def test_uncertainty_verdict_sentence_passes_at_0_944() -> None:
+    overall_944 = synthetic_diagnostic(
+        [
+            (320, 300, 300),
+            (320, 300, 300),
+            (10, 8, 8),
+            (10, 8, 8),
+            (10, 8, 8),
+            (330, 320, 320),
+        ]
+    )
+    total = len(overall_944.cases)
+    assert sum(c.radial_95_covered for c in overall_944.cases) / total == 0.944
+    assert sum(c.marginal_95_covered[3] for c in overall_944.cases) / total == 0.944
+
+    sentence = uncertainty_verdict_sentence(_committed_range_study(), overall_944)
+    assert sentence.endswith(
+        "Across the population, the 95% intervals covered 94% of distances and "
+        "94% of masses."
+    )
 
 
 def test_uncertainty_verdict_sentence_takes_unequal_bands() -> None:

@@ -538,6 +538,26 @@ def test_population_mass_sentence_raises_when_false(
         population_mass_sentence(release, wide)
 
 
+def test_population_mass_sentence_refuses_a_case_outside_midpoint_tolerance(
+    release: PopulationStudy, manifest: Mapping[str, object]
+) -> None:
+    """Bounds alone cannot catch a case whose true mass lies outside
+    midpoint ± tolerance; the per-case check must refuse it."""
+    cases = list(release.cases)
+    bad = replace(cases[7], mass=0.095, mass_error=0.0)
+    cases[7] = bad
+    study = replace(release, cases=tuple(cases))
+
+    with pytest.raises(
+        ValueError,
+        match=(
+            rf"midpoint mass guess 0\.05 fails case {re.escape(bad.case_id)}"
+            r".*exceeds mass tolerance 0\.04"
+        ),
+    ):
+        population_mass_sentence(study, manifest)
+
+
 def test_population_mass_sentence_counts_the_position_threshold_as_passing() -> None:
     """A case exactly on the position threshold passes on position, as the
     scorer's inclusive rule has it; failing on mass, it is the counterexample

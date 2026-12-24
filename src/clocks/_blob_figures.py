@@ -91,14 +91,27 @@ def _polish_point_fit(
     residuals: Callable[[NDArray[np.float64]], NDArray[np.float64]],
     jacobian: Callable[[NDArray[np.float64]], NDArray[np.float64]],
     x: NDArray[np.float64],
+    position_scale: float,
 ) -> NDArray[np.float64]:
     """Take up to ``_POINT_POLISH_STEPS`` capped Gauss-Newton steps.
 
     Accepts a step only while the candidate stays within
-    ``_POINT_POLISH_MAX_RELATIVE_MOVE`` of the starting point in each
-    component and strictly reduces ``max |J^T r|``.
+    ``_POINT_POLISH_MAX_RELATIVE_MOVE * position_scale`` in position and
+    ``_POINT_POLISH_MAX_RELATIVE_MOVE * |start[1]|`` in mass from the starting
+    point, and strictly reduces ``max |J^T r|``.
     """
+    if not (math.isfinite(position_scale) and position_scale > 0.0):
+        raise ValueError(
+            f"position_scale must be finite and positive, got {position_scale!r}"
+        )
     start = np.asarray(x, dtype=np.float64).copy()
+    max_move = np.array(
+        [
+            _POINT_POLISH_MAX_RELATIVE_MOVE * position_scale,
+            _POINT_POLISH_MAX_RELATIVE_MOVE * abs(start[1]),
+        ],
+        dtype=np.float64,
+    )
     current = start.copy()
     res = residuals(current)
     jac = jacobian(current)
@@ -107,10 +120,10 @@ def _polish_point_fit(
         step = np.linalg.lstsq(jac, -res, rcond=None)[0]
         candidate = current + step
         if not np.all(np.isfinite(candidate)) or np.any(
-            np.abs(candidate - start) > _POINT_POLISH_MAX_RELATIVE_MOVE * np.abs(start)
+            np.abs(candidate - start) > max_move
         ):
             break
-        # Staying within the relative move cap of a nonnegative start keeps
+        # Staying within the relative move cap of a nonnegative mass start keeps
         # mass >= 0, so MassConfig cannot raise for a negative mass here;
         # only PhysicsDomainError (e.g. crossing the weak-field limit) can.
         try:
@@ -163,7 +176,7 @@ def fit_point_impostor(replay: Replay) -> PointImpostor:
     if not result.success:
         raise ValueError(f"point-mass fit did not converge: {result.message}")
     # TRF's cost-based acceptance stalls on rounding noise; polish the gradient.
-    polished = _polish_point_fit(residuals, jacobian, result.x)
+    polished = _polish_point_fit(residuals, jacobian, result.x, x_high - x_low)
     position, mass = float(polished[0]), float(polished[1])
     if not (x_low < position < x_high):
         raise ValueError(
