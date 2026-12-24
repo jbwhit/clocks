@@ -295,6 +295,7 @@ EXPECTED_FIGURES: dict[str, tuple[Fig, ...]] = {
         Fig("plot", 420),
         Fig("plot", 540),
         Fig("plot", 420),
+        Fig("plot", 420),
     ),
     "story/two-hidden-masses.html": (
         Fig("clip", 500, "demo_multi_mass"),
@@ -313,6 +314,8 @@ EXPECTED_FIGURES: dict[str, tuple[Fig, ...]] = {
         Fig("plot", 420),
         Fig("clip", 550, "demo_echolocation_3d"),
         Fig("plot", 540),
+        Fig("plot", 540),
+        Fig("plot", 420),
     ),
     "method/the-particle-filter.html": (Fig("plot", 540),),
     "reproduce/reproducibility.html": (Fig("plot", 420),),
@@ -380,6 +383,12 @@ EXPECTED_ALT: dict[str, tuple[str, ...]] = {
         "the noise-free tick rate of the truth as a dot and of the twin as a diamond, "
         "with a vertical bar reaching one observation-noise standard deviation either "
         "side of the true rate.",
+        "Stem plot along the track with a tick at each clock. At each clock two stems "
+        "rise or fall from a dashed zero line: a dashed stem ending in an open diamond "
+        "for the twin, set just left of the clock, and a solid stem ending in a filled "
+        "circle for the fitted point mass, set just right. A wide shaded band spans "
+        "one reading's noise either side of zero and a narrow one the noise of the "
+        "averaged readings. A triangle marks the blob's centre.",
         "Scatter plot with width sigma across and amplitude A up. Small dots, a sample "
         "of the final cloud of hypotheses, slope down from left to right: wider "
         "hypotheses tend to have lower amplitudes. One larger dot marks the true width "
@@ -428,21 +437,37 @@ EXPECTED_ALT: dict[str, tuple[str, ...]] = {
         "Two stacked scatter plots sharing a logarithmic range axis in head "
         "circumradii, divided into six bands by vertical lines. The top panel "
         "plots each case of the population study by its direction error in "
-        "degrees, the bottom panel by its distance error as a fraction of the "
-        "true distance. In each band a larger dot marks the median error and a "
-        "vertical bar spans the middle half of the cases.",
+        "degrees on a logarithmic axis, the bottom panel by its signed distance "
+        "error as a fraction of the true distance, with a dashed line at zero. "
+        "In each band a larger dot marks the median error and a vertical bar "
+        "spans the middle half of the cases.",
         "Line chart on a logarithmic vertical axis of the largest absolute "
-        "component, in the chosen orthonormal contrasts, of the noise-free rates "
-        "an exterior mass gives the head, against range in circumradii. The curve, "
-        "labeled differential signal, falls as the range grows. A dashed "
-        "horizontal line, labeled noise of one observation, marks the noise of a "
-        "single observation, and the region below it is shaded.",
-        "Two stacked panels sharing a range axis in circumradii, position error "
-        "above and mass error below, each on a logarithmic scale. Dots are "
-        "individual runs. At each range a circle marks the median error and a "
-        "square the median posterior standard deviation, each series joined by a "
-        "line. A dashed line in each panel marks the pass limit, and counts along "
-        "the top give the runs within both limits.",
+        "component, in the 26 orthonormal contrasts, of the noise-free rates "
+        "an exterior mass of 0.080 gives the head along the range study's "
+        "off-axis direction, against range in circumradii. The curve, labeled "
+        "differential signal with its mass, falls as the range grows. A dashed "
+        "horizontal line, labeled with one contrast's noise standard deviation, "
+        "marks 0.001, and the region below it is shaded.",
+        "Two stacked panels sharing a logarithmic range axis in circumradii, "
+        "position error above and mass error below, each in model units on a "
+        "logarithmic scale. Dots are individual runs. At each range a circle "
+        "marks the median error and a square the median posterior standard "
+        "deviation, each series joined by a line. A dashed line in each panel "
+        "marks the pass limit, and counts along the top give the runs within "
+        "both limits.",
+        "Four scatter panels in two rows, position on the left and mass on the "
+        "right, each plotting a run's error against its claimed spread. The top "
+        "panels show every run on logarithmic axes: circles for nearer ranges, "
+        "squares for the second-farthest range and diamonds for the farthest, a "
+        "dashed line where error equals spread, and a dotted box around the "
+        "farthest runs. The bottom panels enlarge that box on linear axes and "
+        "repeat only the squares and diamonds.",
+        "Dot plot across six range bands on a logarithmic axis in head "
+        "circumradii, with the vertical axis giving the share of cases inside "
+        "the 95% interval. In each band a circle gives the share covering the "
+        "true distance and a diamond the share covering the true mass, each "
+        "with a vertical Wilson interval bar, set slightly apart. A dashed "
+        "horizontal line marks the nominal 95%.",
     ),
     "method/the-particle-filter.html": (
         "Two stacked panels sharing an axis that numbers the observations. The "
@@ -550,15 +575,30 @@ _SPREAD_1D = re.compile(
 )
 
 # Page 5's sentences (`clocks._blob_figures`): gaps in noise standard
-# deviations to two decimals, a clock position as `:g` prints it, the clock
-# and hypothesis counts, and a negative width-amplitude correlation to two
-# decimals that does not round to zero.
+# deviations to two decimals, a clock or truth position as `:g` prints it,
+# fitted position to two decimals, masses to four decimals, repeated-reading
+# gaps to one decimal, the clock, reading and hypothesis counts, and a negative
+# width-amplitude correlation to two decimals that does not round to zero.
 _GAP = r"\d+\.\d{2}"
+_POSITION = r"-?\d+\.\d{2}"
 _TWIN_GAP = re.compile(
     r"The largest gap between the two profiles’ noise-free rates at any one "
     rf"clock is about {_GAP} noise standard deviations, at the clock at x = {_X}; "
     rf"across all \d+ clocks, their predicted rate vectors are about {_GAP} noise "
     r"standard deviations apart\."
+)
+_POINT_IMPOSTOR = re.compile(
+    r"An actual point mass comes even closer than the Gaussian twin\. Fitted "
+    r"to the blob’s noise-free predicted rates at these \d+ clocks, it lands "
+    rf"at x = {_POSITION} with mass \d+\.\d{{4}} \(versus the blob’s total "
+    rf"mass of \d+\.\d{{4}} at x = {_X}\)\. Its joint gap is {_GAP} noise "
+    rf"units against {_GAP} for the twin(?: — closer at every clock)?\."
+)
+_POINT_READINGS = re.compile(
+    r"Across all \d+ clocks, both gaps are smaller than one reading’s noise "
+    r"scale\. Averaging (\d+) readings reduces that scale by √\1, putting the "
+    r"fitted point \d+\.\d and the twin \d+\.\d average-reading noise units "
+    r"from the truth\."
 )
 _RIDGE = re.compile(
     r"Across the \d+ hypotheses drawn, width and amplitude have a correlation of "
@@ -568,7 +608,6 @@ _RIDGE = re.compile(
 
 # Page 6's sentence (`clocks._labels_figure`): the label average and the two
 # true positions, each to two decimals.
-_POSITION = r"-?\d+\.\d{2}"
 _LABEL_AVERAGE = re.compile(
     rf"Averaged over both labelings, the cloud puts each mass at x = {_POSITION}, "
     rf"on the diagonal, while the true masses sit at x = {_POSITION} and "
@@ -576,24 +615,24 @@ _LABEL_AVERAGE = re.compile(
 )
 
 # Page 8's population mass sentence (`clocks._reach_figure`): the guess and the
-# population's mass bounds to two decimals, the rejected and total counts, and
-# the position tolerance as `:g` prints it, "1 model unit" singular and any
-# other length plural.
+# study's mass bounds to two decimals, the prior midpoint to four decimals, and
+# the prior-pass, total and filter-pass counts.
 _MASS = r"\d+\.\d{2}"
 _POPULATION_MASS = re.compile(
-    rf"In the population study, a fixed guess of {_MASS}, halfway between the "
-    rf"population’s mass bounds of {_MASS} and {_MASS}, would pass the mass check "
-    r"for every mass between them\. The check rejected \d+ of the \d+ estimates, "
-    r"but every case that placed the mass within (?:1 model unit|(?!1 model)"
-    r"\d+(?:\.\d+)? model units) of its true position also passed on mass, so in "
-    r"this study a case passed exactly "
-    r"when it passed on position\."
+    rf"Guessing {_MASS} — halfway between the study’s mass bounds of {_MASS} "
+    rf"and {_MASS} — passes every case on mass, though the filter is never "
+    r"given those bounds\. Guessing the middle of the filter’s own prior "
+    r"\(\d\.\d{4}\) passes \d+ of \d+ cases, against \d+ for the filter\. "
+    r"Even so, every case that passed on position also passed on mass\."
 )
 
 # Page 8's population-study sentences (`clocks._reach_figure`): pass counts,
 # the tolerances as `:g` prints them and the spacing in head circumradii to two
 # decimals; each of six bands' median and middle half, angles to one decimal
-# and distances as whole percents; and the verdict's band edges to two decimals.
+# and distances as whole signed percents; the far-band saturation comparison
+# with radii to two decimals and whole percents; and the verdict's band edges
+# to two decimals, pass rate and 95% Wilson interval as whole percents,
+# optional open clause, and largest direction median to one decimal.
 _TOLERANCE = r"\d+(?:\.\d+)?"
 _BAND_PASSES = re.compile(
     r"Nearest band first, \d+(?:, \d+)* and \d+ of the \d+ cases in each band "
@@ -606,31 +645,79 @@ _DIRECTION = re.compile(
     r"Median angle between the estimated and true directions, nearest band first, "
     rf"with the middle half of cases in brackets: {_ANGLES}(?:; {_ANGLES}){{5}}\."
 )
-_SHARES = r"\d+% \(\d+–\d+%\)"
+_SIGNED_INT = r"(?:[+−][1-9]\d*|0)"
+_SHARES = rf"{_SIGNED_INT}% \({_SIGNED_INT} to {_SIGNED_INT}%\)"
 _DISTANCE = re.compile(
-    r"Median error in the estimated distance, as a share of the true distance, "
-    r"nearest band first, with the middle half of cases in brackets: "
+    r"Median signed distance error, as a share of the true distance \(positive "
+    r"means too far\), nearest band first, with the middle half in brackets: "
     rf"{_SHARES}(?:; {_SHARES}){{5}}\."
 )
+_NONNEG_SHARE = r"(?:\+[1-9]\d*|0)%"
+_SATURATION = re.compile(
+    r"A smaller percentage error in the farthest band need not mean better range "
+    r"sensing\. In the two farthest bands, the filter placed the mass too far out "
+    r"in \d+ of \d+ cases\. Its median estimates were \d+\.\d{2} and "
+    r"(\d+\.\d{2}) head circumradii\. Even a fixed guess of \1 head circumradii "
+    r"for every case in both bands would also show a drop: its median error "
+    rf"falls from {_NONNEG_SHARE} in the second-farthest band to "
+    rf"{_NONNEG_SHARE} in the farthest\. The median true distance in the "
+    r"farthest band is closer to that guess\."
+)
+_PERCENT = r"(?:100|[1-9]?\d)%"
 _REACH_VERDICT = re.compile(
-    r"In this sample, the farthest band in which most cases passed was "
-    r"\d+\.\d{2} to \d+\.\d{2} head circumradii, where \d+ of \d+ passed, and "
-    r"the largest median direction error in any band was \d+\.\d°\."
+    r"In this sample, the farthest band where most cases passed was "
+    r"\d+\.\d{2} to \d+\.\d{2} head circumradii: \d+ of \d+ passed "
+    rf"\({_PERCENT}; 95% Wilson interval {_PERCENT} to {_PERCENT}\)"
+    r"(?:, leaving it open whether the true rate beats half)?\. "
+    r"The largest median direction error was \d+\.\d°\."
 )
 
 # Page 8's range-study sentences (`clocks._echo_study`): a whole-number fold,
-# the farthest range as `:g` prints it and run counts; the mass guess and its
-# error to four decimals, the true mass to three, and the tolerance.
-_LOST = re.compile(
-    r"From the closest range to the farthest, the filter’s median position "
-    r"uncertainty grows about \d+-fold, and at the farthest range, "
-    rf"{_TOLERANCE} circumradii, the truth lay within three posterior standard "
-    r"deviations, coordinate by coordinate and in mass, in \d+ of the \d+ runs\."
+# ranges as `:g` prints them, run counts, error/spread values to two decimals;
+# the mass guess and its error to four decimals, the true mass to three, and
+# the tolerance.
+_RANGE_SPREAD = re.compile(
+    r"From the closest range to the farthest, the filter’s median claimed "
+    r"position spread grows about \d+-fold alongside rising median position "
+    r"error\."
+)
+_PAIRED_SPREAD = re.compile(
+    r"Pairing each run’s error with its own claimed spread reverses the story "
+    r"inside the two farthest ranges\. Overall across all \d+ runs, larger "
+    r"errors go with wider spreads, yet inside both far ranges larger errors "
+    rf"tend to come with smaller spreads\. At {_TOLERANCE} circumradii, the "
+    r"run with the largest position error \(\d+\.\d{2} model units\) claimed "
+    r"the smallest spread \(\d+\.\d{2}\), while the run with the smallest "
+    r"error \(\d+\.\d{2}\) claimed the largest spread \(\d+\.\d{2}\)\."
 )
 _RANGE_MASS = re.compile(
     r"In the range study, a fixed guess halfway across the prior’s nominal mass "
     r"range, \d+\.\d{4}, would sit \d+\.\d{4} from the true mass of \d+\.\d{3}, "
     rf"inside the mass tolerance of {_TOLERANCE}\."
+)
+
+# Page 8's population-coverage and uncertainty-verdict sentences
+# (`clocks._uncertainty_diagnostic`): whole percents (with D9 equal-endpoint
+# range collapse), counts, and mass threshold as `:g` prints it.
+_PERCENT_RANGE = rf"{_PERCENT}(?: to {_PERCENT})?"
+_COVERAGE_SUMMARY = re.compile(
+    r"Across all \d+ population cases, the 95% interval covered the true "
+    rf"distance in \d+ cases \({_PERCENT}\) and the true mass in \d+ "
+    rf"\({_PERCENT}\)\. Coverage stayed near 95% in the two closest bands "
+    rf"\({_PERCENT_RANGE}\), dipped to {_PERCENT_RANGE} in the middle three "
+    r"bands, and hit 100% \(all \d+ cases\) in the farthest band\."
+)
+_COVERAGE_SPLIT = re.compile(
+    rf"Splitting at {_TOLERANCE}, the median of the study’s mass distribution, "
+    r"shows where the misses fall: the 95% distance interval covered the true "
+    rf"distance in \d+ of \d+ heavier-mass cases \({_PERCENT}\), against \d+ "
+    rf"of \d+ lighter-mass cases \({_PERCENT}\)\."
+)
+_UNCERTAINTY_VERDICT = re.compile(
+    r"The uncertainty checks add a caution: median position spread widens "
+    r"with range, yet inside both far ranges larger errors tend to come with "
+    rf"smaller spreads\. Across the population, the 95% intervals covered "
+    rf"{_PERCENT} of distances and {_PERCENT} of masses\."
 )
 
 # Page 8's coda sentences (`clocks._coda`): powers of ten and values to two
@@ -723,7 +810,12 @@ EXPECTED_PROSE: dict[str, tuple[re.Pattern[str], ...]] = {
     "story/clocks-as-gravimeters.html": (_SCALE,),
     "story/one-clock-is-not-enough.html": (_TWIN, _SURVIVING),
     "story/the-search.html": (_MOVES, _SPREAD_1D),
-    "story/point-or-blob.html": (_TWIN_GAP, _RIDGE),
+    "story/point-or-blob.html": (
+        _TWIN_GAP,
+        _POINT_IMPOSTOR,
+        _POINT_READINGS,
+        _RIDGE,
+    ),
     "story/two-hidden-masses.html": (_LABEL_AVERAGE,),
     "story/how-many-masses.html": (
         _SPREAD,
@@ -742,10 +834,15 @@ EXPECTED_PROSE: dict[str, tuple[re.Pattern[str], ...]] = {
         _BAND_PASSES,
         _DIRECTION,
         _DISTANCE,
-        _LOST,
+        _SATURATION,
+        _RANGE_SPREAD,
+        _PAIRED_SPREAD,
+        _COVERAGE_SUMMARY,
+        _COVERAGE_SPLIT,
         _RANGE_MASS,
         _POPULATION_MASS,
         _REACH_VERDICT,
+        _UNCERTAINTY_VERDICT,
         _ASSUMPTIONS,
         _EARTH,
         _SUN,
@@ -767,28 +864,36 @@ class Claim(NamedTuple):
     inside: int = 1  # how many of those times are in its home
 
 
-# Reproducibility's three passages that Task 11 of the story rewrite pinned,
-# each as the rendered page reads it: a link is its label, a code span its
-# text, and an apostrophe is typographic. Tests tie each to the source passage
-# word for word (tests/test_check_site_claims.py).
+# Reproducibility's four pinned passages, each as the rendered page reads it: a
+# link is its label, a code span its text, and an apostrophe is typographic.
+# Tests tie each to the source passage word for word
+# (tests/test_check_site_claims.py).
 _DEPLOY_ITEM = (
     "site.yml is triggered by each push to main and re-renders and redeploys "
     "this site, so every figure and animation is redrawn at deploy time: the "
-    "six animations and the density, range-study, population-study and "
-    "direction-and-distance figures from committed data files; the figures on "
-    "One Clock Is Not Enough and The Search, the ridge figure on Point or Blob? "
-    "and the label-switching figure on Two Hidden Masses from the committed "
-    "replay archives; the figure on Where to Put the Clocks and the "
-    "twin-profile figure on Point or Blob? from a committed replay archive and "
-    "the library; and the rest by running the model again from source."
+    "six animations and the density, range-study, paired-spread, "
+    "population-study, direction-and-distance and population-coverage figures "
+    "from committed data files; the figures on One Clock Is Not Enough and "
+    "The Search, the ridge figure on Point or Blob? and the label-switching "
+    "figure on Two Hidden Masses from the committed replay archives; the "
+    "figure on Where to Put the Clocks and the twin-profile and "
+    "point-comparison figures on Point or Blob? from a committed replay "
+    "archive and the library; and the rest by running the model again from "
+    "source."
 )
 _REPLAY_FIGURES = (
     "The twin-profile figure on Point or Blob? computes noise-free rates by "
     "quadrature at the demo_density archive’s clocks, for its truth and for a "
     "twin profile set in the library (TWIN_PROFILE in "
-    "src/clocks/_blob_figures.py); the ridge figure there draws that archive’s "
-    "final cloud. The label-switching figure on Two Hidden Masses draws the "
-    "demo_multi_mass archive’s final cloud and its reflection."
+    "src/clocks/_blob_figures.py); the point-comparison figure there fits one "
+    "point mass to the same true rates by least squares with an analytic "
+    "Jacobian (fit_point_impostor in the same file), with no inference run: "
+    "it lands at x = 1.4989 with M = 0.05099, against the blob’s total mass "
+    "of 0.05013, and its largest one-clock gap is 0.488 noise standard "
+    "deviations at x = 6, against 0.522 for the fixed Gaussian; the ridge "
+    "figure there draws that archive’s final cloud. The label-switching "
+    "figure on Two Hidden Masses draws the demo_multi_mass archive’s final "
+    "cloud and its reflection."
 )
 _POPULATION_DEPARTURES = (
     "The implementation departs from the August design. One figure and "
@@ -808,6 +913,21 @@ _POPULATION_DEPARTURES = (
     "direction-and-distance figure is drawn from each case’s stored posterior "
     "mean and the manifest’s true position."
 )
+_UNCERTAINTY_DIAGNOSTIC = (
+    "The four-file population release above is unchanged, and it stored no "
+    "spreads, intervals or clouds. The coverage figure and sentences on "
+    "Gravitational Echolocation come from a separate post-release diagnostic, "
+    "assets/echolocation_population_uncertainty.json, which reran the same "
+    "384 cases of the same manifest and recorded, for each case, the final "
+    "cloud’s standard deviations, its central 95% intervals for distance and "
+    "for each coordinate and the mass, whether each interval covered the "
+    "truth, and its effective sample size and number of distinct particles. "
+    "On the recording machine its posterior means matched the release’s "
+    "exactly; that is a consistency check, not proof that the original clouds "
+    "were identical. CI checks the file’s SHA-256, its match to the release’s "
+    "means, its interval bounds and its coverage flags, without rerunning "
+    "inference on Linux, where cross-platform drift is unmeasured."
+)
 
 # Page -> the claims it must show (`_claim_failures`). Each passage is one
 # claim, whole, so no clause of it can go. A whole passage cannot catch a
@@ -815,9 +935,10 @@ _POPULATION_DEPARTURES = (
 # so the word that names each subject is a claim too, with the number of
 # times the rendered page reads it (measured on a clean render). The "Replay
 # data" paragraph names the surviving-worlds figure once. It and the CI list
-# each name the ridge and the label-switching figure once. The list reads
-# "twin" once and the paragraph three times: the twin-profile figure, a twin
-# profile and ``TWIN_PROFILE``.
+# each name the ridge, label-switching and point-comparison figures once. The
+# list reads "twin" once and the paragraph three times: the twin-profile
+# figure, a twin profile and ``TWIN_PROFILE``. The uncertainty subsection
+# names the post-release diagnostic once.
 EXPECTED_CLAIMS: dict[str, tuple[Claim, ...]] = {
     "reproduce/reproducibility.html": (
         Claim(_DEPLOY_ITEM, "ci", "li"),
@@ -827,10 +948,13 @@ EXPECTED_CLAIMS: dict[str, tuple[Claim, ...]] = {
         Claim("twin", "sec-figures", "p", 4, inside=3),
         Claim("ridge", "sec-figures", "p", 2),
         Claim("label-switching", "sec-figures", "p", 2),
+        Claim("point-comparison", "sec-figures", "p", 2, inside=1),
         Claim(_POPULATION_DEPARTURES, "sec-population-study", "p"),
         Claim("the implementation departs", "sec-population-study", "p"),
         Claim("August design", "sec-population-study", "p"),
         Claim("direction-and-distance figure", "sec-population-study", "p"),
+        Claim(_UNCERTAINTY_DIAGNOSTIC, "sec-population-uncertainty", "p"),
+        Claim("post-release diagnostic", "sec-population-uncertainty", "p", 1),
     ),
 }
 

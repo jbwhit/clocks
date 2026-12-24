@@ -21,8 +21,10 @@ from _rendered_claims import (
     FIGURES,
     ITEMS,
     LABELS,
+    POINT_COMPARISON,
     POPULATION,
     POPULATION_CLAIMS,
+    POST_RELEASE,
     REDRAWN,
     RENDERED,
     REPLAY,
@@ -31,6 +33,8 @@ from _rendered_claims import (
     SURVIVING,
     TIMING_PARAGRAPH,
     TWIN,
+    UNCERTAINTY,
+    UNCERTAINTY_HOME,
     before,
     edited,
     in_all,
@@ -128,8 +132,18 @@ def test_a_script_is_code_and_no_copy(failures: Callable[[str], list[str]]) -> N
             "",
             [not_once(DEPARTURES, POPULATION), in_all(DEPARTURES, 0)],
         ),
+        (
+            ", where cross-platform drift is unmeasured",
+            "",
+            [not_once(UNCERTAINTY, UNCERTAINTY_HOME), in_all(UNCERTAINTY, 0)],
+        ),
     ],
-    ids=["of_the_replay_passage", "of_the_deploy_item", "of_the_departures"],
+    ids=[
+        "of_the_replay_passage",
+        "of_the_deploy_item",
+        "of_the_departures",
+        "of_the_uncertainty_diagnostic",
+    ],
 )
 def test_a_clause_gone_from_a_passage_fails_it(
     failures: Callable[[str], list[str]], old: str, new: str, expected: list[str]
@@ -145,6 +159,12 @@ SECOND_SENTENCES = {
     "on_the_ridge": ("The ridge is drawn by hand.", RIDGE, 1, 2),
     "on_label_switching": ("Label switching is drawn by hand.", LABELS, 1, 2),
     "on_the_twin_profile": ("The twin profile is set by hand.", TWIN, 3, 4),
+    "on_the_point_comparison": (
+        "The point comparison is drawn by hand.",
+        POINT_COMPARISON,
+        1,
+        2,
+    ),
     "on_the_surviving_worlds": (
         "The surviving worlds are drawn from a sketch.",
         SURVIVING,
@@ -179,3 +199,16 @@ def test_a_second_sentence_on_a_replay_data_subject_is_one_too_many(
     ]
     elsewhere = edited(before(CI_SECTION, f"<p>{sentence}</p>\n"))
     assert failures(elsewhere) == [in_all(subject, shown + 1, shown)]
+
+
+def test_a_second_mention_of_the_post_release_diagnostic_is_one_too_many(
+    failures: Callable[[str], list[str]],
+) -> None:
+    sentence = "<p>The post-release diagnostic proves the clouds match.</p>\n"
+    beside = edited(before("<p>From the release’s posterior means,", sentence))
+    assert failures(beside) == [
+        not_once(POST_RELEASE, UNCERTAINTY_HOME, 2),
+        in_all(POST_RELEASE, 2),
+    ]
+    elsewhere = edited(before(CI_SECTION, sentence))
+    assert failures(elsewhere) == [in_all(POST_RELEASE, 2)]

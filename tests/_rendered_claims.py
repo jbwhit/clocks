@@ -49,19 +49,25 @@ SURVIVING = "surviving-worlds"
 TWIN = "twin"
 RIDGE = "ridge"
 LABELS = "label-switching"
+POINT_COMPARISON = "point-comparison"
 DEPARTURES = "The implementation departs from the August design. One [...]"
 DEPARTS = "the implementation departs"
 AUGUST = "August design"
 DIRECTION = "direction-and-distance figure"
 POPULATION_CLAIMS = (DEPARTURES, DEPARTS, AUGUST, DIRECTION)
+UNCERTAINTY = "The four-file population release above is unchanged, [...]"
+POST_RELEASE = "post-release diagnostic"
+UNCERTAINTY_CLAIMS = (UNCERTAINTY, POST_RELEASE)
 
 # The homes, as a failure names them, and their sections' start tags.
 ITEMS = "list items of #ci"
 FIGURES = "paragraphs of #sec-figures"
 POPULATION = "paragraphs of #sec-population-study"
+UNCERTAINTY_HOME = "paragraphs of #sec-population-uncertainty"
 CI_SECTION = '<section id="ci" class="level2">'
 FIGURES_SECTION = '<section id="sec-figures" class="level2">'
 POPULATION_SECTION = '<section id="sec-population-study" class="level3">'
+UNCERTAINTY_SECTION = '<section id="sec-population-uncertainty" class="level3">'
 
 # Where the edits below take hold of the page; each is found once.
 CI_LIST = "<p>Four workflows run on GitHub Actions:</p>\n<ul>"
@@ -115,12 +121,15 @@ def unread(claims: tuple[str, ...], home: str, place: str) -> list[str]:
 def replay_unread(place: str) -> list[str]:
     """The same for the Replay data paragraph. A failure lists every place
     whose text has the claim outside its home, and the CI list's item names
-    three of the four subjects too."""
+    four of the five subjects too."""
     item = f"{CI_SECTION} <ul> <li>"
     return [
         not_once(REPLAY, FIGURES, 0, place),
         not_once(SURVIVING, FIGURES, 0, place),
-        *(not_once(name, FIGURES, 0, item, place) for name in (TWIN, RIDGE, LABELS)),
+        *(
+            not_once(name, FIGURES, 0, item, place)
+            for name in (TWIN, RIDGE, LABELS, POINT_COMPARISON)
+        ),
     ]
 
 

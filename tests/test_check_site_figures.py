@@ -1824,12 +1824,12 @@ PAGE_8 = "story/gravitational-echolocation.html"
 
 
 def _page_8_sentence() -> str:
-    from clocks._echo_study import load_study, lost_sentence
+    from clocks._echo_study import load_study, range_spread_sentence
 
     study = load_study(
         Path(__file__).resolve().parents[1] / "assets" / "echolocation_range_study.json"
     )
-    return lost_sentence(study)
+    return range_spread_sentence(study)
 
 
 @pytest.mark.parametrize(
@@ -1861,7 +1861,9 @@ def test_a_page_8_sentence_outside_body_prose_is_not_found(
     loose list's ``<li><p>`` or a table cell's ``<td><p>`` it is not, so none
     of them can stand in for the paragraph the pattern binds."""
     monkeypatch.setattr(
-        check_site_figures, "EXPECTED_PROSE", {PAGE_8: (check_site_figures._LOST,)}
+        check_site_figures,
+        "EXPECTED_PROSE",
+        {PAGE_8: (check_site_figures._RANGE_SPREAD,)},
     )
     parser = check_site_figures._FigureParser()
     sentence = html.escape(_page_8_sentence(), quote=False)

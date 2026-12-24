@@ -57,3 +57,26 @@ def test_prose_contract_catches_line_wrapped_stale_claims(tmp_path: Path) -> Non
         "site/method/page.qmd: 'meaningfully alive' "
         "(ESS measures how evenly weight is spread; it cannot see duplicates)",
     ]
+
+
+def test_prose_contract_catches_retired_page_8_claims(tmp_path: Path) -> None:
+    page = tmp_path / "site" / "story" / "page.qmd"
+    page.parent.mkdir(parents=True)
+    page.write_text(
+        "The figure sets each\nrun's errors against the spread.\n\n"
+        "The line marks the noise of one\nobservation.\n",
+        encoding="utf-8",
+    )
+    failures = check_site_links._prose_claim_failures(tmp_path)
+    assert len(failures) == 2
+    assert any("sets each run's errors against the spread" in f for f in failures)
+    assert any("noise of one observation" in f for f in failures)
+
+
+def test_link_contract_includes_page_8_population_uncertainty() -> None:
+    assert (
+        "content",
+        "story/gravitational-echolocation.html",
+        "reproduce/reproducibility.html",
+        "sec-population-uncertainty",
+    ) in check_site_links.CONTRACT

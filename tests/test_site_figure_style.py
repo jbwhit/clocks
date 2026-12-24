@@ -65,6 +65,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
+import _uncertainty_fixtures
 import matplotlib.pyplot as plt
 import numpy as np
 import pytest
@@ -85,6 +86,9 @@ import clocks
 import clocks.viz
 from clocks._blob_figures import (
     TWIN_PROFILE,
+    fit_point_impostor,
+    point_impostor_sentence,
+    point_repeated_readings_sentence,
     ridge_correlation,
     ridge_figure,
     ridge_sentence,
@@ -101,7 +105,12 @@ from clocks._coda import (
     jupiter_sentence,
     sun_sentence,
 )
-from clocks._echo_study import load_study, lost_sentence, range_mass_sentence
+from clocks._echo_study import (
+    load_study,
+    paired_spread_sentence,
+    range_mass_sentence,
+    range_spread_sentence,
+)
 from clocks._figures import PROFILE_BAND, trace_decimals
 from clocks._grid_posterior import clock_array_of, twin_of_truth
 from clocks._impersonator import demo_setup, impersonate
@@ -129,11 +138,22 @@ from clocks._reach_figure import (
     distance_sentence,
     population_mass_sentence,
     reach_verdict_sentence,
+    saturation_sentence,
 )
 from clocks._reliability import load_manifest
 from clocks._replay import Replay, load_replay
 from clocks._scale import scale_sentence
+from clocks._scenarios import ECHO_M_TRUE, ECHO_NOISE_STD, build_head_lattice
 from clocks._style import style
+from clocks._uncertainty_diagnostic import (
+    COVERAGE_LEVEL,
+    UncertaintyDiagnostic,
+    coverage_mass_split_sentence,
+    coverage_summary_sentence,
+    load_uncertainty_diagnostic,
+    read_uncertainty_diagnostic,
+    uncertainty_verdict_sentence,
+)
 from clocks._worlds_figures import (
     CONTOUR_MASSES,
     F1_PANELS,
@@ -456,6 +476,8 @@ PRIVATE_FIGURE_MODULES: tuple[str, ...] = (
     "clocks._labels_figure",
     "clocks._reach_figure",
     "clocks._impersonator",
+    "clocks._echo_study",
+    "clocks._uncertainty_diagnostic",
 )
 PRIVATE_FIGURE_HEIGHTS: dict[str, int] = {
     "surviving_worlds_figure": 300,
@@ -463,10 +485,13 @@ PRIVATE_FIGURE_HEIGHTS: dict[str, int] = {
     "convergence_figure": 540,
     "equal_ratio_figure": 400,
     "twin_profiles_figure": 540,
+    "point_comparison_figure": 420,
     "ridge_figure": 420,
     "label_switch_figure": 500,
     "reach_figure": 540,
     "impersonator_figure": 420,
+    "paired_spread_figure": 540,
+    "coverage_figure": 420,
 }
 
 
@@ -478,16 +503,33 @@ def _load_population_release() -> PopulationStudy:
     )
 
 
+def _load_uncertainty_diagnostic() -> UncertaintyDiagnostic:
+    assets = REPO / "assets"
+    manifest = load_manifest(assets / "echolocation_population_manifest.json")
+    return read_uncertainty_diagnostic(
+        assets / "echolocation_population_uncertainty.json",
+        manifest,
+        assets / "echolocation_population_study.json",
+    )
+
+
 PRIVATE_FIGURE_INPUTS: dict[str, Callable[[], object]] = {
     "surviving_worlds_figure": lambda: load_replay(ARCHIVES / "demo_1d.npz"),
     "search_frames_figure": lambda: load_replay(ARCHIVES / "demo_1d.npz"),
     "convergence_figure": lambda: load_replay(ARCHIVES / "demo_1d.npz"),
     "equal_ratio_figure": lambda: load_replay(ARCHIVES / "demo_2d.npz"),
     "twin_profiles_figure": lambda: load_replay(ARCHIVES / "demo_density.npz"),
+    "point_comparison_figure": lambda: fit_point_impostor(
+        load_replay(ARCHIVES / "demo_density.npz")
+    ),
     "ridge_figure": lambda: load_replay(ARCHIVES / "demo_density.npz"),
     "label_switch_figure": lambda: load_replay(ARCHIVES / "demo_multi_mass.npz"),
     "reach_figure": _load_population_release,
     "impersonator_figure": lambda: impersonate(demo_setup()),
+    "paired_spread_figure": lambda: load_study(
+        REPO / "assets/echolocation_range_study.json"
+    ),
+    "coverage_figure": _load_uncertainty_diagnostic,
 }
 
 # Retired image files and library modules that draw figures; later tasks add to
@@ -514,6 +556,7 @@ LIBRARY_DRAWING_MODULES: tuple[str, ...] = (
     "src/clocks/_echo_study.py",
     "src/clocks/_model_study.py",
     "src/clocks/_population_study.py",
+    "src/clocks/_uncertainty_diagnostic.py",
     "src/clocks/_clip_parts.py",
     "src/clocks/_clip_maps.py",
     "src/clocks/_clip_models.py",
@@ -3524,7 +3567,7 @@ def _population_subsection(text: str) -> str:
         "consistent Monte Carlo estimator with finite-particle sampling error, not a\n"
         "deterministic exact integral."
     )
-    return after.split("\n## Locked Python dependencies", 1)[0]
+    return after.split("\n### Echolocation population uncertainty diagnostic", 1)[0]
 
 
 def test_population_imports_bind_each_name_to_itself() -> None:
@@ -3540,7 +3583,7 @@ def test_population_loads_the_study_before_using_it() -> None:
 def test_population_order_ignores_an_expression_shown_in_a_fence() -> None:
     text = (SITE / POPULATION_PAGE).read_text(encoding="utf-8")
     example = "\n```markdown\nIt is `{python} bands_sentence(study)` here.\n```\n"
-    end = text.index("\n## Locked Python dependencies")
+    end = text.index("\n### Echolocation population uncertainty diagnostic")
     _assert_population_order(text[:end] + example + text[end:])
 
 
@@ -3576,7 +3619,7 @@ def _assert_population_order(text: str) -> None:
     assert len(plots) == 1
     (plot_at, _) = plots[0]
     start = text.index(POPULATION_HEADING)
-    end = text.index("\n## Locked Python dependencies", start)
+    end = text.index("\n### Echolocation population uncertainty diagnostic", start)
     assert start < setup_at < plot_at < inline[0][0] < inline[1][0] < end
 
 
@@ -3688,7 +3731,7 @@ def test_population_fixed_prose_keeps_numbers_in_the_pinned_passages() -> None:
 )
 def test_population_prose_digit_guard(prose: str, digits: list[str]) -> None:
     text = (SITE / POPULATION_PAGE).read_text(encoding="utf-8")
-    end = text.index("\n## Locked Python dependencies")
+    end = text.index("\n### Echolocation population uncertainty diagnostic")
     text = text[:end] + prose + "\n\n" + text[end:]
     assert _population_prose_digits(_population_subsection(text)) == digits
 
@@ -3765,7 +3808,7 @@ def test_population_passages_are_the_pages_own_text(
 
 def test_a_repeated_population_passage_is_reported() -> None:
     text = (SITE / POPULATION_PAGE).read_text(encoding="utf-8")
-    end = text.index("\n## Locked Python dependencies")
+    end = text.index("\n### Echolocation population uncertainty diagnostic")
     text = text[:end] + "\n" + _in_an_example(POPULATION_TIMING) + "\n" + text[end:]
     assert _population_passage_problems(text) == ["'Before the manifest': 2 copies"]
 
@@ -4215,6 +4258,39 @@ def test_ridge_pattern_takes_a_negative_correlation_to_two_decimals(
     assert bool(check_site_figures._RIDGE.fullmatch(edited)) is fits
 
 
+def test_point_patterns_fit_the_sentences() -> None:
+    replay = _demo_density()
+    impostor = fit_point_impostor(replay)
+    impostor_text = point_impostor_sentence(impostor)
+    readings_text = point_repeated_readings_sentence(impostor)
+    assert check_site_figures._POINT_IMPOSTOR.fullmatch(impostor_text)
+    assert check_site_figures._POINT_READINGS.fullmatch(readings_text)
+
+    shifted = Replay(
+        meta=replay.meta,
+        arrays={
+            **replay.arrays,
+            "clock_positions": replay.arrays["clock_positions"] + 0.5,
+        },
+    )
+    shifted_text = point_impostor_sentence(fit_point_impostor(shifted))
+    assert "closer at every clock" not in shifted_text
+    assert check_site_figures._POINT_IMPOSTOR.fullmatch(shifted_text)
+
+    assert not check_site_figures._POINT_IMPOSTOR.fullmatch(
+        impostor_text.replace("0.0510", "0.051")
+    )
+    assert not check_site_figures._POINT_IMPOSTOR.fullmatch(
+        impostor_text.replace("0.75", "0.750")
+    )
+    assert not check_site_figures._POINT_READINGS.fullmatch(
+        readings_text.replace("√60", "√240")
+    )
+    assert not check_site_figures._POINT_READINGS.fullmatch(
+        readings_text.replace("5.8", "5.81")
+    )
+
+
 def test_spreading_caption_is_the_cells_curves(monkeypatch: pytest.MonkeyPatch) -> None:
     """The spreading figure's caption and alt describe the curves its cell draws.
 
@@ -4274,6 +4350,27 @@ def test_spreading_caption_is_the_cells_curves(monkeypatch: pytest.MonkeyPatch) 
             assert "flattens and broadens the dip" in entry
     for entry in _option_entries(cell, "fig-alt"):
         assert "Each curve dips near the mass" in entry
+
+
+def test_spreading_caption_mass_is_the_cells() -> None:
+    """The spreading figure's caption states the pinned cell's total_mass literal."""
+    masses = [
+        node.value.value
+        for node in ast.parse(_PAGE_5_SPREADING).body
+        if isinstance(node, ast.Assign)
+        and len(node.targets) == 1
+        and isinstance(node.targets[0], ast.Name)
+        and node.targets[0].id == "total_mass"
+        and isinstance(node.value, ast.Constant)
+        and isinstance(node.value.value, (int, float))
+        and not isinstance(node.value.value, bool)
+    ]
+    assert len(masses) == 1
+    value = masses[0]
+    captions = _option_entries(_page_5_cell("clock_rates_density_gaussian"), "fig-cap")
+    assert len(captions) == 2
+    for caption in captions:
+        assert f"({value:g})" in caption
 
 
 def _half_depth_width(xs: np.ndarray, rates: np.ndarray) -> float:
@@ -4390,6 +4487,22 @@ def test_page_5_says_the_demo_draws_fresh_noise_for_every_reading() -> None:
     departures = replay.arrays["observations"] - noise_free
     assert len(departures) == replay.meta["n_observations"]
     assert len(np.unique(departures, axis=0)) == len(departures)
+
+
+def test_page_5_nearest_clocks_bracket_the_blobs_centre() -> None:
+    """Page 5's closing note says the nearest clocks lie to either side of the
+    blob's centre; verify that on the demo_density archive."""
+    note = "here the nearest clocks lie to either side of the blob's centre."
+    assert sum(note in paragraph for paragraph in _body_paragraphs(_PAGE_5)) == 1
+
+    replay = _demo_density()
+    centre = float(replay.arrays["true_params"][0])
+    clock_x = replay.arrays["clock_positions"][:, 0]
+    distances = np.abs(clock_x - centre)
+    order = np.argsort(distances)
+    assert distances[order[1]] < distances[order[2]]
+    near_left, near_right = sorted(float(clock_x[i]) for i in order[:2])
+    assert near_left < centre < near_right
 
 
 # --- page 6: the two labelings and the superposition figure ------------------
@@ -4991,12 +5104,28 @@ def test_population_mass_pattern_fits_the_sentence() -> None:
     assert check_site_figures._POPULATION_MASS.fullmatch(sentence)
 
 
-def test_population_mass_pattern_refuses_the_bare_tolerance() -> None:
-    """The clause names what was within the tolerance, and of what."""
+@pytest.mark.parametrize("bad", ["(0.077)", "(0.08)", "(0.07750)"])
+def test_population_mass_pattern_refuses_a_malformed_prior_midpoint(bad: str) -> None:
     sentence = population_mass_sentence(
         _load_population_release(), _population_manifest()
     )
-    edited = sentence.replace(" model unit of its true position", "")
+    edited = sentence.replace("(0.0775)", bad)
+    assert edited != sentence
+    assert not check_site_figures._POPULATION_MASS.fullmatch(edited)
+
+
+@pytest.mark.parametrize(
+    "clause",
+    [
+        ", against 278 for the filter",
+        ", though the filter is never given those bounds",
+    ],
+)
+def test_population_mass_pattern_refuses_a_dropped_clause(clause: str) -> None:
+    sentence = population_mass_sentence(
+        _load_population_release(), _population_manifest()
+    )
+    edited = sentence.replace(clause, "")
     assert edited != sentence
     assert not check_site_figures._POPULATION_MASS.fullmatch(edited)
 
@@ -5007,15 +5136,20 @@ def test_population_mass_pattern_refuses_the_bare_tolerance() -> None:
         ("_BAND_PASSES", 0),
         ("_DIRECTION", 1),
         ("_DISTANCE", 2),
-        ("_LOST", 3),
-        ("_RANGE_MASS", 4),
-        ("_POPULATION_MASS", 5),
-        ("_REACH_VERDICT", 6),
-        ("_ASSUMPTIONS", 7),
-        ("_EARTH", 8),
-        ("_SUN", 9),
-        ("_JUPITER", 10),
-        ("_HORIZON", 11),
+        ("_SATURATION", 3),
+        ("_RANGE_SPREAD", 4),
+        ("_PAIRED_SPREAD", 5),
+        ("_COVERAGE_SUMMARY", 6),
+        ("_COVERAGE_SPLIT", 7),
+        ("_RANGE_MASS", 8),
+        ("_POPULATION_MASS", 9),
+        ("_REACH_VERDICT", 10),
+        ("_UNCERTAINTY_VERDICT", 11),
+        ("_ASSUMPTIONS", 12),
+        ("_EARTH", 13),
+        ("_SUN", 14),
+        ("_JUPITER", 15),
+        ("_HORIZON", 16),
     ],
 )
 def test_page_8_patterns_fit_the_sentences(name: str, index: int) -> None:
@@ -5052,6 +5186,18 @@ def test_distance_pattern_accepts_a_hundred_percent() -> None:
     assert check_site_figures._DISTANCE.fullmatch(edited)
 
 
+def test_distance_pattern_refuses_a_hyphen_minus() -> None:
+    sentence = distance_sentence(_load_population_release())
+    edited = sentence.replace("−", "-", 1)
+    assert edited != sentence
+    assert not check_site_figures._DISTANCE.fullmatch(edited)
+
+
+def test_saturation_pattern_fits_the_sentence() -> None:
+    sentence = saturation_sentence(_load_population_release())
+    assert check_site_figures._SATURATION.fullmatch(sentence)
+
+
 @pytest.mark.parametrize("index", range(2))
 def test_reach_verdict_pattern_refuses_an_edge_with_one_decimal(index: int) -> None:
     sentence = reach_verdict_sentence(_load_population_release())
@@ -5060,32 +5206,100 @@ def test_reach_verdict_pattern_refuses_an_edge_with_one_decimal(index: int) -> N
     assert not check_site_figures._REACH_VERDICT.fullmatch(edited)
 
 
-def test_lost_pattern_refuses_a_fractional_fold() -> None:
-    sentence = lost_sentence(
+def test_reach_verdict_pattern_fits_when_the_interval_clears_half() -> None:
+    study = load_population_study(
+        encode(release_document(stratum_passes((64, 45, 0, 0, 0, 0)))), MANIFEST
+    )
+    sentence = reach_verdict_sentence(study)
+    assert "; 95% Wilson interval " in sentence
+    assert "leaving it open" not in sentence
+    assert check_site_figures._REACH_VERDICT.fullmatch(sentence)
+
+
+def test_range_spread_pattern_refuses_a_fractional_fold() -> None:
+    sentence = range_spread_sentence(
         load_study(REPO / "assets" / "echolocation_range_study.json")
     )
     edited = _replace_match(sentence, r"\d+(?=-fold)", 0, "66.5")
     assert edited != sentence
-    assert not check_site_figures._LOST.fullmatch(edited)
+    assert not check_site_figures._RANGE_SPREAD.fullmatch(edited)
 
 
-@pytest.mark.parametrize(
-    ("old", "new", "fits"),
-    [
-        ("within 1 model unit of", "within 1 model units of", False),
-        ("within 1 model unit of", "within 0.5 model units of", True),
-        ("within 1 model unit of", "within 0.5 model unit of", False),
-    ],
-)
-def test_population_mass_pattern_takes_the_unit_s_number(
-    old: str, new: str, fits: bool
-) -> None:
-    sentence = population_mass_sentence(
-        _load_population_release(), _population_manifest()
+def test_range_and_paired_patterns_fit_the_sentences() -> None:
+    study = load_study(REPO / "assets" / "echolocation_range_study.json")
+    assert check_site_figures._RANGE_SPREAD.fullmatch(range_spread_sentence(study))
+    assert check_site_figures._PAIRED_SPREAD.fullmatch(paired_spread_sentence(study))
+
+
+def test_new_page_8_patterns_fit_the_sentences() -> None:
+    design_counts = _uncertainty_fixtures.synthetic_diagnostic(
+        [
+            (64, 61, 61),
+            (64, 61, 60),
+            (64, 52, 49),
+            (64, 53, 53),
+            (64, 50, 50),
+            (64, 64, 64),
+        ]
     )
-    edited = sentence.replace(old, new)
-    assert edited != sentence
-    assert bool(check_site_figures._POPULATION_MASS.fullmatch(edited)) is fits
+    summary_text = coverage_summary_sentence(design_counts)
+    assert check_site_figures._COVERAGE_SUMMARY.fullmatch(summary_text)
+    assert not check_site_figures._COVERAGE_SUMMARY.fullmatch(
+        summary_text.replace("89%", "88.8%")
+    )
+    assert not check_site_figures._COVERAGE_SUMMARY.fullmatch(
+        summary_text.replace("94% to 95%", "94–95%")
+    )
+
+    equal_endpoints = _uncertainty_fixtures.synthetic_diagnostic(
+        [
+            (64, 61, 61),
+            (64, 61, 61),
+            (64, 51, 51),
+            (64, 51, 51),
+            (64, 51, 51),
+            (64, 64, 64),
+        ]
+    )
+    equal_summary_text = coverage_summary_sentence(equal_endpoints)
+    assert "(95%)" in equal_summary_text
+    assert "dipped to 80%" in equal_summary_text
+    assert check_site_figures._COVERAGE_SUMMARY.fullmatch(equal_summary_text)
+
+    manifest = _uncertainty_fixtures.MANIFEST
+    light_indices = [
+        int(c["case_index"]) for c in manifest["cases"] if c["mass"] < 0.04
+    ]
+    heavy_indices = [
+        int(c["case_index"]) for c in manifest["cases"] if c["mass"] >= 0.04
+    ]
+    misses = set(light_indices[:33]) | set(heavy_indices[:10])
+    split_cases = [
+        _uncertainty_fixtures.case_record(i, radial_covered=(i not in misses))
+        for i in range(len(manifest["cases"]))
+    ]
+    loaded = load_uncertainty_diagnostic(
+        _uncertainty_fixtures.encode(
+            _uncertainty_fixtures.diagnostic_document(cases=split_cases)
+        ),
+        manifest,
+        _uncertainty_fixtures.RELEASE_BYTES,
+    )
+    split_text = coverage_mass_split_sentence(loaded, manifest)
+    assert check_site_figures._COVERAGE_SPLIT.fullmatch(split_text)
+    assert not check_site_figures._COVERAGE_SPLIT.fullmatch(
+        split_text.replace("82%", "81.9%")
+    )
+    assert not check_site_figures._COVERAGE_SPLIT.fullmatch(
+        split_text.replace("study’s", "study's")
+    )
+
+    study = load_study(REPO / "assets" / "echolocation_range_study.json")
+    verdict_text = uncertainty_verdict_sentence(study, design_counts)
+    assert check_site_figures._UNCERTAINTY_VERDICT.fullmatch(verdict_text)
+    assert not check_site_figures._UNCERTAINTY_VERDICT.fullmatch(
+        verdict_text.replace("89%", "88.8%")
+    )
 
 
 def test_page_8_head_is_the_lattice() -> None:
@@ -5094,8 +5308,6 @@ def test_page_8_head_is_the_lattice() -> None:
     and its distinct coordinate values on each axis. Each is pinned in its body
     paragraph, and the word is read three times on the page, captions and alt
     text included."""
-    from clocks._scenarios import build_head_lattice
-
     positions = build_head_lattice().positions
     per_axis = {len(np.unique(positions[:, j])) for j in range(positions.shape[1])}
     assert positions.shape[1] == 3 and len(per_axis) == 1
@@ -5115,14 +5327,40 @@ def test_page_8_head_is_the_lattice() -> None:
 
 
 def test_page_8_bound_numbers_are_body_prose() -> None:
-    """Each number a ``PROSE_NUMBERS`` row binds on page 8 is in the body
-    paragraph its anchor names, not only in a caption on a cell that draws
-    nothing, which Quarto never renders."""
+    """Each body ``PROSE_NUMBERS`` row on page 8 lives in the body paragraph
+    its anchor names, not only in a caption on a cell that draws nothing,
+    which Quarto never renders."""
+    assert (
+        *_PAGE_8_BODY_PROSE_NUMBERS,
+        *_PAGE_8_OPTION_PROSE_NUMBERS,
+    ) == PROSE_NUMBERS["story/gravitational-echolocation.qmd"]
     body = _body_paragraphs(_PAGE_8)
-    for row in PROSE_NUMBERS["story/gravitational-echolocation.qmd"]:
+    for row in _PAGE_8_BODY_PROSE_NUMBERS:
         found = [block for block in body if row.anchor in block]
         assert len(found) == 1, row.anchor
         assert row.literal in found[0], row
+
+
+def test_page_8_bound_numbers_in_captions_and_alts_are_on_plot_cells() -> None:
+    """Each figure-option ``PROSE_NUMBERS`` row on page 8 lives in a
+    ``fig-cap`` or ``fig-alt`` entry of a real plot cell, not in a body
+    paragraph or a cell that draws nothing."""
+    assert (
+        *_PAGE_8_BODY_PROSE_NUMBERS,
+        *_PAGE_8_OPTION_PROSE_NUMBERS,
+    ) == PROSE_NUMBERS["story/gravitational-echolocation.qmd"]
+    option_entries = [
+        entry
+        for cell in _plot_cells(_PAGE_8)
+        for option in ("fig-cap", "fig-alt")
+        for entry in dict.fromkeys(_option_entries(cell, option))
+    ]
+    body = _body_paragraphs(_PAGE_8)
+    for row in _PAGE_8_OPTION_PROSE_NUMBERS:
+        found = [entry for entry in option_entries if row.anchor in entry]
+        assert len(found) == 1, row.anchor
+        assert row.literal in found[0], row
+        assert not any(row.anchor in block for block in body), row.anchor
 
 
 def test_page_8_opens_on_the_heads_own_reference() -> None:
@@ -5155,22 +5393,39 @@ def test_page_8_opens_on_the_heads_own_reference() -> None:
 
 
 def test_page_8_figure_words_are_the_data() -> None:
-    """F7's alt text names six bands, the population study's range strata;
-    the signal plot's alt text says its curve falls as range grows, which the
-    cell's own computation shows; and its caption, alt text and axis label
-    name the statistic the cell computes: the largest absolute component of
-    the rates in the chosen contrast basis, which is smaller than the largest
-    any normalized contrast could show (measured at two circumradii: 0.01719
-    against 0.03108)."""
+    """F7's and coverage's alt texts name six bands, the population study's
+    range strata; the signal plot's alt text says its curve falls as range
+    grows, which the cell's own computation shows; its caption, alt text and
+    axis label name the statistic the cell computes (the largest absolute
+    component of the rates in the 26 orthonormal contrasts, which is smaller
+    than the largest any normalized contrast could show: measured at two
+    circumradii, 0.01719 against 0.03108); and the paired figure's caption and
+    alt disclose that the lower panels repeat only the squares and diamonds."""
     from clocks import clock_rates
     from clocks._reliability import RELIABILITY_RANGE_STRATUM_EDGES
-    from clocks._scenarios import build_head_lattice, contrast_matrix, echo_mass_config
+    from clocks._scenarios import contrast_matrix, echo_mass_config
 
     bands = len(RELIABILITY_RANGE_STRATUM_EDGES) - 1
     assert len(stratum_summary(_load_population_release())) == bands
-    reach, signal_cell, _ = _plot_cells(_PAGE_8)
+    reach, signal_cell, range_cell, paired_cell, coverage_cell = _plot_cells(_PAGE_8)
     for alt in _option_entries(reach, "fig-alt"):
         assert f"divided into {COUNT[bands]} bands by vertical lines" in alt
+        assert "direction error in degrees on a logarithmic axis" in alt
+        assert (
+            "by its signed distance error as a fraction of the true distance, "
+            "with a dashed line at zero"
+        ) in alt
+    for alt in _option_entries(coverage_cell, "fig-alt"):
+        assert f"across {COUNT[bands]} range bands on a logarithmic axis" in alt
+    for caption in _option_entries(paired_cell, "fig-cap"):
+        assert "only the squares and diamonds" in caption
+        assert "nearer-range circles that fall inside the box are left out" in caption
+    for alt in _option_entries(paired_cell, "fig-alt"):
+        assert "repeat only the squares and diamonds" in alt
+    for caption in _option_entries(range_cell, "fig-cap"):
+        assert "on a logarithmic range axis in circumradii" in caption
+        assert "bottom: mass error, both in model units." in caption
+        assert "Errors are set against" not in caption
     head = build_head_lattice()
     q = contrast_matrix(len(head.positions))
     ranges = np.linspace(2.0, 10.0, 60)
@@ -5182,9 +5437,10 @@ def test_page_8_figure_words_are_the_data() -> None:
     assert np.all(np.diff(signal) < 0)
     for alt in _option_entries(signal_cell, "fig-alt"):
         assert (
-            "The curve, labeled differential signal, falls as the range grows." in alt
-        )
-    # The statistic: "largest absolute component ... in the chosen orthonormal
+            "The curve, labeled differential signal with its mass, falls as the "
+            "range grows."
+        ) in alt
+    # The statistic: "largest absolute component ... in the 26 orthonormal
     # contrasts" is what the cell plots, and it is not the largest contrast
     # of the rates over every normalized contrast, which is the length of the
     # contrast vector whatever the basis.
@@ -5198,13 +5454,14 @@ def test_page_8_figure_words_are_the_data() -> None:
     for caption in _option_entries(signal_cell, "fig-cap"):
         assert (
             "against range: the largest absolute component of the noise-free rates "
-            "in the chosen orthonormal contrasts." in caption
-        )
+            "in the 26 orthonormal contrasts."
+        ) in caption
     for alt in _option_entries(signal_cell, "fig-alt"):
         assert alt.startswith(
             "Line chart on a logarithmic vertical axis of the largest absolute "
-            "component, in the chosen orthonormal contrasts, of the noise-free rates "
-            "an exterior mass gives the head, against range in circumradii."
+            "component, in the 26 orthonormal contrasts, of the noise-free rates "
+            "an exterior mass of 0.080 gives the head along the range study's "
+            "off-axis direction, against range in circumradii."
         )
     everything = _visible_paragraphs(_PAGE_8)
     assert _read_count(everything, "largest orthonormal contrast") == 0
@@ -5247,7 +5504,8 @@ def test_page_8_range_study_paragraph_is_the_studys() -> None:
     """Only this ties the range-study paragraph to the study it describes:
     every run is at one of the study's ranges, and at each range the
     experiment is repeated with different seeds (each range holds every seed
-    once). The paragraph opens its section and states no count of design
+    once). The paragraph opens its section, clarifies that the figure compares
+    medians rather than individual runs, and states no count of design
     settings, which the study file does not record."""
     study = load_study(REPO / "assets" / "echolocation_range_study.json")
     runs = [(run["range_r"], run["seed"]) for run in study["results"]]
@@ -5263,21 +5521,117 @@ def test_page_8_range_study_paragraph_is_the_studys() -> None:
         "different random seeds. They describe this setup, not a general "
         "success rate;"
     )
+    assert opening.endswith(
+        "The figure compares each range's median error with its median claimed "
+        "spread, not each individual run's error with its own spread."
+    )
     everything = _visible_paragraphs(_PAGE_8)
-    for gone in ("one fixed direction", "one noise level", "one particle budget"):
+    for gone in (
+        "one fixed direction",
+        "one noise level",
+        "one particle budget",
+        "sets each run's errors against the spread",
+        "noise of one observation",
+    ):
         assert _read_count(everything, gone) == 0, gone
+
+
+def test_page_8_uncertainty_sections_keep_their_notes_and_order() -> None:
+    """Section 1 closes on saturation_sentence and its prior-pull note, and
+    Section 3 runs range spread, paired spread and its boundary note, then
+    coverage lead-in (linking to #sec-population-uncertainty), two coverage
+    sentences, coverage explanation and the mass-check paragraph."""
+    reach_section = _page_8_section("How far does the sense reach?")
+    assert reach_section[-2:] == [
+        "`{python} saturation_sentence(population)`",
+        "When the range signal fades, a distant heavy mass looks much like a "
+        "nearby light one. Among solutions with similar signals, a uniform "
+        "prior over the wide search box and mass range favors distant, heavier "
+        "worlds, which can pull weak-signal estimates outward toward those "
+        "bounds.",
+    ]
+
+    lost_section = _page_8_section("Does it know when it's lost?")
+    assert lost_section[1:-1] == [
+        "`{python} range_spread_sentence(study)`",
+        "`{python} paired_spread_sentence(study)`",
+        "When a weak-signal estimate presses against the search box or mass "
+        "limit, those bounds can cut off the outer tail of the filter's cloud "
+        "and narrow its claimed spread.",
+        "Because the range study tests a single mass and direction, we also "
+        "check the filter's uncertainty intervals across the randomized "
+        "population study ("
+        "[Reproducibility](../reproduce/reproducibility.qmd#sec-population-uncertainty)"
+        "). "
+        "For each case, the final cloud gives a central 95% interval for "
+        "distance and one for mass. The figure plots the share of cases in "
+        "each band covering the truth; each vertical bar shows the sampling "
+        "uncertainty (a 95% Wilson interval) in that band's share, not the "
+        "filter's own error bar.",
+        "`{python} coverage_summary_sentence(diagnostic)`",
+        "`{python} coverage_mass_split_sentence(diagnostic, manifest)`",
+        "The study draws masses from a narrower, lighter population than the "
+        "filter's wide search prior, so weak-signal intervals can lean outward "
+        "away from lighter truths while covering truths near the outer prior "
+        "region. Under the assumed model, exact Bayesian 95% intervals cover "
+        "the truth 95% of the time on average when the truths come from the "
+        "filter's own prior. That average need not hold in each distance band "
+        "or in this study's different population. A finite particle cloud adds "
+        "another source of error.",
+    ]
+
+
+def _assert_page_8_uncertainty_figure_placement(text: str) -> None:
+    plots = [block for block in _python_blocks(text) if _is_plot_cell(block.body)]
+    (paired_cell,) = [b for b in plots if "paired_spread_figure" in b.body]
+    (coverage_cell,) = [b for b in plots if "coverage_figure" in b.body]
+
+    masked = _masked_fences(text)
+
+    def unique_span(needle: str) -> tuple[int, int]:
+        assert masked.count(needle) == 1, needle
+        start = masked.index(needle)
+        return start, start + len(needle)
+
+    _, range_sent_end = unique_span("`{python} range_spread_sentence(study)`")
+    paired_sent_start, _ = unique_span("`{python} paired_spread_sentence(study)`")
+    assert range_sent_end < paired_cell.start < paired_cell.end < paired_sent_start
+
+    lead_in_start, _ = unique_span(
+        "Because the range study tests a single mass and direction,"
+    )
+    _, lead_in_end = unique_span("not the filter's own error bar.")
+    coverage_sent_start, _ = unique_span(
+        "`{python} coverage_summary_sentence(diagnostic)`"
+    )
+    assert (
+        lead_in_start
+        < lead_in_end
+        < coverage_cell.start
+        < coverage_cell.end
+        < coverage_sent_start
+    )
+
+
+def test_page_8_uncertainty_figures_sit_in_place() -> None:
+    """In the raw qmd, paired_spread_figure sits between range_spread_sentence
+    and paired_spread_sentence, and coverage_figure sits between the coverage
+    lead-in and coverage_summary_sentence."""
+    _assert_page_8_uncertainty_figure_placement(_PAGE_8.read_text(encoding="utf-8"))
 
 
 def test_page_8_verdict_is_a_sample_result() -> None:
     """The verdict sentence is introduced as one sample result for this
-    setup, and closes on its conditions, not on a threshold of its own."""
-    (paragraph,) = _page_8_section("Verdict")
+    setup, closes on its conditions rather than a threshold of its own, and
+    is followed by the uncertainty verdict sentence."""
+    reach, uncertainty = _page_8_section("Verdict")
     assert (
         "The population study gives one sample result for this setup. "
         "`{python} reach_verdict_sentence(population)` It comes with its "
         "conditions attached: this noise level, this prior, this particle budget, "
         "this pass rule."
-    ) in paragraph
+    ) in reach
+    assert uncertainty == "`{python} uncertainty_verdict_sentence(study, diagnostic)`"
 
 
 # --- every plot of every page carries its alt text ---------------------------
@@ -5729,6 +6083,22 @@ for theme in THEMES:
         fig = twin_profiles_figure(replay, colors)
         show(fig)
 """
+_PAGE_5_POINT_SETUP = """\
+from clocks._blob_figures import (
+    fit_point_impostor,
+    point_comparison_figure,
+    point_impostor_sentence,
+    point_repeated_readings_sentence,
+)
+
+point_impostor = fit_point_impostor(replay)
+"""
+_PAGE_5_POINT = """\
+for theme in THEMES:
+    with style(theme) as colors:
+        fig = point_comparison_figure(point_impostor, colors)
+        show(fig)
+"""
 _PAGE_5_RIDGE = """\
 for theme in THEMES:
     with style(theme) as colors:
@@ -5761,7 +6131,12 @@ from clocks._coda import (
     jupiter_sentence,
     sun_sentence,
 )
-from clocks._echo_study import lost_sentence, range_mass_sentence
+from clocks._echo_study import (
+    paired_spread_figure,
+    paired_spread_sentence,
+    range_mass_sentence,
+    range_spread_sentence,
+)
 from clocks._population_study import read_population_study
 from clocks._reach_figure import (
     band_passes_sentence,
@@ -5770,14 +6145,27 @@ from clocks._reach_figure import (
     population_mass_sentence,
     reach_figure,
     reach_verdict_sentence,
+    saturation_sentence,
 )
 from clocks._reliability import load_manifest
+from clocks._uncertainty_diagnostic import (
+    coverage_figure,
+    coverage_mass_split_sentence,
+    coverage_summary_sentence,
+    read_uncertainty_diagnostic,
+    uncertainty_verdict_sentence,
+)
 from clocks.viz import THEMES, show, style
 
 # A cell runs in its page's directory: the study is two levels up.
 manifest = load_manifest(Path("../../assets/echolocation_population_manifest.json"))
 population = read_population_study(
     Path("../../assets/echolocation_population_study.json"), manifest
+)
+diagnostic = read_uncertainty_diagnostic(
+    Path("../../assets/echolocation_population_uncertainty.json"),
+    manifest,
+    Path("../../assets/echolocation_population_study.json"),
 )
 """
 _PAGE_8_REACH = """\
@@ -5791,6 +6179,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from clocks import clock_rates
 from clocks._scenarios import (
+    ECHO_M_TRUE,
     ECHO_NOISE_STD,
     build_head_lattice,
     contrast_matrix,
@@ -5819,17 +6208,29 @@ for theme in THEMES:
         ax.set_ylim(lower, upper)
         # Labelled at its near end, in the open space above the noise.
         ax.annotate(
-            "differential signal", xy=(ranges[0], signal[0]),
+            f"differential signal (M = {ECHO_M_TRUE:.3f})", xy=(ranges[0], signal[0]),
             xytext=(8, 0), textcoords="offset points",
             ha="left", va="center", color=colors.ink,
         )
         ax.annotate(
-            "noise of one observation", xy=(ax.get_xlim()[1], ECHO_NOISE_STD),
+            "one contrast’s noise s.d.", xy=(ax.get_xlim()[1], ECHO_NOISE_STD),
             xytext=(-2, 3), textcoords="offset points",
             ha="right", va="bottom", color=colors.threshold,
         )
         ax.set_xlabel("range (circumradii)")
         ax.set_ylabel("largest absolute contrast component")
+        show(fig)
+"""
+_PAGE_8_PAIRED = """\
+for theme in THEMES:
+    with style(theme) as colors:
+        fig = paired_spread_figure(study, colors)
+        show(fig)
+"""
+_PAGE_8_COVERAGE = """\
+for theme in THEMES:
+    with style(theme) as colors:
+        fig = coverage_figure(diagnostic, colors)
         show(fig)
 """
 _PAGE_8_CODA = """\
@@ -5909,6 +6310,8 @@ PAGE_CELLS: dict[str, tuple[PinnedCell, ...]] = {
         PinnedCell(None, _PAGE_5_SPREADING),
         PinnedCell("#| code-fold: true", _PAGE_5_SETUP),
         PinnedCell(None, _PAGE_5_TWIN),
+        PinnedCell("#| code-fold: true", _PAGE_5_POINT_SETUP),
+        PinnedCell(None, _PAGE_5_POINT),
         PinnedCell(None, _PAGE_5_RIDGE),
     ),
     # The setup cell binds ``replay``, which F6 and the inline expression reuse;
@@ -5918,14 +6321,17 @@ PAGE_CELLS: dict[str, tuple[PinnedCell, ...]] = {
         PinnedCell(None, _PAGE_6_LABELS),
         PinnedCell(None, _PAGE_6_SUPERPOSITION),
     ),
-    # The setup cell binds ``population`` and ``manifest``, and imports the
-    # sentence functions, the coda's among them; the range-study cell binds
-    # ``study``, which the two range-study expressions after it reuse.
+    # The setup cell binds ``population``, ``manifest`` and ``diagnostic``, and
+    # imports the sentence and figure functions, the coda's among them; the
+    # range-study cell binds ``study``, which the paired-spread figure and the
+    # range-study and uncertainty-verdict expressions reuse.
     "story/gravitational-echolocation.qmd": (
         PinnedCell("#| code-fold: true", _PAGE_8_SETUP),
         PinnedCell(None, _PAGE_8_REACH),
         PinnedCell(None, _PAGE_8_SIGNAL),
         PinnedCell(None, BUILDER_CELL_PROGRAMS["range_study_figure"]),
+        PinnedCell(None, _PAGE_8_PAIRED),
+        PinnedCell(None, _PAGE_8_COVERAGE),
         PinnedCell("#| code-fold: true", _PAGE_8_CODA),
     ),
 }
@@ -5944,6 +6350,8 @@ PAGE_EXPRESSIONS: dict[str, list[str]] = {
     "story/where-to-put-the-clocks.qmd": [],
     "story/point-or-blob.qmd": [
         "twin_gap_sentence(replay)",
+        "point_impostor_sentence(point_impostor)",
+        "point_repeated_readings_sentence(point_impostor)",
         "ridge_sentence(replay)",
     ],
     "story/two-hidden-masses.qmd": ["label_average_sentence(replay)"],
@@ -5951,10 +6359,15 @@ PAGE_EXPRESSIONS: dict[str, list[str]] = {
         "band_passes_sentence(population)",
         "direction_sentence(population)",
         "distance_sentence(population)",
-        "lost_sentence(study)",
+        "saturation_sentence(population)",
+        "range_spread_sentence(study)",
+        "paired_spread_sentence(study)",
+        "coverage_summary_sentence(diagnostic)",
+        "coverage_mass_split_sentence(diagnostic, manifest)",
         "range_mass_sentence(study)",
         "population_mass_sentence(population, manifest)",
         "reach_verdict_sentence(population)",
+        "uncertainty_verdict_sentence(study, diagnostic)",
         "assumptions_sentence()",
         "earth_sentence()",
         "sun_sentence()",
@@ -5976,28 +6389,43 @@ PAGE_SENTENCES: dict[str, Callable[[], list[str]]] = {
         relative_spread_sentence(_demo_1d()),
     ],
     "story/where-to-put-the-clocks.qmd": lambda: [],
-    "story/point-or-blob.qmd": lambda: [
-        twin_gap_sentence(_demo_density()),
-        ridge_sentence(_demo_density()),
-    ],
+    "story/point-or-blob.qmd": lambda: _page_5_sentences(),
     "story/two-hidden-masses.qmd": lambda: [label_average_sentence(_demo_multi_mass())],
     "story/gravitational-echolocation.qmd": lambda: _page_8_sentences(),
 }
 
 
+def _page_5_sentences() -> list[str]:
+    """Page 5's four sentences on the density archive, in page order."""
+    replay = _demo_density()
+    impostor = fit_point_impostor(replay)
+    return [
+        twin_gap_sentence(replay),
+        point_impostor_sentence(impostor),
+        point_repeated_readings_sentence(impostor),
+        ridge_sentence(replay),
+    ]
+
+
 def _page_8_sentences() -> list[str]:
-    """Page 8's twelve sentences on the committed studies, in page order."""
+    """Page 8's seventeen sentences on the committed studies, in page order."""
     population = _load_population_release()
     manifest = _population_manifest()
     study = load_study(REPO / "assets" / "echolocation_range_study.json")
+    diagnostic = _load_uncertainty_diagnostic()
     return [
         band_passes_sentence(population),
         direction_sentence(population),
         distance_sentence(population),
-        lost_sentence(study),
+        saturation_sentence(population),
+        range_spread_sentence(study),
+        paired_spread_sentence(study),
+        coverage_summary_sentence(diagnostic),
+        coverage_mass_split_sentence(diagnostic, manifest),
         range_mass_sentence(study),
         population_mass_sentence(population, manifest),
         reach_verdict_sentence(population),
+        uncertainty_verdict_sentence(study, diagnostic),
         assumptions_sentence(),
         earth_sentence(),
         sun_sentence(),
@@ -6430,11 +6858,110 @@ PROSE_NUMBER_PAGES = (
 )
 # The cited millimeter measurement on page 8.
 BOTHWELL_DOI = "https://doi.org/10.1038/s41586-021-04349-7"
+# Page 8's bound numbers split by where they live: body paragraphs vs distinct
+# figure captions and alt entries.
+_PAGE_8_BODY_PROSE_NUMBERS: tuple[ProseNumber, ...] = (
+    ProseNumber("in a neat", "3×3×3", BoundBy("test_page_8_head_is_the_lattice")),
+    ProseNumber("An exterior mass is a harder target", "$1/R^2$", MODEL),
+    ProseNumber("An exterior mass is a harder target", "$M/R^2$", MODEL),
+    ProseNumber("An exterior mass is a harder target", "$1/R^3$", MODEL),
+    ProseNumber(
+        "Because the range study tests a single mass",
+        "95%",
+        lambda: f"{COVERAGE_LEVEL:.0%}",
+    ),
+    ProseNumber(
+        "Because the range study tests a single mass",
+        "95%",
+        lambda: f"{COVERAGE_LEVEL:.0%}",
+    ),
+    ProseNumber(
+        "The study draws masses from a narrower, lighter population",
+        "95%",
+        lambda: f"{COVERAGE_LEVEL:.0%}",
+    ),
+    ProseNumber(
+        "The study draws masses from a narrower, lighter population",
+        "95%",
+        lambda: f"{COVERAGE_LEVEL:.0%}",
+    ),
+    ProseNumber(
+        "The surrogate poses a coherent inverse problem",
+        "$|2\\Phi|\\le0.1$",
+        lambda: f"$|2\\Phi|\\le{WEAK_FIELD_LIMIT}$",
+    ),
+    ProseNumber("nothing stops us from asking", "$G = c = 1$", MODEL),
+    ProseNumber(
+        "A laboratory has resolved",
+        "−9.8(2.3) × 10⁻²⁰",
+        External(BOTHWELL_DOI),
+    ),
+    ProseNumber("A laboratory has resolved", "2022", External(BOTHWELL_DOI)),
+    ProseNumber("is further out of reach", "$1/R^2$", MODEL),
+)
+_PAGE_8_OPTION_PROSE_NUMBERS: tuple[ProseNumber, ...] = (
+    ProseNumber(
+        "The differential signal an exterior mass of",
+        "0.080",
+        lambda: f"{ECHO_M_TRUE:.3f}",
+    ),
+    ProseNumber(
+        "The differential signal an exterior mass of",
+        "26",
+        lambda: str(len(build_head_lattice().positions) - 1),
+    ),
+    ProseNumber(
+        "The differential signal an exterior mass of",
+        "0.001",
+        lambda: f"{ECHO_NOISE_STD:g}",
+    ),
+    ProseNumber(
+        "Line chart on a logarithmic vertical axis of the largest absolute component",
+        "26",
+        lambda: str(len(build_head_lattice().positions) - 1),
+    ),
+    ProseNumber(
+        "Line chart on a logarithmic vertical axis of the largest absolute component",
+        "0.080",
+        lambda: f"{ECHO_M_TRUE:.3f}",
+    ),
+    ProseNumber(
+        "Line chart on a logarithmic vertical axis of the largest absolute component",
+        "0.001",
+        lambda: f"{ECHO_NOISE_STD:g}",
+    ),
+    ProseNumber(
+        "Share of the population study's cases in each range band",
+        "95%",
+        lambda: f"{COVERAGE_LEVEL:.0%}",
+    ),
+    ProseNumber(
+        "Share of the population study's cases in each range band",
+        "95%",
+        lambda: f"{COVERAGE_LEVEL:.0%}",
+    ),
+    ProseNumber(
+        "Share of the population study's cases in each range band",
+        "95%",
+        lambda: f"{COVERAGE_LEVEL:.0%}",
+    ),
+    ProseNumber(
+        "Dot plot across six range bands on a logarithmic axis in head circumradii",
+        "95%",
+        lambda: f"{COVERAGE_LEVEL:.0%}",
+    ),
+    ProseNumber(
+        "Dot plot across six range bands on a logarithmic axis in head circumradii",
+        "95%",
+        lambda: f"{COVERAGE_LEVEL:.0%}",
+    ),
+)
 # Page -> the rows binding the numbers its prose states, in any order; rows on
 # one paragraph claim their literals' occurrences in row order.
 PROSE_NUMBERS: dict[str, tuple[ProseNumber, ...]] = {
     # The density caption, kept from before: its cloud size is pinned by a
-    # dedicated test, its band width read from the builder's percentiles.
+    # dedicated test, its band width read from the builder's percentiles; the
+    # spreading caption's total mass is pinned to its cell's literal.
     "story/point-or-blob.qmd": (
         ProseNumber(
             "The density demo, one simulated run.",
@@ -6445,6 +6972,11 @@ PROSE_NUMBERS: dict[str, tuple[ProseNumber, ...]] = {
             "The density demo, one simulated run.",
             "68%",
             lambda: f"{PROFILE_BAND[1] - PROFILE_BAND[0]}%",
+        ),
+        ProseNumber(
+            "A point mass vs Gaussian profiles",
+            "0.02",
+            BoundBy("test_spreading_caption_mass_is_the_cells"),
         ),
     ),
     # The superposition figure's offset and its widest clock, each pinned with
@@ -6502,27 +7034,13 @@ PROSE_NUMBERS: dict[str, tuple[ProseNumber, ...]] = {
     ),
     # The head's grid, pinned to the lattice by a dedicated test; the model's
     # scalings and units restated in math; the weak-field limit read from the
-    # physics; and the cited measurement and its year, linked in their
-    # paragraph. The coda's numbers are generated, and the lead-in's are words
-    # pinned by its test.
+    # physics; the nominal coverage level, signal mass, contrast count and noise
+    # s.d. read from the library; and the cited measurement and its year, linked
+    # in their paragraph. The coda's numbers are generated, and the lead-in's
+    # are words pinned by its test.
     "story/gravitational-echolocation.qmd": (
-        ProseNumber("in a neat", "3×3×3", BoundBy("test_page_8_head_is_the_lattice")),
-        ProseNumber("An exterior mass is a harder target", "$1/R^2$", MODEL),
-        ProseNumber("An exterior mass is a harder target", "$M/R^2$", MODEL),
-        ProseNumber("An exterior mass is a harder target", "$1/R^3$", MODEL),
-        ProseNumber(
-            "The surrogate poses a coherent inverse problem",
-            "$|2\\Phi|\\le0.1$",
-            lambda: f"$|2\\Phi|\\le{WEAK_FIELD_LIMIT}$",
-        ),
-        ProseNumber("nothing stops us from asking", "$G = c = 1$", MODEL),
-        ProseNumber(
-            "A laboratory has resolved",
-            "−9.8(2.3) × 10⁻²⁰",
-            External(BOTHWELL_DOI),
-        ),
-        ProseNumber("A laboratory has resolved", "2022", External(BOTHWELL_DOI)),
-        ProseNumber("is further out of reach", "$1/R^2$", MODEL),
+        *_PAGE_8_BODY_PROSE_NUMBERS,
+        *_PAGE_8_OPTION_PROSE_NUMBERS,
     ),
 }
 

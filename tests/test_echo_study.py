@@ -14,13 +14,19 @@ import pytest
 from _figure_artists import (
     assert_drawn,
     assert_marks_drawn,
+    assert_shown,
     gid_census,
+    off_palette,
     one,
     palette_hexes,
     png_size,
     visible_colours,
 )
-from matplotlib.colors import to_hex, to_rgb
+from matplotlib.collections import PathCollection
+from matplotlib.colors import to_hex, to_rgb, to_rgba
+from matplotlib.lines import Line2D
+from matplotlib.markers import MarkerStyle
+from matplotlib.ticker import NullLocator
 
 import clocks._echo_study
 import clocks.viz
@@ -153,6 +159,20 @@ def test_summarize_medians_per_range(tmp_path: Path) -> None:
     assert summary[1]["n_pass"] == 0
 
 
+def test_summarize_takes_true_medians_of_all_four_keys() -> None:
+    results = [
+        _run(2.0, 1.0, 3.0, 5.0, 7.0, True),
+        _run(2.0, 2.0, 4.0, 6.0, 8.0, False),
+        _run(2.0, 10.0, 20.0, 30.0, 40.0, False),
+        _run(2.0, 100.0, 200.0, 300.0, 400.0, False),
+    ]
+    (row,) = summarize(results)
+    assert row["med_position_error"] == 6.0
+    assert row["med_mass_error"] == 12.0
+    assert row["med_pos_std"] == 18.0
+    assert row["med_mass_std"] == 24.0
+
+
 def test_write_summary_figure_creates_png(tmp_path: Path) -> None:
     results = [_fake_result(s, r, 0.2 * r) for r in (2.0, 4.0) for s in range(3)]
     json_path = tmp_path / "study.json"
@@ -182,75 +202,6 @@ TOLERANCES = {
 @pytest.fixture
 def committed_study() -> dict[str, Any]:
     return load_study(ROOT / "assets/echolocation_range_study.json")
-
-
-def test_lost_sentence_on_the_committed_study(committed_study: dict[str, Any]) -> None:
-    results = committed_study["results"]
-    closest_range = min(run["range_r"] for run in results)
-    farthest_range = max(run["range_r"] for run in results)
-    farthest_runs = [run for run in results if run["range_r"] == farthest_range]
-    spread_ratio = median(run["pos_std"] for run in farthest_runs) / median(
-        run["pos_std"] for run in results if run["range_r"] == closest_range
-    )
-    covered = sum(run["covered_3sigma"] for run in farthest_runs)
-
-    sentence = clocks._echo_study.lost_sentence(committed_study)
-
-    assert sentence == (
-        "From the closest range to the farthest, the filter’s median position "
-        f"uncertainty grows about {spread_ratio:.0f}-fold, and at the farthest range, "
-        f"{farthest_range:g} circumradii, the truth lay within three posterior "
-        "standard deviations, coordinate by coordinate and in mass, "
-        f"in {covered} of the {len(farthest_runs)} runs."
-    )
-    assert "67-fold" in sentence
-    assert "8 circumradii" in sentence
-    assert "12 of the 12" in sentence
-
-
-def test_lost_sentence_counts_coverage_at_the_farthest_range(
-    committed_study: dict[str, Any],
-) -> None:
-    study = deepcopy(committed_study)
-    farthest_run = max(study["results"], key=lambda run: run["range_r"])
-    farthest_run["covered_3sigma"] = False
-
-    assert "11 of the 12 runs." in clocks._echo_study.lost_sentence(study)
-
-
-@pytest.mark.parametrize(
-    ("ratio", "fold"),
-    [
-        pytest.param(0.5, None, id="a_fall"),
-        pytest.param(1.0, None, id="no_growth"),
-        pytest.param(1.4, None, id="growth_that_prints_as_one_fold"),
-        pytest.param(1.6, "2", id="growth_that_prints_as_two_fold"),
-        pytest.param(3.0, "3", id="threefold"),
-    ],
-)
-def test_lost_sentence_says_grows_only_of_growth(
-    committed_study: dict[str, Any], ratio: float, fold: str | None
-) -> None:
-    """The farthest range's spreads are set to ``ratio`` times the closest
-    range's median: "grows about N-fold" is printed only when N is at least
-    two, and anything less is refused with the ratio in the message."""
-    study = deepcopy(committed_study)
-    results = study["results"]
-    closest_range = min(run["range_r"] for run in results)
-    farthest_range = max(run["range_r"] for run in results)
-    closest = median(
-        run["pos_std"] for run in results if run["range_r"] == closest_range
-    )
-    for run in results:
-        if run["range_r"] == farthest_range:
-            run["pos_std"] = ratio * closest
-
-    if fold is None:
-        with pytest.raises(ValueError, match=rf"does not grow.*ratio is {ratio!r} "):
-            clocks._echo_study.lost_sentence(study)
-    else:
-        sentence = clocks._echo_study.lost_sentence(study)
-        assert f"uncertainty grows about {fold}-fold, and" in sentence
 
 
 def test_range_mass_sentence_on_the_committed_study(
@@ -293,6 +244,232 @@ def test_range_mass_sentence_rejects_a_guess_outside_the_tolerance(
 
     with pytest.raises(ValueError, match="midpoint.*tolerance"):
         clocks._echo_study.range_mass_sentence(study)
+
+
+def test_committed_pos_std_is_the_quadrature_of_std(
+    committed_study: dict[str, Any],
+) -> None:
+    results = committed_study["results"]
+    assert len(results) == 72
+    for run in results:
+        assert math.isclose(
+            run["pos_std"],
+            math.hypot(*run["std"][:3]),
+            rel_tol=1e-12,
+            abs_tol=1e-15,
+        )
+
+
+def test_error_spread_correlations_on_the_committed_study(
+    committed_study: dict[str, Any],
+) -> None:
+    overall = clocks._echo_study.error_spread_correlations(committed_study)
+    at_6_1 = clocks._echo_study.error_spread_correlations(committed_study, 6.1)
+    at_8_0 = clocks._echo_study.error_spread_correlations(committed_study, 8.0)
+    assert tuple(round(value, 3) for value in overall) == (0.887, 0.664)
+    assert tuple(round(value, 3) for value in at_6_1) == (-0.965, -0.986)
+    assert tuple(round(value, 3) for value in at_8_0) == (-0.545, -0.965)
+
+
+def test_range_spread_sentence_on_the_committed_study(
+    committed_study: dict[str, Any],
+) -> None:
+    assert clocks._echo_study.range_spread_sentence(committed_study) == (
+        "From the closest range to the farthest, the filter’s median claimed "
+        "position spread grows about 67-fold alongside rising median position "
+        "error."
+    )
+
+
+@pytest.mark.parametrize(
+    ("ratio", "fold"),
+    [
+        pytest.param(0.5, None, id="a_fall"),
+        pytest.param(1.0, None, id="no_growth"),
+        pytest.param(1.4, None, id="growth_that_prints_as_one_fold"),
+        pytest.param(1.6, "2", id="growth_that_prints_as_two_fold"),
+    ],
+)
+def test_range_spread_sentence_folds(
+    committed_study: dict[str, Any], ratio: float, fold: str | None
+) -> None:
+    study = deepcopy(committed_study)
+    results = study["results"]
+    ranges = sorted({run["range_r"] for run in results})
+    closest = median(run["pos_std"] for run in results if run["range_r"] == ranges[0])
+    targets = {
+        range_r: closest * (1.0 + (ratio - 1.0) * i / (len(ranges) - 1))
+        for i, range_r in enumerate(ranges)
+    }
+    for run in results:
+        run["pos_std"] = targets[run["range_r"]]
+
+    if fold is None:
+        with pytest.raises(ValueError, match="2-fold"):
+            clocks._echo_study.range_spread_sentence(study)
+    else:
+        sentence = clocks._echo_study.range_spread_sentence(study)
+        assert f"grows about {fold}-fold alongside" in sentence
+
+
+@pytest.mark.parametrize(
+    "farthest_error",
+    [
+        pytest.param(1.0, id="equal_to_closest"),
+        pytest.param(0.9, id="below_closest"),
+    ],
+)
+def test_range_spread_sentence_needs_rising_error(
+    committed_study: dict[str, Any], farthest_error: float
+) -> None:
+    study = deepcopy(committed_study)
+    ranges = sorted({run["range_r"] for run in study["results"]})
+    # Intermediate values stay below closest so the Spearman trend with range
+    # stays positive while farthest <= closest fails the endpoint guard alone.
+    targets = dict(zip(ranges, [1.0, 0.2, 0.3, 0.4, 0.5, farthest_error], strict=True))
+    for run in study["results"]:
+        run["position_error"] = targets[run["range_r"]]
+
+    with pytest.raises(
+        ValueError,
+        match=(
+            "median position error is not strictly higher at the farthest "
+            "range than at the closest"
+        ),
+    ):
+        clocks._echo_study.range_spread_sentence(study)
+
+
+@pytest.mark.parametrize("key", ["pos_std", "position_error"])
+def test_range_spread_sentence_needs_positive_trend(
+    committed_study: dict[str, Any], key: str
+) -> None:
+    study = deepcopy(committed_study)
+    ranges = sorted({run["range_r"] for run in study["results"]})
+    # Farthest (2.0) is 2x closest (1.0), so the endpoint and fold guards pass
+    # while the Spearman rank correlation with range is negative (-1/7).
+    targets = dict(zip(ranges, [1.0, 10.0, 9.0, 8.0, 7.0, 2.0], strict=True))
+    for run in study["results"]:
+        run[key] = targets[run["range_r"]]
+
+    with pytest.raises(ValueError, match="positively correlated with range"):
+        clocks._echo_study.range_spread_sentence(study)
+
+
+def test_paired_spread_sentence_on_the_committed_study(
+    committed_study: dict[str, Any],
+) -> None:
+    assert clocks._echo_study.paired_spread_sentence(committed_study) == (
+        "Pairing each run’s error with its own claimed spread reverses the "
+        "story inside the two farthest ranges. Overall across all 72 runs, "
+        "larger errors go with wider spreads, yet inside both far ranges "
+        "larger errors tend to come with smaller spreads. At 6.1 circumradii, "
+        "the run with the largest position error (2.66 model units) claimed "
+        "the smallest spread (1.33), while the run with the smallest error "
+        "(0.29) claimed the largest spread (2.41)."
+    )
+
+
+def test_paired_spread_sentence_refuses_the_408_409_swap(
+    committed_study: dict[str, Any],
+) -> None:
+    study = deepcopy(committed_study)
+    at_6_1 = [run for run in study["results"] if run["range_r"] == 6.1]
+    run_408 = next(run for run in at_6_1 if run["seed"] == 408)
+    run_409 = next(run for run in at_6_1 if run["seed"] == 409)
+    run_408["pos_std"], run_409["pos_std"] = run_409["pos_std"], run_408["pos_std"]
+
+    pos_corr, mass_corr = clocks._echo_study.error_spread_correlations(study, 6.1)
+    assert round(pos_corr, 3) == -0.951
+    assert mass_corr < 0
+
+    with pytest.raises(ValueError, match="largest position error.*smallest spread"):
+        clocks._echo_study.paired_spread_sentence(study)
+
+
+def test_paired_spread_sentence_refuses_the_405_410_swap(
+    committed_study: dict[str, Any],
+) -> None:
+    study = deepcopy(committed_study)
+    at_6_1 = [run for run in study["results"] if run["range_r"] == 6.1]
+    run_405 = next(run for run in at_6_1 if run["seed"] == 405)
+    run_410 = next(run for run in at_6_1 if run["seed"] == 410)
+    run_405["pos_std"], run_410["pos_std"] = run_410["pos_std"], run_405["pos_std"]
+
+    pos_corr, mass_corr = clocks._echo_study.error_spread_correlations(study, 6.1)
+    assert pos_corr < 0
+    assert mass_corr < 0
+
+    with pytest.raises(ValueError, match="smallest position error.*largest spread"):
+        clocks._echo_study.paired_spread_sentence(study)
+
+
+@pytest.mark.parametrize("range_r", [6.1, 8.0])
+@pytest.mark.parametrize(
+    ("error_key", "spread_key"),
+    [
+        pytest.param("position_error", "pos_std", id="position"),
+        pytest.param("mass_error", "mass_std", id="mass"),
+    ],
+)
+def test_paired_spread_sentence_needs_negative_far_correlations(
+    committed_study: dict[str, Any],
+    range_r: float,
+    error_key: str,
+    spread_key: str,
+) -> None:
+    study = deepcopy(committed_study)
+    for run in study["results"]:
+        if run["range_r"] == range_r:
+            run[spread_key] = 2.0 * run[error_key]
+
+    with pytest.raises(ValueError, match=rf"{range_r:g}.*negative"):
+        clocks._echo_study.paired_spread_sentence(study)
+
+
+@pytest.mark.parametrize(
+    "spread_key",
+    [
+        pytest.param("pos_std", id="position"),
+        pytest.param("mass_std", id="mass"),
+    ],
+)
+def test_paired_spread_sentence_needs_positive_overall_correlations(
+    committed_study: dict[str, Any], spread_key: str
+) -> None:
+    study = deepcopy(committed_study)
+    for run in study["results"]:
+        if run["range_r"] < 6.1:
+            run[spread_key] = 100.0 / run["range_r"]
+
+    with pytest.raises(ValueError, match="overall.*positive"):
+        clocks._echo_study.paired_spread_sentence(study)
+
+
+@pytest.mark.parametrize(
+    ("key", "want_max"),
+    [
+        pytest.param("position_error", True, id="max_position_error"),
+        pytest.param("position_error", False, id="min_position_error"),
+        pytest.param("pos_std", False, id="min_pos_std"),
+        pytest.param("pos_std", True, id="max_pos_std"),
+    ],
+)
+def test_paired_spread_sentence_refuses_a_tied_extreme(
+    committed_study: dict[str, Any], key: str, want_max: bool
+) -> None:
+    study = deepcopy(committed_study)
+    at_6_1 = sorted(
+        (run for run in study["results"] if run["range_r"] == 6.1),
+        key=lambda run: run[key],
+    )
+    if want_max:
+        at_6_1[-2][key] = at_6_1[-1][key]
+    else:
+        at_6_1[1][key] = at_6_1[0][key]
+
+    with pytest.raises(ValueError, match=rf"tied.*{key}"):
+        clocks._echo_study.paired_spread_sentence(study)
 
 
 def _run(range_r, position_error, mass_error, pos_std, mass_std, passed):
@@ -361,8 +538,8 @@ def test_range_study_figure_size_and_axes(theme: str) -> None:
     assert top.get_title() == ""
     assert bottom.get_title() == ""
     assert fig.get_suptitle() == ""
-    assert top.get_ylabel() == "position error"
-    assert bottom.get_ylabel() == "mass error"
+    assert top.get_ylabel() == "position error (model units)"
+    assert bottom.get_ylabel() == "mass error (model units)"
     assert bottom.get_xlabel() == "range (circumradii)"
     assert gid_census(fig) == {
         "runs": BOTH,
@@ -372,6 +549,21 @@ def test_range_study_figure_size_and_axes(theme: str) -> None:
         "pass-count": ["position-error", "position-error"],
         "pass-count-label": ["position-error"],
     }
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_range_study_figure_axes(theme: str, committed_study: dict[str, Any]) -> None:
+    fig, _ = _drawn(committed_study, theme)
+    top, bottom = _axes(fig)
+    expected_ranges = [2.0, 2.6, 3.5, 4.6, 6.1, 8.0]
+    for ax in (top, bottom):
+        assert ax.get_xscale() == "log"
+        np.testing.assert_array_equal(ax.get_xticks(), expected_ranges)
+        assert isinstance(ax.xaxis.get_minor_locator(), NullLocator)
+        assert len(ax.get_xticks(minor=True)) == 0
+    assert [t.get_text() for t in bottom.get_xticklabels()] == [
+        f"{range_r:g}" for range_r in expected_ranges
+    ]
 
 
 @pytest.mark.parametrize("theme", THEMES)
@@ -557,6 +749,27 @@ def test_range_study_on_the_committed_study(committed_study: dict[str, Any]) -> 
     ]
 
 
+def test_plotted_median_spread_is_statistics_median(
+    committed_study: dict[str, Any],
+) -> None:
+    fig, _ = _drawn(committed_study, "light")
+    top, bottom = _axes(fig)
+    results = committed_study["results"]
+    ranges = sorted({run["range_r"] for run in results})
+    expected_pos = [
+        median(run["pos_std"] for run in results if run["range_r"] == range_r)
+        for range_r in ranges
+    ]
+    expected_mass = [
+        median(run["mass_std"] for run in results if run["range_r"] == range_r)
+        for range_r in ranges
+    ]
+    assert list(one(top, "median-spread").get_xdata()) == ranges
+    assert list(one(top, "median-spread").get_ydata()) == expected_pos
+    assert list(one(bottom, "median-spread").get_xdata()) == ranges
+    assert list(one(bottom, "median-spread").get_ydata()) == expected_mass
+
+
 @pytest.mark.parametrize("theme", THEMES)
 def test_every_visible_colour_is_in_the_palette(
     theme: str, committed_study: dict[str, Any]
@@ -620,3 +833,345 @@ def test_write_summary_figure_output(tmp_path: Path) -> None:
 def test_viz_exports_the_range_study_figure() -> None:
     assert clocks.viz.range_study_figure is clocks._echo_study.range_study_figure
     assert "range_study_figure" in clocks.viz.__all__
+
+
+def _paired_axes(fig: plt.Figure) -> tuple[plt.Axes, plt.Axes, plt.Axes, plt.Axes]:
+    by_gid = {ax.get_gid(): ax for ax in fig.axes}
+    return (
+        by_gid["paired-position-all"],
+        by_gid["paired-mass-all"],
+        by_gid["paired-position-far"],
+        by_gid["paired-mass-far"],
+    )
+
+
+def _assert_paired_offsets(fig: plt.Figure, study: dict[str, Any]) -> None:
+    results = study["results"]
+    ranges = sorted({run["range_r"] for run in results})
+    far_near, farthest = ranges[-2], ranges[-1]
+    groups = {
+        "near-runs": [run for run in results if run["range_r"] < far_near],
+        "far-near-runs": [run for run in results if run["range_r"] == far_near],
+        "farthest-runs": [run for run in results if run["range_r"] == farthest],
+    }
+    ax_pos_all, ax_mass_all, ax_pos_far, ax_mass_far = _paired_axes(fig)
+    panel_specs = (
+        (
+            ax_pos_all,
+            "pos_std",
+            "position_error",
+            ("near-runs", "far-near-runs", "farthest-runs"),
+        ),
+        (
+            ax_mass_all,
+            "mass_std",
+            "mass_error",
+            ("near-runs", "far-near-runs", "farthest-runs"),
+        ),
+        (
+            ax_pos_far,
+            "pos_std",
+            "position_error",
+            ("far-near-runs", "farthest-runs"),
+        ),
+        (
+            ax_mass_far,
+            "mass_std",
+            "mass_error",
+            ("far-near-runs", "farthest-runs"),
+        ),
+    )
+    for ax, spread_key, error_key, expected_gids in panel_specs:
+        scatters = [c for c in ax.collections if isinstance(c, PathCollection)]
+        assert {c.get_gid() for c in scatters} == set(expected_gids)
+        for gid in expected_gids:
+            scatter = one(ax, gid)
+            assert isinstance(scatter, PathCollection)
+            actual = np.asarray(scatter.get_offsets(), dtype=float)
+            expected = np.array(
+                [[run[spread_key], run[error_key]] for run in groups[gid]],
+                dtype=float,
+            )
+            assert actual.shape == expected.shape
+            actual_sorted = np.array(
+                sorted((float(x), float(y)) for x, y in actual), dtype=float
+            )
+            expected_sorted = np.array(
+                sorted((float(x), float(y)) for x, y in expected), dtype=float
+            )
+            np.testing.assert_allclose(
+                actual_sorted, expected_sorted, rtol=1e-12, atol=0
+            )
+
+
+def test_paired_spread_figure_pairs_each_run(committed_study: dict[str, Any]) -> None:
+    results = committed_study["results"]
+    assert {run["range_r"] for run in results if run["range_r"] < 6.1} == {
+        2.0,
+        2.6,
+        3.5,
+        4.6,
+    }
+    assert sum(run["range_r"] == 6.1 for run in results) == 12
+    assert sum(run["range_r"] == 8.0 for run in results) == 12
+    with style("light") as colors:
+        fig = clocks._echo_study.paired_spread_figure(committed_study, colors)
+    _assert_paired_offsets(fig, committed_study)
+
+
+def test_independently_sorted_pairs_fail_the_pairing_check(
+    committed_study: dict[str, Any],
+) -> None:
+    decoupled = deepcopy(committed_study)
+    at_6_1 = [run for run in decoupled["results"] if run["range_r"] == 6.1]
+    sorted_stds = sorted(run["pos_std"] for run in at_6_1)
+    sorted_errs = sorted(run["position_error"] for run in at_6_1)
+    for run, std_val, err_val in zip(at_6_1, sorted_stds, sorted_errs, strict=True):
+        run["pos_std"] = std_val
+        run["position_error"] = err_val
+
+    with style("light") as colors:
+        fig = clocks._echo_study.paired_spread_figure(decoupled, colors)
+    with pytest.raises(AssertionError):
+        _assert_paired_offsets(fig, committed_study)
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_paired_spread_figure_axes(theme: str, committed_study: dict[str, Any]) -> None:
+    results = committed_study["results"]
+    far_runs = [run for run in results if run["range_r"] in (6.1, 8.0)]
+    assert len(far_runs) == 24
+    expected_pos_x = clocks._echo_study._zoom_bounds(
+        [run["pos_std"] for run in far_runs]
+    )
+    expected_pos_y = clocks._echo_study._zoom_bounds(
+        [run["position_error"] for run in far_runs]
+    )
+    expected_mass_x = clocks._echo_study._zoom_bounds(
+        [run["mass_std"] for run in far_runs]
+    )
+    expected_mass_y = clocks._echo_study._zoom_bounds(
+        [run["mass_error"] for run in far_runs]
+    )
+    for key, bounds in (
+        ("pos_std", expected_pos_x),
+        ("position_error", expected_pos_y),
+        ("mass_std", expected_mass_x),
+        ("mass_error", expected_mass_y),
+    ):
+        vals = [run[key] for run in far_runs]
+        lo, hi = min(vals), max(vals)
+        span = hi - lo
+        assert bounds == pytest.approx(
+            (max(0.5 * lo, lo - 0.05 * span), hi + 0.05 * span), rel=1e-12, abs=0
+        )
+    assert expected_mass_y[0] > 0
+    assert expected_mass_y[0] == pytest.approx(0.000581, abs=1e-6)
+
+    with style(theme) as colors:
+        fig = clocks._echo_study.paired_spread_figure(committed_study, colors)
+    assert tuple(fig.get_size_inches()) == (7.5, 5.4)
+    assert [ax.get_gid() for ax in fig.axes] == [
+        "paired-position-all",
+        "paired-mass-all",
+        "paired-position-far",
+        "paired-mass-far",
+    ]
+    ax_pos_all, ax_mass_all, ax_pos_far, ax_mass_far = _paired_axes(fig)
+
+    for ax in (ax_pos_all, ax_mass_all):
+        assert ax.get_xscale() == "log"
+        assert ax.get_yscale() == "log"
+    for ax in (ax_pos_far, ax_mass_far):
+        assert ax.get_xscale() == "linear"
+        assert ax.get_yscale() == "linear"
+
+    for ax in (ax_pos_all, ax_pos_far):
+        assert ax.get_xlabel() == "claimed position s.d. (model units)"
+    for ax in (ax_mass_all, ax_mass_far):
+        assert ax.get_xlabel() == "claimed mass s.d. (model units)"
+
+    assert ax_pos_far.get_xlim() == pytest.approx(expected_pos_x, rel=1e-12, abs=0)
+    assert ax_pos_far.get_ylim() == pytest.approx(expected_pos_y, rel=1e-12, abs=0)
+    assert ax_mass_far.get_xlim() == pytest.approx(expected_mass_x, rel=1e-12, abs=0)
+    assert ax_mass_far.get_ylim() == pytest.approx(expected_mass_y, rel=1e-12, abs=0)
+    assert ax_mass_far.get_ylim()[0] > 0
+
+    for ax_top, ax_bot in ((ax_pos_all, ax_pos_far), (ax_mass_all, ax_mass_far)):
+        box = one(ax_top, "far-zoom-box")
+        assert isinstance(box, Line2D)
+        x_lo, x_hi = ax_bot.get_xlim()
+        y_lo, y_hi = ax_bot.get_ylim()
+        np.testing.assert_allclose(
+            box.get_xdata(), [x_lo, x_hi, x_hi, x_lo, x_lo], rtol=1e-12, atol=0
+        )
+        np.testing.assert_allclose(
+            box.get_ydata(), [y_lo, y_lo, y_hi, y_hi, y_lo], rtol=1e-12, atol=0
+        )
+        assert [a for a in ax_bot.findobj() if a.get_gid() == "far-zoom-box"] == []
+
+    for ax in (ax_pos_all, ax_mass_all, ax_pos_far, ax_mass_far):
+        eq = one(ax, "equality")
+        assert isinstance(eq, Line2D)
+        x_lo, x_hi = ax.get_xlim()
+        y_lo, y_hi = ax.get_ylim()
+        expected_eq = [max(x_lo, y_lo), min(x_hi, y_hi)]
+        assert expected_eq[0] < expected_eq[1]
+        np.testing.assert_allclose(eq.get_xdata(), expected_eq, rtol=1e-12, atol=0)
+        np.testing.assert_allclose(eq.get_ydata(), expected_eq, rtol=1e-12, atol=0)
+
+    fig.canvas.draw()
+    legend = ax_pos_all.get_legend()
+    assert legend is not None
+    assert [t.get_text() for t in legend.get_texts()] == [
+        "2–4.6 circumradii",
+        "6.1 circumradii",
+        "8 circumradii",
+        "error = spread",
+    ]
+    for other in (ax_mass_all, ax_pos_far, ax_mass_far):
+        assert other.get_legend() is None
+    leg_box = legend.get_window_extent()
+    ax_box = ax_pos_all.get_window_extent()
+    assert (leg_box.x0 + leg_box.x1) / 2 < (ax_box.x0 + ax_box.x1) / 2
+    assert (leg_box.y0 + leg_box.y1) / 2 > (ax_box.y0 + ax_box.y1) / 2
+
+
+def test_paired_spread_figure_omits_equality_when_disjoint_from_zoom(
+    committed_study: dict[str, Any],
+) -> None:
+    study = deepcopy(committed_study)
+    for run in study["results"]:
+        if run["range_r"] in (6.1, 8.0):
+            run["mass_std"] = 0.2 + 0.01 * (run["seed"] % 5)
+            run["mass_error"] = 0.001 + 0.0001 * (run["seed"] % 5)
+    with style("light") as colors:
+        fig = clocks._echo_study.paired_spread_figure(study, colors)
+    _, _, _, ax_mass_far = _paired_axes(fig)
+    assert [a for a in ax_mass_far.findobj() if a.get_gid() == "equality"] == []
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        pytest.param([], id="empty"),
+        pytest.param([0.0, 1.0], id="zero_min"),
+        pytest.param([1.0, 0.0], id="zero_later"),
+        pytest.param([-0.1, 1.0], id="negative"),
+        pytest.param([-3.0, -1.0], id="all_negative"),
+        pytest.param([math.nan, 1.0], id="nan"),
+        pytest.param([1.0, math.inf], id="inf"),
+    ],
+)
+def test_zoom_bounds_refuses_non_positive(values: list[float]) -> None:
+    with pytest.raises(ValueError, match="zoom bounds require"):
+        clocks._echo_study._zoom_bounds(values)
+
+
+@pytest.mark.parametrize(
+    ("range_r", "key", "bad_value"),
+    [
+        pytest.param(2.0, "pos_std", 0.0, id="near_zero_pos_std"),
+        pytest.param(2.0, "position_error", -0.1, id="near_neg_pos_error"),
+        pytest.param(6.1, "mass_std", 0.0, id="far_zero_mass_std"),
+        pytest.param(8.0, "mass_error", -0.01, id="farthest_neg_mass_error"),
+    ],
+)
+def test_paired_spread_figure_refuses_non_positive_values(
+    committed_study: dict[str, Any], range_r: float, key: str, bad_value: float
+) -> None:
+    study = deepcopy(committed_study)
+    target = next(run for run in study["results"] if run["range_r"] == range_r)
+    target[key] = bad_value
+    before = set(plt.get_fignums())
+    with style("light") as colors:
+        with pytest.raises(
+            ValueError, match=rf"paired_spread_figure requires finite positive {key}"
+        ):
+            clocks._echo_study.paired_spread_figure(study, colors)
+    assert set(plt.get_fignums()) == before
+
+
+def _assert_marker_shape(scatter: PathCollection, symbol: str) -> None:
+    style_marker = MarkerStyle(symbol)
+    expected = style_marker.get_path().transformed(style_marker.get_transform())
+    (drawn,) = scatter.get_paths()
+    np.testing.assert_array_equal(drawn.vertices, expected.vertices)
+    np.testing.assert_array_equal(drawn.codes, expected.codes)
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_paired_spread_figure_style(
+    theme: str, committed_study: dict[str, Any]
+) -> None:
+    with style(theme) as colors:
+        fig = clocks._echo_study.paired_spread_figure(committed_study, colors)
+        fig.canvas.draw()
+        assert off_palette(fig, colors) == set()
+
+        ax_pos_all, ax_mass_all, ax_pos_far, ax_mass_far = _paired_axes(fig)
+        assert gid_census(fig) == {
+            "near-runs": ["paired-position-all", "paired-mass-all"],
+            "far-near-runs": [
+                "paired-position-all",
+                "paired-mass-all",
+                "paired-position-far",
+                "paired-mass-far",
+            ],
+            "farthest-runs": [
+                "paired-position-all",
+                "paired-mass-all",
+                "paired-position-far",
+                "paired-mass-far",
+            ],
+            "far-zoom-box": ["paired-position-all", "paired-mass-all"],
+            "equality": [
+                "paired-position-all",
+                "paired-mass-all",
+                "paired-position-far",
+                "paired-mass-far",
+            ],
+        }
+
+        for ax in (ax_pos_all, ax_mass_all):
+            near = one(ax, "near-runs")
+            assert isinstance(near, PathCollection)
+            assert_shown(near, "scatter")
+            _assert_marker_shape(near, "o")
+            np.testing.assert_array_equal(
+                near.get_facecolors()[0, :3], to_rgba(colors.belief)[:3]
+            )
+            assert near.get_alpha() == pytest.approx(0.45)
+
+            box = one(ax, "far-zoom-box")
+            assert isinstance(box, Line2D)
+            assert_shown(box, "line")
+            assert to_hex(box.get_color()) == colors.grid
+            assert box.get_linestyle() == ":"
+
+        for ax in (ax_pos_all, ax_mass_all, ax_pos_far, ax_mass_far):
+            far_near = one(ax, "far-near-runs")
+            assert isinstance(far_near, PathCollection)
+            assert_shown(far_near, "scatter")
+            _assert_marker_shape(far_near, "s")
+            np.testing.assert_array_equal(
+                far_near.get_facecolors()[0, :3], to_rgba(colors.belief_alt)[:3]
+            )
+            assert far_near.get_alpha() == pytest.approx(0.9)
+            assert far_near.get_zorder() == 3
+
+            farthest = one(ax, "farthest-runs")
+            assert isinstance(farthest, PathCollection)
+            assert_shown(farthest, "scatter")
+            _assert_marker_shape(farthest, "D")
+            np.testing.assert_array_equal(
+                farthest.get_facecolors()[0, :3], to_rgba(colors.truth)[:3]
+            )
+            assert farthest.get_alpha() == pytest.approx(0.9)
+            assert farthest.get_zorder() == 4
+
+            eq = one(ax, "equality")
+            assert isinstance(eq, Line2D)
+            assert_shown(eq, "line")
+            assert to_hex(eq.get_color()) == colors.threshold
+            assert eq.get_linestyle() == "--"

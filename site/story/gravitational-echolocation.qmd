@@ -43,7 +43,12 @@ from clocks._coda import (
     jupiter_sentence,
     sun_sentence,
 )
-from clocks._echo_study import lost_sentence, range_mass_sentence
+from clocks._echo_study import (
+    paired_spread_figure,
+    paired_spread_sentence,
+    range_mass_sentence,
+    range_spread_sentence,
+)
 from clocks._population_study import read_population_study
 from clocks._reach_figure import (
     band_passes_sentence,
@@ -52,8 +57,16 @@ from clocks._reach_figure import (
     population_mass_sentence,
     reach_figure,
     reach_verdict_sentence,
+    saturation_sentence,
 )
 from clocks._reliability import load_manifest
+from clocks._uncertainty_diagnostic import (
+    coverage_figure,
+    coverage_mass_split_sentence,
+    coverage_summary_sentence,
+    read_uncertainty_diagnostic,
+    uncertainty_verdict_sentence,
+)
 from clocks.viz import THEMES, show, style
 
 # A cell runs in its page's directory: the study is two levels up.
@@ -61,17 +74,22 @@ manifest = load_manifest(Path("../../assets/echolocation_population_manifest.jso
 population = read_population_study(
     Path("../../assets/echolocation_population_study.json"), manifest
 )
+diagnostic = read_uncertainty_diagnostic(
+    Path("../../assets/echolocation_population_uncertainty.json"),
+    manifest,
+    Path("../../assets/echolocation_population_study.json"),
+)
 ```
 
 ```{python}
 #| code-fold: true
 #| renderings: [light, dark]
 #| fig-cap:
-#|   - "Direction and distance errors for every case of the echolocation population study, against range in head circumradii on a logarithmic axis. Top: the angle between the estimated and true directions, in degrees. Bottom: the error in the estimated distance, as a fraction of the true distance. Each small dot is one case; vertical lines divide the range bands, and in each band a larger dot marks the median and a bar spans the middle half of the cases."
-#|   - "Direction and distance errors for every case of the echolocation population study, against range in head circumradii on a logarithmic axis. Top: the angle between the estimated and true directions, in degrees. Bottom: the error in the estimated distance, as a fraction of the true distance. Each small dot is one case; vertical lines divide the range bands, and in each band a larger dot marks the median and a bar spans the middle half of the cases."
+#|   - "Direction and distance errors for every case of the echolocation population study, against range in head circumradii on a logarithmic axis. Top: the angle between the estimated and true directions, in degrees, on a logarithmic axis. Bottom: the signed error in the estimated distance, as a fraction of the true distance; positive means too far, and the dashed line marks zero. Each small dot is one case; vertical lines divide the range bands, and in each band a larger dot marks the median and a bar spans the middle half of the cases."
+#|   - "Direction and distance errors for every case of the echolocation population study, against range in head circumradii on a logarithmic axis. Top: the angle between the estimated and true directions, in degrees, on a logarithmic axis. Bottom: the signed error in the estimated distance, as a fraction of the true distance; positive means too far, and the dashed line marks zero. Each small dot is one case; vertical lines divide the range bands, and in each band a larger dot marks the median and a bar spans the middle half of the cases."
 #| fig-alt:
-#|   - "Two stacked scatter plots sharing a logarithmic range axis in head circumradii, divided into six bands by vertical lines. The top panel plots each case of the population study by its direction error in degrees, the bottom panel by its distance error as a fraction of the true distance. In each band a larger dot marks the median error and a vertical bar spans the middle half of the cases."
-#|   - "Two stacked scatter plots sharing a logarithmic range axis in head circumradii, divided into six bands by vertical lines. The top panel plots each case of the population study by its direction error in degrees, the bottom panel by its distance error as a fraction of the true distance. In each band a larger dot marks the median error and a vertical bar spans the middle half of the cases."
+#|   - "Two stacked scatter plots sharing a logarithmic range axis in head circumradii, divided into six bands by vertical lines. The top panel plots each case of the population study by its direction error in degrees on a logarithmic axis, the bottom panel by its signed distance error as a fraction of the true distance, with a dashed line at zero. In each band a larger dot marks the median error and a vertical bar spans the middle half of the cases."
+#|   - "Two stacked scatter plots sharing a logarithmic range axis in head circumradii, divided into six bands by vertical lines. The top panel plots each case of the population study by its direction error in degrees on a logarithmic axis, the bottom panel by its signed distance error as a fraction of the true distance, with a dashed line at zero. In each band a larger dot marks the median error and a vertical bar spans the middle half of the cases."
 for theme in THEMES:
     with style(theme) as colors:
         fig = reach_figure(population, colors)
@@ -83,6 +101,13 @@ for theme in THEMES:
 `{python} direction_sentence(population)`
 
 `{python} distance_sentence(population)`
+
+`{python} saturation_sentence(population)`
+
+When the range signal fades, a distant heavy mass looks much like a nearby
+light one. Among solutions with similar signals, a uniform prior over the
+wide search box and mass range favors distant, heavier worlds, which can
+pull weak-signal estimates outward toward those bounds.
 
 ## What an exterior mass shows the head
 
@@ -102,15 +127,16 @@ inform range. Direction is cheap; range is expensive. This is the
 #| code-fold: true
 #| renderings: [light, dark]
 #| fig-cap:
-#|   - "The differential signal an exterior mass leaves on the head, against range: the largest absolute component of the noise-free rates in the chosen orthonormal contrasts. The dashed line is the noise of a single observation, and the shaded region lies below it. The line is a reference for one reading, not a limit: averaging repeated observations can bring the noise below it."
-#|   - "The differential signal an exterior mass leaves on the head, against range: the largest absolute component of the noise-free rates in the chosen orthonormal contrasts. The dashed line is the noise of a single observation, and the shaded region lies below it. The line is a reference for one reading, not a limit: averaging repeated observations can bring the noise below it."
+#|   - "The differential signal an exterior mass of 0.080 leaves on the head along the range study's off-axis direction, against range: the largest absolute component of the noise-free rates in the 26 orthonormal contrasts. The dashed line is one contrast's noise standard deviation, 0.001, a scale reference for one reading, and the shaded region lies below it. It is not a limit: averaging repeated observations can bring the noise below it."
+#|   - "The differential signal an exterior mass of 0.080 leaves on the head along the range study's off-axis direction, against range: the largest absolute component of the noise-free rates in the 26 orthonormal contrasts. The dashed line is one contrast's noise standard deviation, 0.001, a scale reference for one reading, and the shaded region lies below it. It is not a limit: averaging repeated observations can bring the noise below it."
 #| fig-alt:
-#|   - "Line chart on a logarithmic vertical axis of the largest absolute component, in the chosen orthonormal contrasts, of the noise-free rates an exterior mass gives the head, against range in circumradii. The curve, labeled differential signal, falls as the range grows. A dashed horizontal line, labeled noise of one observation, marks the noise of a single observation, and the region below it is shaded."
-#|   - "Line chart on a logarithmic vertical axis of the largest absolute component, in the chosen orthonormal contrasts, of the noise-free rates an exterior mass gives the head, against range in circumradii. The curve, labeled differential signal, falls as the range grows. A dashed horizontal line, labeled noise of one observation, marks the noise of a single observation, and the region below it is shaded."
+#|   - "Line chart on a logarithmic vertical axis of the largest absolute component, in the 26 orthonormal contrasts, of the noise-free rates an exterior mass of 0.080 gives the head along the range study's off-axis direction, against range in circumradii. The curve, labeled differential signal with its mass, falls as the range grows. A dashed horizontal line, labeled with one contrast's noise standard deviation, marks 0.001, and the region below it is shaded."
+#|   - "Line chart on a logarithmic vertical axis of the largest absolute component, in the 26 orthonormal contrasts, of the noise-free rates an exterior mass of 0.080 gives the head along the range study's off-axis direction, against range in circumradii. The curve, labeled differential signal with its mass, falls as the range grows. A dashed horizontal line, labeled with one contrast's noise standard deviation, marks 0.001, and the region below it is shaded."
 import matplotlib.pyplot as plt
 import numpy as np
 from clocks import clock_rates
 from clocks._scenarios import (
+    ECHO_M_TRUE,
     ECHO_NOISE_STD,
     build_head_lattice,
     contrast_matrix,
@@ -139,12 +165,12 @@ for theme in THEMES:
         ax.set_ylim(lower, upper)
         # Labelled at its near end, in the open space above the noise.
         ax.annotate(
-            "differential signal", xy=(ranges[0], signal[0]),
+            f"differential signal (M = {ECHO_M_TRUE:.3f})", xy=(ranges[0], signal[0]),
             xytext=(8, 0), textcoords="offset points",
             ha="left", va="center", color=colors.ink,
         )
         ax.annotate(
-            "noise of one observation", xy=(ax.get_xlim()[1], ECHO_NOISE_STD),
+            "one contrast’s noise s.d.", xy=(ax.get_xlim()[1], ECHO_NOISE_STD),
             xytext=(-2, 3), textcoords="offset points",
             ha="right", va="bottom", color=colors.threshold,
         )
@@ -201,20 +227,19 @@ These are the range study's runs: the mass placed at each of the study's
 ranges, and the whole experiment repeated at each with different random
 seeds. They describe this setup, not a general success rate;
 [Reproducibility](../reproduce/reproducibility.qmd#sec-figures) describes the
-settings and how they were fixed before these seeds were run. The figure sets each
-run's errors against the spread the filter claims for itself, which shows
-whether the two grow together, not by itself whether the filter is
-calibrated.
+settings and how they were fixed before these seeds were run. The figure
+compares each range's median error with its median claimed spread, not each
+individual run's error with its own spread.
 
 ```{python}
 #| code-fold: true
 #| renderings: [light, dark]
 #| fig-cap:
-#|   - "Resolution against range, twelve runs at each of six ranges. Top: position error; bottom: mass error. Dots are individual runs and circles their median; squares are the filter's claimed spread, the median posterior standard deviation (for position, the three coordinates' standard deviations combined in quadrature); dashed lines are the pass limits. The counts along the top are the runs within both limits. Errors are set against the claimed spread, which is not by itself a test of calibration."
-#|   - "Resolution against range, twelve runs at each of six ranges. Top: position error; bottom: mass error. Dots are individual runs and circles their median; squares are the filter's claimed spread, the median posterior standard deviation (for position, the three coordinates' standard deviations combined in quadrature); dashed lines are the pass limits. The counts along the top are the runs within both limits. Errors are set against the claimed spread, which is not by itself a test of calibration."
+#|   - "Resolution against range, twelve runs at each of six ranges, on a logarithmic range axis in circumradii. Top: position error; bottom: mass error, both in model units. Dots are individual runs and circles their median; squares are the filter's claimed spread, the median posterior standard deviation (for position, the three coordinates' standard deviations combined in quadrature); dashed lines are the pass limits. The counts along the top are the runs within both limits."
+#|   - "Resolution against range, twelve runs at each of six ranges, on a logarithmic range axis in circumradii. Top: position error; bottom: mass error, both in model units. Dots are individual runs and circles their median; squares are the filter's claimed spread, the median posterior standard deviation (for position, the three coordinates' standard deviations combined in quadrature); dashed lines are the pass limits. The counts along the top are the runs within both limits."
 #| fig-alt:
-#|   - "Two stacked panels sharing a range axis in circumradii, position error above and mass error below, each on a logarithmic scale. Dots are individual runs. At each range a circle marks the median error and a square the median posterior standard deviation, each series joined by a line. A dashed line in each panel marks the pass limit, and counts along the top give the runs within both limits."
-#|   - "Two stacked panels sharing a range axis in circumradii, position error above and mass error below, each on a logarithmic scale. Dots are individual runs. At each range a circle marks the median error and a square the median posterior standard deviation, each series joined by a line. A dashed line in each panel marks the pass limit, and counts along the top give the runs within both limits."
+#|   - "Two stacked panels sharing a logarithmic range axis in circumradii, position error above and mass error below, each in model units on a logarithmic scale. Dots are individual runs. At each range a circle marks the median error and a square the median posterior standard deviation, each series joined by a line. A dashed line in each panel marks the pass limit, and counts along the top give the runs within both limits."
+#|   - "Two stacked panels sharing a logarithmic range axis in circumradii, position error above and mass error below, each in model units on a logarithmic scale. Dots are individual runs. At each range a circle marks the median error and a square the median posterior standard deviation, each series joined by a line. A dashed line in each panel marks the pass limit, and counts along the top give the runs within both limits."
 import json
 from pathlib import Path
 
@@ -228,7 +253,63 @@ for theme in THEMES:
         show(fig)
 ```
 
-`{python} lost_sentence(study)`
+`{python} range_spread_sentence(study)`
+
+```{python}
+#| code-fold: true
+#| renderings: [light, dark]
+#| fig-cap:
+#|   - "Each run's error against its own claimed spread, the posterior standard deviation, in model units. Left: position; right: mass. Top: every run of the range study on logarithmic axes, with nearer ranges as circles, the second-farthest range as squares and the farthest as diamonds; the dashed line marks error equal to spread, and the dotted box marks the region the lower panels enlarge. Bottom: on linear axes, only the squares and diamonds, the runs at the two farthest ranges; the nearer-range circles that fall inside the box are left out."
+#|   - "Each run's error against its own claimed spread, the posterior standard deviation, in model units. Left: position; right: mass. Top: every run of the range study on logarithmic axes, with nearer ranges as circles, the second-farthest range as squares and the farthest as diamonds; the dashed line marks error equal to spread, and the dotted box marks the region the lower panels enlarge. Bottom: on linear axes, only the squares and diamonds, the runs at the two farthest ranges; the nearer-range circles that fall inside the box are left out."
+#| fig-alt:
+#|   - "Four scatter panels in two rows, position on the left and mass on the right, each plotting a run's error against its claimed spread. The top panels show every run on logarithmic axes: circles for nearer ranges, squares for the second-farthest range and diamonds for the farthest, a dashed line where error equals spread, and a dotted box around the farthest runs. The bottom panels enlarge that box on linear axes and repeat only the squares and diamonds."
+#|   - "Four scatter panels in two rows, position on the left and mass on the right, each plotting a run's error against its claimed spread. The top panels show every run on logarithmic axes: circles for nearer ranges, squares for the second-farthest range and diamonds for the farthest, a dashed line where error equals spread, and a dotted box around the farthest runs. The bottom panels enlarge that box on linear axes and repeat only the squares and diamonds."
+for theme in THEMES:
+    with style(theme) as colors:
+        fig = paired_spread_figure(study, colors)
+        show(fig)
+```
+
+`{python} paired_spread_sentence(study)`
+
+When a weak-signal estimate presses against the search box or mass limit,
+those bounds can cut off the outer tail of the filter's cloud and narrow its
+claimed spread.
+
+Because the range study tests a single mass and direction, we also check the
+filter's uncertainty intervals across the randomized population study
+([Reproducibility](../reproduce/reproducibility.qmd#sec-population-uncertainty)).
+For each case, the final cloud gives a central 95% interval for distance and
+one for mass. The figure plots the share of cases in each band covering the
+truth; each vertical bar shows the sampling uncertainty (a 95% Wilson
+interval) in that band's share, not the filter's own error bar.
+
+```{python}
+#| code-fold: true
+#| renderings: [light, dark]
+#| fig-cap:
+#|   - "Share of the population study's cases in each range band whose central 95% interval from the final cloud covered the true value: circles for distance, diamonds for mass, set slightly left and right of each band's centre so they do not overlap. Each vertical bar is a pointwise 95% Wilson interval for that share, the sampling uncertainty of the band's rate, not the filter's own error bar. The dashed line marks the nominal 95%."
+#|   - "Share of the population study's cases in each range band whose central 95% interval from the final cloud covered the true value: circles for distance, diamonds for mass, set slightly left and right of each band's centre so they do not overlap. Each vertical bar is a pointwise 95% Wilson interval for that share, the sampling uncertainty of the band's rate, not the filter's own error bar. The dashed line marks the nominal 95%."
+#| fig-alt:
+#|   - "Dot plot across six range bands on a logarithmic axis in head circumradii, with the vertical axis giving the share of cases inside the 95% interval. In each band a circle gives the share covering the true distance and a diamond the share covering the true mass, each with a vertical Wilson interval bar, set slightly apart. A dashed horizontal line marks the nominal 95%."
+#|   - "Dot plot across six range bands on a logarithmic axis in head circumradii, with the vertical axis giving the share of cases inside the 95% interval. In each band a circle gives the share covering the true distance and a diamond the share covering the true mass, each with a vertical Wilson interval bar, set slightly apart. A dashed horizontal line marks the nominal 95%."
+for theme in THEMES:
+    with style(theme) as colors:
+        fig = coverage_figure(diagnostic, colors)
+        show(fig)
+```
+
+`{python} coverage_summary_sentence(diagnostic)`
+
+`{python} coverage_mass_split_sentence(diagnostic, manifest)`
+
+The study draws masses from a narrower, lighter population than the filter's
+wide search prior, so weak-signal intervals can lean outward away from
+lighter truths while covering truths near the outer prior region. Under the
+assumed model, exact Bayesian 95% intervals cover the truth 95% of the time
+on average when the truths come from the filter's own prior. That average
+need not hold in each distance band or in this study's different population.
+A finite particle cloud adds another source of error.
 
 Two facts bear on the mass check.
 `{python} range_mass_sentence(study)`
@@ -244,6 +325,8 @@ on the weaker curvature and on the prior. The population study gives one
 sample result for this setup.
 `{python} reach_verdict_sentence(population)` It comes with its conditions
 attached: this noise level, this prior, this particle budget, this pass rule.
+
+`{python} uncertainty_verdict_sentence(study, diagnostic)`
 
 ## Coda: could she feel the Sun?
 

@@ -2,16 +2,20 @@
 
 import importlib.util
 import json
+import math
 import re
 import subprocess
 from hashlib import sha256
 from pathlib import Path
 from statistics import median
 
+import numpy as np
 import pytest
+from scipy.stats import chi2, norm, pearsonr, spearmanr
 
 from clocks import _blob_figures
 from clocks._demos import demo_model_comparison
+from clocks._echo_study import error_spread_correlations, load_study
 from clocks._impersonator import LIGHT_MASS, SIXTH_CLOCK
 from clocks._model_study import (
     MAIN_PARTICLES,
@@ -21,6 +25,8 @@ from clocks._model_study import (
     TENFOLD_PARTICLES,
     TENFOLD_SEEDS,
 )
+from clocks._population_study import read_population_study
+from clocks._reliability import load_manifest
 from clocks._replay import DEMOS, load_replay
 
 ROOT = Path(__file__).parents[1]
@@ -59,6 +65,13 @@ RETIRED_VISUALS = {
 ECHO_CERT_SOURCE_HASH = (
     "a4c6b1b7c3c2fce273aaa19f01289e6ca34de2ed8d633f827e798e1af4f47941"
 )
+POPULATION_RELEASE_HASH = (
+    "3fd9836a84ad396ce4e4527c743ca52a14c5cc21375643227c80cc6d2468a87b"
+)
+POPULATION_UNCERTAINTY_HASH = (
+    "082fe2987bca412fa595973bec88c76b316a3332635da3ce7d8cd90325c0078d"
+)
+UNCERTAINTY_GENERATING_REVISION = "83d50cc7dd902ea3aa8b22f61786cf4cf1dc3c55"
 
 
 def test_certified_range_json_matches_raw_hash_and_tracked_records() -> None:
@@ -78,6 +91,16 @@ def test_certified_range_json_matches_raw_hash_and_tracked_records() -> None:
         "format": "schema_v1",
         "sha256": ECHO_CERT_SOURCE_HASH,
     }
+
+
+def test_population_release_is_the_pinned_file() -> None:
+    shipped_bytes = (ASSETS / "echolocation_population_study.json").read_bytes()
+    assert sha256(shipped_bytes).hexdigest() == POPULATION_RELEASE_HASH
+
+
+def test_uncertainty_diagnostic_is_the_pinned_file() -> None:
+    shipped_bytes = (ASSETS / "echolocation_population_uncertainty.json").read_bytes()
+    assert sha256(shipped_bytes).hexdigest() == POPULATION_UNCERTAINTY_HASH
 
 
 def _certified_range_summary() -> tuple[str, str, str]:
@@ -337,6 +360,12 @@ def test_range_study_provenance_names_its_source() -> None:
 # nothing here decides what a reader is shown.
 SITE_YML_ITEM = "- [`site.yml`]"
 REPLAY_DATA = "**Replay data.**"
+RANGE_STUDY_RECORDS = (
+    "The figure is drawn when the site is built, from the certified block-400"
+)
+UNCERTAINTY_DIAGNOSTIC_HEADING = (
+    "### Echolocation population uncertainty diagnostic {#sec-population-uncertainty}"
+)
 
 
 def _source_block(page: str, start: str) -> str:
@@ -386,14 +415,15 @@ def _deploy_item() -> str:
         "and redeploys this site, "
         "so every figure and animation is redrawn at deploy time: the "
         f"{_NUMBER_WORDS[len(clips)]} "
-        "animations and the density, range-study, population-study and "
-        "direction-and-distance figures from committed data files; the figures "
+        "animations and the density, range-study, paired-spread, "
+        "population-study, direction-and-distance and population-coverage "
+        "figures from committed data files; the figures "
         "on One Clock Is Not Enough and The Search, the ridge figure on Point or "
         "Blob? and the label-switching figure on Two Hidden Masses from the "
         "committed replay archives; the figure on Where to Put the Clocks and "
-        "the twin-profile figure on Point or Blob? from a committed replay "
-        "archive and the library; and the rest by running the model again from "
-        "source."
+        "the twin-profile and point-comparison figures on Point or Blob? from a "
+        "committed replay archive and the library; and the rest by running the "
+        "model again from source."
     )
 
 
@@ -446,13 +476,13 @@ DEPLOY_SOURCE_COUNTS = {
     "story/one-clock-is-not-enough.html": (0, 1, 0, 0),
     "story/the-search.html": (0, 2, 0, 0),
     "story/where-to-put-the-clocks.html": (0, 0, 1, 0),
-    # density; ridge; twin profiles; the spreading plot
-    "story/point-or-blob.html": (1, 1, 1, 1),
+    # density; ridge; twin profiles and point comparison; the spreading plot
+    "story/point-or-blob.html": (1, 1, 2, 1),
     "story/two-hidden-masses.html": (0, 1, 0, 1),  # labels; superposition
     # the two study plots; the impersonator
     "story/how-many-masses.html": (0, 0, 0, 3),
-    # direction and distance, and the range study; the signal plot
-    "story/gravitational-echolocation.html": (2, 0, 0, 1),
+    # direction and distance, range study, paired spread, coverage; the signal plot
+    "story/gravitational-echolocation.html": (4, 0, 0, 1),
     "method/the-particle-filter.html": (0, 0, 0, 1),
     "reproduce/reproducibility.html": (1, 0, 0, 0),  # the population study
 }
@@ -466,14 +496,14 @@ def test_deploy_source_counts_add_up_to_each_pages_plots() -> None:
     to see what it loads, and two plots of one page changing places between
     sources leave every count as it was. Which archive reaches which plot is
     pinned by the cell pins of tests/test_site_figure_style.py. The totals
-    are the figures the bullet names under each source: four from data files,
+    are the figures the bullet names under each source: six from data files,
     five from the replay archives (One Clock Is Not Enough has one and The
-    Search two), two from an archive and the library, and the rest.
+    Search two), three from an archive and the library, and the rest.
     """
     counts = DEPLOY_SOURCE_COUNTS
     assert {page: sum(row) for page, row in counts.items()} == _listed_plots()
     totals = tuple(sum(column) for column in zip(*counts.values(), strict=True))
-    assert totals == (4, 5, 2, 8)
+    assert totals == (6, 5, 3, 8)
 
 
 REPLAY_DATA_ENDING = (
@@ -492,10 +522,33 @@ REPLAY_DATA_ENDING = (
     "[Point or Blob?](../story/point-or-blob.qmd) computes noise-free rates "
     "by quadrature at the `demo_density` archive's clocks, for its truth and "
     "for a twin profile set in the library (`TWIN_PROFILE` in "
-    "`src/clocks/_blob_figures.py`); the ridge figure there draws that "
-    "archive's final cloud. The label-switching figure on "
-    "[Two Hidden Masses](../story/two-hidden-masses.qmd) draws the "
+    "`src/clocks/_blob_figures.py`); the point-comparison figure there fits "
+    "one point mass to the same true rates by least squares with an analytic "
+    "Jacobian (`fit_point_impostor` in the same file), with no inference run: "
+    "it lands at x = 1.4989 with M = 0.05099, against the blob's total mass "
+    "of 0.05013, and its largest one-clock gap is 0.488 noise standard "
+    "deviations at x = 6, against 0.522 for the fixed Gaussian; the ridge "
+    "figure there draws that archive's final cloud. The label-switching "
+    "figure on [Two Hidden Masses](../story/two-hidden-masses.qmd) draws the "
     "`demo_multi_mass` archive's final cloud and its reflection."
+)
+
+
+UNCERTAINTY_DIAGNOSTIC_START = "The four-file population release above is unchanged,"
+UNCERTAINTY_DIAGNOSTIC = (
+    "The four-file population release above is unchanged, and it stored no "
+    "spreads, intervals or clouds. The coverage figure and sentences on "
+    "Gravitational Echolocation come from a separate post-release diagnostic, "
+    "`assets/echolocation_population_uncertainty.json`, which reran the same "
+    "384 cases of the same manifest and recorded, for each case, the final "
+    "cloud's standard deviations, its central 95% intervals for distance and "
+    "for each coordinate and the mass, whether each interval covered the "
+    "truth, and its effective sample size and number of distinct particles. "
+    "On the recording machine its posterior means matched the release's "
+    "exactly; that is a consistency check, not proof that the original clouds "
+    "were identical. CI checks the file's SHA-256, its match to the release's "
+    "means, its interval bounds and its coverage flags, without rerunning "
+    "inference on Linux, where cross-platform drift is unmeasured."
 )
 
 
@@ -517,6 +570,7 @@ def test_replay_data_paragraph_names_the_story_page_figures() -> None:
     _check_replay_data(raw)
     assert (ROOT / "src/clocks/_blob_figures.py").is_file()
     assert isinstance(_blob_figures.TWIN_PROFILE, tuple)
+    assert callable(_blob_figures.fit_point_impostor)
     assert "smaller example in an executed cell" not in page
     assert "exact posterior" not in page
 
@@ -544,6 +598,177 @@ def test_the_replay_data_passage_is_pinned_whole(
     edited = _edited(_reproducibility_page(), (old, new))
     with pytest.raises(AssertionError, match=re.escape(message)):
         _check_replay_data(edited)
+
+
+def _signed_corr(value: float) -> str:
+    if value < 0:
+        return f"\u2212{abs(value):.3f}"
+    return f"+{value:.3f}"
+
+
+def test_replay_data_point_numbers_are_the_fits() -> None:
+    replay = load_replay(ASSETS / "replays/demo_density.npz")
+    impostor = _blob_figures.fit_point_impostor(replay)
+    point_index = int(np.argmax(np.abs(impostor.point_gaps)))
+    max_point_gap = float(abs(impostor.point_gaps[point_index]))
+    point_clock = float(impostor.clock_x[point_index])
+    max_twin_gap = float(np.max(np.abs(impostor.twin_gaps)))
+    expected = (
+        "the point-comparison figure there fits one point mass to the same true "
+        "rates by least squares with an analytic Jacobian (`fit_point_impostor` "
+        f"in the same file), with no inference run: it lands at "
+        f"x = {impostor.position:.4f} with M = {impostor.mass:.5f}, against the "
+        f"blob's total mass of {impostor.truth_mass:.5f}, and its largest "
+        f"one-clock gap is {max_point_gap:.3f} noise standard deviations at "
+        f"x = {point_clock:g}, against {max_twin_gap:.3f} for the fixed Gaussian;"
+    )
+    assert expected in _source_block(_reproducibility_page(), REPLAY_DATA)
+
+
+def test_range_study_correlations_are_the_records() -> None:
+    study = load_study(ASSETS / "echolocation_range_study.json")
+    ranges = study["ranges"]
+    far_near, farthest = ranges[-2], ranges[-1]
+    all_pos, all_mass = error_spread_correlations(study)
+    far_near_pos, far_near_mass = error_spread_correlations(study, far_near)
+    farthest_pos, farthest_mass = error_spread_correlations(study, farthest)
+    gaussian_1d = float(norm.ppf(0.75))
+    gaussian_3d = math.sqrt(float(chi2.ppf(0.5, 3)) / 3.0)
+    expected = (
+        "The paired-spread figure on the echolocation page draws the same "
+        "records, each run's error against its own posterior standard "
+        "deviation. The Spearman rank correlation between error and spread is "
+        f"{_signed_corr(all_pos)} for position and {_signed_corr(all_mass)} for "
+        f"mass across all {len(study['results'])} runs, "
+        f"{_signed_corr(far_near_pos)} and {_signed_corr(far_near_mass)} at "
+        f"{far_near:.1f} circumradii, and {_signed_corr(farthest_pos)} and "
+        f"{_signed_corr(farthest_mass)} at {farthest:.1f}. For reference, a "
+        "centred Gaussian error that matched its claimed spread would have a "
+        f"median error-to-standard-deviation ratio of {gaussian_1d:.4f} in one "
+        f"dimension, and of {gaussian_3d:.4f} for three independent coordinates "
+        "of equal variance measured against their combined standard deviation."
+    )
+    assert expected in _source_block(_reproducibility_page(), RANGE_STUDY_RECORDS)
+
+
+def _uncertainty_diagnostic_section(page: str) -> str:
+    assert page.splitlines().count(UNCERTAINTY_DIAGNOSTIC_HEADING) == 1
+    return page.split(UNCERTAINTY_DIAGNOSTIC_HEADING, 1)[1].split(
+        "\n## Locked Python dependencies", 1
+    )[0]
+
+
+def _check_uncertainty_diagnostic(page: str) -> None:
+    paragraph = _source_block(page, UNCERTAINTY_DIAGNOSTIC_START)
+    assert paragraph == UNCERTAINTY_DIAGNOSTIC, (
+        f"the uncertainty diagnostic paragraph is {paragraph!r}"
+    )
+
+
+def test_uncertainty_diagnostic_section_is_pinned() -> None:
+    raw = _reproducibility_page()
+    _check_uncertainty_diagnostic(raw)
+    section = _uncertainty_diagnostic_section(raw)
+    flat = " ".join(section.split())
+    assert (
+        "From a clean checkout with the diagnostic committed, run the command "
+        "below, replacing `<path>` with a new output path outside the "
+        "repository; add `--cases` with comma-separated case ids to rerun "
+        "others."
+    ) in flat
+    assert (
+        "```sh\n"
+        "OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 "
+        "VECLIB_MAXIMUM_THREADS=1 \\\n"
+        "  uv run --locked scripts/run_echolocation_uncertainty_diagnostic.py "
+        'reproduce --output "<path>"\n'
+        "```"
+    ) in section
+    assert (
+        "[Pull request #40](https://github.com/jbwhit/clocks/pull/40) records "
+        "the recording run, the independent comparison and the reproductions."
+    ) in flat
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        (
+            "drift is unmeasured.",
+            "drift is zero.",
+            "the uncertainty diagnostic paragraph is ",
+        ),
+        (
+            "drift is unmeasured.\n",
+            "drift is unmeasured. The clouds match.\n",
+            "the uncertainty diagnostic paragraph is ",
+        ),
+        (
+            UNCERTAINTY_DIAGNOSTIC_START,
+            "The release above is unchanged,",
+            "0 blocks start ",
+        ),
+    ],
+    ids=["a_changed_clause", "a_sentence_after_it", "no_paragraph"],
+)
+def test_the_uncertainty_diagnostic_passage_is_pinned_whole(
+    old: str, new: str, message: str
+) -> None:
+    edited = _edited(_reproducibility_page(), (old, new))
+    with pytest.raises(AssertionError, match=re.escape(message)):
+        _check_uncertainty_diagnostic(edited)
+
+
+def test_far_band_correlations_are_the_releases() -> None:
+    manifest = load_manifest(ASSETS / "echolocation_population_manifest.json")
+    study = read_population_study(
+        ASSETS / "echolocation_population_study.json", manifest
+    )
+    farthest_index = max(case.stratum_index for case in study.cases)
+    band = [case for case in study.cases if case.stratum_index == farthest_index]
+    true_r = np.array(
+        [np.linalg.norm(case.truth_position) for case in band], dtype=np.float64
+    )
+    est_r = np.array([np.linalg.norm(case.mean[:3]) for case in band], dtype=np.float64)
+    pearson = float(pearsonr(est_r, true_r).statistic)
+    spearman = float(spearmanr(est_r, true_r).statistic)
+    expected = (
+        "From the release's posterior means, in the farthest band the "
+        "correlations between estimated and true distance across its "
+        f"{len(band)} cases are weak: "
+        f"{_signed_corr(pearson)} (Pearson) and "
+        f"{_signed_corr(spearman)} (Spearman)."
+    )
+    section = _uncertainty_diagnostic_section(_reproducibility_page())
+    paragraphs = [
+        " ".join(block.split()) for block in re.split(r"\n[ \t]*\n", section.strip())
+    ]
+    assert expected in paragraphs
+
+
+def test_uncertainty_reproduce_parser_has_output_and_cases() -> None:
+    script = ROOT / "scripts" / "run_echolocation_uncertainty_diagnostic.py"
+    spec = importlib.util.spec_from_file_location(
+        "run_echolocation_uncertainty_diagnostic_parser_check", script
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    parsed_default = module._parse_args(["reproduce", "--output", "<path>"])
+    assert parsed_default.name == "reproduce"
+    assert parsed_default.output == "<path>"
+    assert parsed_default.cases is None
+
+    parsed_cases = module._parse_args(
+        ["reproduce", "--output", "<path>", "--cases", "case-a,case-b"]
+    )
+    assert parsed_cases.output == "<path>"
+    assert parsed_cases.cases == "case-a,case-b"
+
+    with pytest.raises(SystemExit) as missing_output:
+        module._parse_args(["reproduce"])
+    assert missing_output.value.code != 0
 
 
 # The keys Reproducibility's front matter may set. Any other can change what

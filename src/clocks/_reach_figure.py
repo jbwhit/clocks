@@ -8,10 +8,11 @@ from typing import TYPE_CHECKING, NamedTuple, cast
 
 import numpy as np
 from numpy.typing import NDArray
+from scipy.stats import pearsonr, spearmanr
 
 from clocks._population_study import PopulationStudy, stratum_summary
 from clocks._reliability import RELIABILITY_RANGE_STRATUM_EDGES
-from clocks._scenarios import ECHO_R_HEAD, build_head_lattice
+from clocks._scenarios import ECHO_MASS_RANGE, ECHO_R_HEAD, build_head_lattice
 
 if TYPE_CHECKING:
     from matplotlib.figure import Figure
@@ -31,7 +32,7 @@ class CaseErrors(NamedTuple):
 
 
 class BandErrors(NamedTuple):
-    """A band's edges, counts, and (q25, median, q75) for each error."""
+    """A band's edges, counts, error quartiles (q25, median, q75), and Wilson bounds."""
 
     lower: float
     upper: float
@@ -39,6 +40,8 @@ class BandErrors(NamedTuple):
     successes: int
     direction: tuple[float, float, float]
     distance: tuple[float, float, float]
+    wilson_lower: float
+    wilson_upper: float
 
 
 class _ZeroPosition(ValueError):
@@ -50,7 +53,7 @@ class _ZeroPosition(ValueError):
 def angle_and_distance_error(
     truth: NDArray, estimate: NDArray
 ) -> tuple[NDArray, NDArray]:
-    """Return the angle in degrees and the relative radial error for each row."""
+    """Return the angle in degrees and the signed relative radial error for each row."""
     truth = np.asarray(truth, dtype=np.float64)
     estimate = np.asarray(estimate, dtype=np.float64)
     true_norm = np.linalg.norm(truth, axis=1)
@@ -62,7 +65,7 @@ def angle_and_distance_error(
     cross_norm = np.linalg.norm(np.cross(truth, estimate), axis=1)
     dot = np.sum(truth * estimate, axis=1)
     direction = np.degrees(np.arctan2(cross_norm, dot))
-    distance = np.abs(estimate_norm - true_norm) / true_norm
+    distance = (estimate_norm - true_norm) / true_norm
     return direction, distance
 
 
@@ -101,6 +104,8 @@ def _band_errors(study: PopulationStudy, errors: CaseErrors) -> tuple[BandErrors
                 successes=summary.successes,
                 direction=_quartiles(errors.direction_deg[members]),
                 distance=_quartiles(errors.distance_error[members]),
+                wilson_lower=summary.wilson_lower,
+                wilson_upper=summary.wilson_upper,
             )
         )
     return tuple(bands)
@@ -117,6 +122,14 @@ def reach_figure(study: PopulationStudy, colors: Palette) -> Figure:
     from matplotlib.ticker import NullLocator
 
     errors = case_errors(study)
+    nonpositive = np.flatnonzero(~(errors.direction_deg > 0.0))
+    if nonpositive.size:
+        index = int(nonpositive[0])
+        case_id = study.cases[index].case_id
+        raise ValueError(
+            f"direction error must be positive on a log axis: case {case_id} "
+            f"has {float(errors.direction_deg[index])!r}"
+        )
     bands = _band_errors(study, errors)
     edges = RELIABILITY_RANGE_STRATUM_EDGES
     fig, (direction, distance) = plt.subplots(2, 1, figsize=REACH_SIZE, sharex=True)
@@ -159,8 +172,17 @@ def reach_figure(study: PopulationStudy, colors: Palette) -> Figure:
                 zorder=4,
                 gid=f"{name}-median-{i}",
             )
-        peak = float(values.max()) or 1.0
-        ax.set_ylim(-0.02 * peak, 1.08 * peak)
+
+    direction.set_yscale("log")
+    dir_lo = float(errors.direction_deg.min())
+    dir_hi = float(errors.direction_deg.max())
+    direction.set_ylim(dir_lo / 1.4, dir_hi * 1.4)
+
+    distance.axhline(0.0, color=colors.threshold, linestyle="--", gid="zero-distance")
+    dist_lo = min(0.0, float(errors.distance_error.min()))
+    dist_hi = max(0.0, float(errors.distance_error.max()))
+    span = (dist_hi - dist_lo) or 1.0
+    distance.set_ylim(dist_lo - 0.06 * span, dist_hi + 0.08 * span)
 
     distance.set_xscale("log")
     distance.set_xlim(edges[0], edges[-1])
@@ -168,7 +190,7 @@ def reach_figure(study: PopulationStudy, colors: Palette) -> Figure:
     distance.set_xticks(list(edges), [f"{edge:.2f}" for edge in edges])
     distance.set_xlabel("range (head circumradii)")
     direction.set_ylabel("direction error (degrees)")
-    distance.set_ylabel("distance error (fraction of true distance)")
+    distance.set_ylabel("signed distance error (fraction of true)")
     return fig
 
 
@@ -229,20 +251,139 @@ def direction_sentence(study: PopulationStudy) -> str:
     )
 
 
+def _signed_percent(fraction: float) -> str:
+    """Round ``100 * fraction`` to an integer and sign it with ``+`` or ``−``."""
+    percent = round(100 * fraction)
+    if percent > 0:
+        return f"+{percent}"
+    if percent < 0:
+        return f"−{-percent}"
+    return "0"
+
+
 def distance_sentence(study: PopulationStudy) -> str:
-    """State the relative radial-error median and middle half of each band."""
+    """State the signed relative radial-error median and middle half of each band."""
     bands = "; ".join(
-        f"{100 * median:.0f}% ({100 * q25:.0f}–{100 * q75:.0f}%)"
+        f"{_signed_percent(median)}% "
+        f"({_signed_percent(q25)} to {_signed_percent(q75)}%)"
         for q25, median, q75 in (b.distance for b in band_errors(study))
     )
     return (
-        "Median error in the estimated distance, as a share of the true distance, "
-        f"nearest band first, with the middle half of cases in brackets: {bands}."
+        "Median signed distance error, as a share of the true distance (positive "
+        "means too far), nearest band first, with the middle half in brackets: "
+        f"{bands}."
+    )
+
+
+def saturation_sentence(study: PopulationStudy) -> str:
+    """Explain why a smaller far-band percentage error need not mean better sensing."""
+    b4_cases = [case for case in study.cases if case.stratum_index == 4]
+    b5_cases = [case for case in study.cases if case.stratum_index == 5]
+    if not b4_cases or not b5_cases:
+        raise ValueError(
+            f"Bands 4 and 5 must both be non-empty, got {len(b4_cases)} and "
+            f"{len(b5_cases)} cases"
+        )
+
+    errors = case_errors(study)
+    b4_mask = errors.stratum == 4
+    b5_mask = errors.stratum == 5
+    err_b4 = errors.distance_error[b4_mask]
+    err_b5 = errors.distance_error[b5_mask]
+
+    truth = np.array([case.truth_position for case in study.cases], dtype=np.float64)
+    estimate = np.array([case.mean[:3] for case in study.cases], dtype=np.float64)
+    true_r = np.linalg.norm(truth, axis=1) / ECHO_R_HEAD
+    est_r = np.linalg.norm(estimate, axis=1) / ECHO_R_HEAD
+
+    true_r_b4, est_r_b4 = true_r[b4_mask], est_r[b4_mask]
+    true_r_b5, est_r_b5 = true_r[b5_mask], est_r[b5_mask]
+
+    n_b4, n_b5 = len(true_r_b4), len(true_r_b5)
+    over_b4 = int(np.sum(est_r_b4 > true_r_b4))
+    over_b5 = int(np.sum(est_r_b5 > true_r_b5))
+    if not (over_b4 > n_b4 / 2):
+        raise ValueError(
+            f"Band 4 did not overestimate a majority of cases: {over_b4} of {n_b4}"
+        )
+    if not (over_b5 > n_b5 / 2):
+        raise ValueError(
+            f"Band 5 did not overestimate a majority of cases: {over_b5} of {n_b5}"
+        )
+
+    med_err_b4 = float(np.median(err_b4))
+    med_err_b5 = float(np.median(err_b5))
+    if not (0.0 < med_err_b5 < med_err_b4):
+        raise ValueError(
+            "Band 5 median signed distance error is not strictly between 0 and "
+            f"Band 4's: {med_err_b5!r} vs {med_err_b4!r}"
+        )
+
+    med_est_b4 = float(np.median(est_r_b4))
+    r_far = float(np.median(est_r_b5))
+    if not (r_far > med_est_b4):
+        raise ValueError(
+            "Band 5 median estimated radius does not exceed Band 4's: "
+            f"{r_far!r} vs {med_est_b4!r}"
+        )
+
+    med_true_b4 = float(np.median(true_r_b4))
+    med_true_b5 = float(np.median(true_r_b5))
+    if not (med_true_b4 < med_true_b5):
+        raise ValueError(
+            "Band 5 median true radius does not exceed Band 4's: "
+            f"{med_true_b5!r} vs {med_true_b4!r}"
+        )
+    if not (med_true_b5 < r_far):
+        raise ValueError(
+            f"Band 5 median true radius is not below r_far: {med_true_b5!r} vs "
+            f"{r_far!r}"
+        )
+
+    const_err_b4 = float(np.median((r_far - true_r_b4) / true_r_b4))
+    const_err_b5 = float(np.median((r_far - true_r_b5) / true_r_b5))
+    if not (0.0 < const_err_b5 < const_err_b4):
+        raise ValueError(
+            "Band 5 constant-distance error is not strictly between 0 and "
+            f"Band 4's: {const_err_b5!r} vs {const_err_b4!r}"
+        )
+
+    if true_r_b5.size < 2 or float(np.ptp(true_r_b5)) == 0.0:
+        raise ValueError("Band 5 true radii have zero variance")
+
+    if float(np.ptp(est_r_b5)) == 0.0:
+        pearson = 0.0
+        spearman = 0.0
+    else:
+        pearson = float(pearsonr(true_r_b5, est_r_b5).statistic)
+        spearman = float(spearmanr(true_r_b5, est_r_b5).statistic)
+        if not (math.isfinite(pearson) and math.isfinite(spearman)):
+            raise ValueError(
+                f"Band 5 estimated-vs-true radius correlation is not finite: "
+                f"pearson={pearson!r}, spearman={spearman!r}"
+            )
+    if not (abs(pearson) < 0.5 and abs(spearman) < 0.5):
+        raise ValueError(
+            f"Band 5 estimates track true distance too closely: "
+            f"pearson={pearson:.3f}, spearman={spearman:.3f}"
+        )
+
+    return (
+        "A smaller percentage error in the farthest band need not mean better "
+        "range sensing. In the two farthest bands, the filter placed the mass "
+        f"too far out in {over_b4 + over_b5} of {n_b4 + n_b5} cases. Its median "
+        f"estimates were {med_est_b4:.2f} and {r_far:.2f} head circumradii. "
+        f"Even a fixed guess of {r_far:.2f} head circumradii for every case in "
+        "both bands would also show a drop: its median error falls from "
+        f"{_signed_percent(const_err_b4)}% in the second-farthest band to "
+        f"{_signed_percent(const_err_b5)}% in the farthest. "
+        "The median true distance in the farthest band is closer to that guess."
     )
 
 
 def reach_verdict_sentence(study: PopulationStudy) -> str:
-    """State the farthest majority band and the largest direction-error median."""
+    """State the farthest majority band, its Wilson interval, and the largest
+    direction-error median."""
     bands = band_errors(study)
     farthest = next((b for b in reversed(bands) if 2 * b.successes > b.n), None)
     if farthest is None:
@@ -251,18 +392,26 @@ def reach_verdict_sentence(study: PopulationStudy) -> str:
             f"no range band has a majority of cases passing: {counts} passed"
         )
     largest = max(b.direction[1] for b in bands)
+    rate = farthest.successes / farthest.n
+    open_clause = (
+        ", leaving it open whether the true rate beats half"
+        if farthest.wilson_lower <= 0.5 <= farthest.wilson_upper
+        else ""
+    )
     return (
-        "In this sample, the farthest band in which most cases passed was "
-        f"{farthest.lower:.2f} to {farthest.upper:.2f} head circumradii, where "
-        f"{farthest.successes} of {farthest.n} passed, and the largest median "
-        f"direction error in any band was {largest:.1f}°."
+        "In this sample, the farthest band where most cases passed was "
+        f"{farthest.lower:.2f} to {farthest.upper:.2f} head circumradii: "
+        f"{farthest.successes} of {farthest.n} passed ({100 * rate:.0f}%; "
+        f"95% Wilson interval {100 * farthest.wilson_lower:.0f}% to "
+        f"{100 * farthest.wilson_upper:.0f}%){open_clause}. "
+        f"The largest median direction error was {largest:.1f}°."
     )
 
 
 def population_mass_sentence(
     study: PopulationStudy, manifest: Mapping[str, object]
 ) -> str:
-    """State what the mass threshold and the observed failures imply here."""
+    """State the study-bound and prior-midpoint mass baselines and pass rule."""
     population = cast(Mapping[str, object], manifest["population"])
     mass = cast(Mapping[str, object], population["mass"])
     lo, hi = cast(tuple[float, float], mass["bounds"])
@@ -273,25 +422,35 @@ def population_mass_sentence(
             f"the midpoint mass guess {guess!r} fails at a population bound: it "
             f"is more than the mass tolerance {m!r} from one of {lo!r} and {hi!r}"
         )
-    rejected = [case for case in study.cases if case.mass_error > m]
-    for case in rejected:
-        if case.position_error <= p:
+    for case in study.cases:
+        if not (abs(guess - case.mass) <= m):
+            raise ValueError(
+                f"the midpoint mass guess {guess!r} fails case {case.case_id}: "
+                f"|{guess!r} - {case.mass!r}| = {abs(guess - case.mass)!r} "
+                f"exceeds mass tolerance {m!r}"
+            )
+    for case in study.cases:
+        if case.mass_error > m and case.position_error <= p:
             raise ValueError(
                 f"case {case.case_id} passed on position (error "
                 f"{case.position_error!r}, tolerance {p!r}) but failed on mass "
                 f"(error {case.mass_error!r}, tolerance {m!r})"
             )
+    prior_lo, prior_hi = ECHO_MASS_RANGE
+    prior_mid = (prior_lo + prior_hi) / 2
+    filter_passed = sum(case.mass_error <= m for case in study.cases)
+    prior_passed = sum(abs(prior_mid - case.mass) <= m for case in study.cases)
+    if not (prior_passed < filter_passed):
+        raise ValueError(
+            f"the prior midpoint mass guess ({prior_mid:.4f}) passed "
+            f"{prior_passed} of {len(study.cases)} cases, not fewer than "
+            f"the filter’s {filter_passed}"
+        )
     return (
-        f"In the population study, a fixed guess of {guess:.2f}, halfway between "
-        f"the population’s mass bounds of {lo:.2f} and {hi:.2f}, would pass the "
-        f"mass check for every mass between them. The check rejected {len(rejected)} "
-        f"of the {len(study.cases)} estimates, but every case that placed the mass "
-        f"within {_model_units(p)} of its true position also passed on mass, so in "
-        "this study a case passed exactly when it passed on position."
+        f"Guessing {guess:.2f} — halfway between the study’s mass bounds of "
+        f"{lo:.2f} and {hi:.2f} — passes every case on mass, though the filter "
+        "is never given those bounds. Guessing the middle of the filter’s own "
+        f"prior ({prior_mid:.4f}) passes {prior_passed} of {len(study.cases)} "
+        f"cases, against {filter_passed} for the filter. Even so, every case "
+        "that passed on position also passed on mass."
     )
-
-
-def _model_units(length: float) -> str:
-    """``length`` in model units, as ``:g`` prints it: "1 model unit", else
-    "0.5 model units"."""
-    return f"{length:g} model unit" + ("" if length == 1 else "s")
