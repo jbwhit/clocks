@@ -469,7 +469,7 @@ def test_block_shape(replay, p):
 
 
 def _shape(node: _Node) -> str:
-    """ "tag.first-class", or the bare tag."""
+    """Tag plus first class, e.g. "div.mc-rows", or the bare tag."""
     classes = (node.attrs.get("class") or "").split()
     return ".".join([node.tag, *classes[:1]])
 

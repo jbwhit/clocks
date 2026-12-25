@@ -1,7 +1,7 @@
-// Match the clocks: the pure core. It holds no physical constant and no
-// reader-facing sentence; every number and every template comes from the
-// payload that Python builds (clocks._match_clocks). The core never touches
-// `document` or `window`.
+// Match the clocks: the pure core. Every physical number and every
+// reader-facing template comes from the payload that Python builds
+// (clocks._match_clocks). The only constants of its own are two UI ones,
+// MAX_DOTS and INTENT_PX. The core never touches `document` or `window`.
 const MatchClocksCore = (function () {
   "use strict";
 

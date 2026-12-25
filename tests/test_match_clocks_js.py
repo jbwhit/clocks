@@ -1,5 +1,9 @@
 # ruff: noqa: E501  (pinned sentences are verbatim, one per line)
-"""The Node-run core of site/match-clocks.js against the Python reference."""
+"""The Node-run core of site/match-clocks.js.
+
+Its numbers are checked against the Python reference, and its action
+transitions against literal expectations.
+"""
 
 import copy
 import itertools
@@ -547,6 +551,7 @@ POINTER_STARTS = [
     _drag_start(1, "mouse"),
     _drag_start(2, "pen"),
     _drag_start(3, "touch"),
+    _drag_start(4, ""),
 ]
 MOUSE_DRAG = [
     _show(2),
@@ -682,7 +687,12 @@ def test_drag_rules(tmp_path, p):
         MOUSE_DRAG,
         DRAG_MISS_WITH_TWO_CLOCKS,
     )
-    assert [r["drag"]["sideways"] for r in starts["results"]] == [True, True, False]
+    assert [r["drag"]["sideways"] for r in starts["results"]] == [
+        True,
+        True,
+        False,
+        True,
+    ]
     assert starts["results"][0]["drag"] == {
         "id": 1,
         "x0": 0,
