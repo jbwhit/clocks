@@ -223,7 +223,7 @@ _EXPECTED_TEXT = {
     "step3": "The mass moved to x = -2 and raised until the bar is back in the band. A heavier mass farther away also fits the centre clock’s target within the band: two very different worlds, and both fit the one clock. Worlds that give a clock exactly the same rate come next, under “Two worlds, one reading”.",
     "show_me": "Show me",
     "show_me_label": "Show me step {n}",
-    "invite": "Now try guesses of your own with the centre clock alone, and watch the dots on the map. Then put the right clock in use.",
+    "invite": "Now try guesses of your own with the centre clock alone, and watch the dots on the map. Then also put the clock at x = 5 in use.",
     "x_label": "Position x",
     "m_label": "Mass M",
     "x_value": "x = {x}",
@@ -240,17 +240,17 @@ _EXPECTED_TEXT = {
     "cleared": "Dots cleared.",
     "state_outside": "Outside the model: this guess puts a clock past the weak-field limit.",
     "state_none": "No clock in use. Put a clock in use to compare.",
-    "state_fits_one": "Fits the clock in use, within the noise.",
-    "state_fits_many": "Fits every clock in use, within the noise.",
-    "state_misses": "Misses at least one clock in use.",
+    "state_fits_one": "This guess fits the clock in use, within the noise.",
+    "state_fits_many": "This guess fits every clock in use, within the noise.",
+    "state_misses": "This guess misses at least one clock in use.",
     "example_announce": "Step {n}: x = {x}, M = {m}. {state} {surviving} {saved}",
     "saved_none": "No saved fits yet.",
     "saved_one": "One saved fit, at x = {x}, M = {m}.",
     "saved_many": "{count} saved fits, x from {x0} to {x1}, M from {m0} to {m1}.",
     "surviving_none_in_use": "No clock in use, so no saved fit is checked.",
     "surviving_zero": "None of the saved fits fits the clocks in use.",
-    "surviving_one": "One still fits the clocks in use, at x = {x}, M = {m}.",
-    "surviving_many": "{count} still fit the clocks in use, x from {x0} to {x1}, M from {m0} to {m1}.",
+    "surviving_one": "One saved fit still fits the clocks in use, at x = {x}, M = {m}.",
+    "surviving_many": "{count} saved fits still fit the clocks in use, x from {x0} to {x1}, M from {m0} to {m1}.",
     "noscript": "The interactive needs JavaScript. The figure under “Which worlds survive”, further down, asks the same question of a noisy reading.",
 }
 
@@ -258,6 +258,12 @@ _EXPECTED_TEXT = {
 def test_widget_text_is_pinned():
     assert WIDGET_TEXT == _EXPECTED_TEXT
     assert list(WIDGET_TEXT) == list(_EXPECTED_TEXT)
+
+
+def test_invite_names_the_right_hand_clock(p):
+    right = max(p["clocks"])
+    assert right != p["clocks"][p["centre"]]
+    assert f"x = {right:g}" in WIDGET_TEXT["invite"]
 
 
 def test_widget_text_avoids_banned_words():

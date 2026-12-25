@@ -410,17 +410,17 @@ ANNOUNCEMENTS = [
     (
         1,
         [],
-        "Step 1: x = 0.00, M = 0.0185. Misses at least one clock in use. No saved fits yet.",
+        "Step 1: x = 0.00, M = 0.0185. This guess misses at least one clock in use. No saved fits yet.",
     ),
     (
         2,
         [(160, 64)],
-        "Step 2: x = 0.00, M = 0.0370. Fits the clock in use, within the noise. One still fits the clocks in use, at x = 0.00, M = 0.0370. One saved fit, at x = 0.00, M = 0.0370.",
+        "Step 2: x = 0.00, M = 0.0370. This guess fits the clock in use, within the noise. One saved fit still fits the clocks in use, at x = 0.00, M = 0.0370. One saved fit, at x = 0.00, M = 0.0370.",
     ),
     (
         3,
         [(160, 64), (120, 156)],
-        "Step 3: x = -2.00, M = 0.0830. Fits the clock in use, within the noise. 2 still fit the clocks in use, x from -2.00 to 0.00, M from 0.0370 to 0.0830. 2 saved fits, x from -2.00 to 0.00, M from 0.0370 to 0.0830.",
+        "Step 3: x = -2.00, M = 0.0830. This guess fits the clock in use, within the noise. 2 saved fits still fit the clocks in use, x from -2.00 to 0.00, M from 0.0370 to 0.0830. 2 saved fits, x from -2.00 to 0.00, M from 0.0370 to 0.0830.",
     ),
 ]
 

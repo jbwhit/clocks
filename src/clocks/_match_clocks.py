@@ -45,7 +45,7 @@ WIDGET_TEXT: dict[str, str] = {
     "show_me_label": "Show me step {n}",
     "invite": (
         "Now try guesses of your own with the centre clock alone, and watch the "
-        "dots on the map. Then put the right clock in use."
+        "dots on the map. Then also put the clock at x = 5 in use."
     ),
     "x_label": "Position x",
     "m_label": "Mass M",
@@ -65,18 +65,19 @@ WIDGET_TEXT: dict[str, str] = {
         "Outside the model: this guess puts a clock past the weak-field limit."
     ),
     "state_none": "No clock in use. Put a clock in use to compare.",
-    "state_fits_one": "Fits the clock in use, within the noise.",
-    "state_fits_many": "Fits every clock in use, within the noise.",
-    "state_misses": "Misses at least one clock in use.",
+    "state_fits_one": "This guess fits the clock in use, within the noise.",
+    "state_fits_many": "This guess fits every clock in use, within the noise.",
+    "state_misses": "This guess misses at least one clock in use.",
     "example_announce": "Step {n}: x = {x}, M = {m}. {state} {surviving} {saved}",
     "saved_none": "No saved fits yet.",
     "saved_one": "One saved fit, at x = {x}, M = {m}.",
     "saved_many": "{count} saved fits, x from {x0} to {x1}, M from {m0} to {m1}.",
     "surviving_none_in_use": "No clock in use, so no saved fit is checked.",
     "surviving_zero": "None of the saved fits fits the clocks in use.",
-    "surviving_one": "One still fits the clocks in use, at x = {x}, M = {m}.",
+    "surviving_one": "One saved fit still fits the clocks in use, at x = {x}, M = {m}.",
     "surviving_many": (
-        "{count} still fit the clocks in use, x from {x0} to {x1}, M from {m0} to {m1}."
+        "{count} saved fits still fit the clocks in use, "
+        "x from {x0} to {x1}, M from {m0} to {m1}."
     ),
     "noscript": (
         "The interactive needs JavaScript. The figure under “Which worlds "
