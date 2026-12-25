@@ -45,7 +45,7 @@ WIDGET_TEXT: dict[str, str] = {
     "show_me_label": "Show me step {n}",
     "invite": (
         "Now try guesses of your own with the centre clock alone, and watch the "
-        "dots on the map. Then put the right clock in use."
+        "dots on the map. Then also put the clock at x = 5 in use."
     ),
     "x_label": "Position x",
     "m_label": "Mass M",
@@ -65,18 +65,19 @@ WIDGET_TEXT: dict[str, str] = {
         "Outside the model: this guess puts a clock past the weak-field limit."
     ),
     "state_none": "No clock in use. Put a clock in use to compare.",
-    "state_fits_one": "Fits the clock in use, within the noise.",
-    "state_fits_many": "Fits every clock in use, within the noise.",
-    "state_misses": "Misses at least one clock in use.",
+    "state_fits_one": "This guess fits the clock in use, within the noise.",
+    "state_fits_many": "This guess fits every clock in use, within the noise.",
+    "state_misses": "This guess misses at least one clock in use.",
     "example_announce": "Step {n}: x = {x}, M = {m}. {state} {surviving} {saved}",
     "saved_none": "No saved fits yet.",
     "saved_one": "One saved fit, at x = {x}, M = {m}.",
     "saved_many": "{count} saved fits, x from {x0} to {x1}, M from {m0} to {m1}.",
     "surviving_none_in_use": "No clock in use, so no saved fit is checked.",
     "surviving_zero": "None of the saved fits fits the clocks in use.",
-    "surviving_one": "One still fits the clocks in use, at x = {x}, M = {m}.",
+    "surviving_one": "One saved fit still fits the clocks in use, at x = {x}, M = {m}.",
     "surviving_many": (
-        "{count} still fit the clocks in use, x from {x0} to {x1}, M from {m0} to {m1}."
+        "{count} saved fits still fit the clocks in use, "
+        "x from {x0} to {x1}, M from {m0} to {m1}."
     ),
     "noscript": (
         "The interactive needs JavaScript. The figure under “Which worlds "
@@ -127,16 +128,21 @@ def match_clocks_block(replay: Replay) -> str:
         _slider_html("x", text["x_label"], grid["x"]["count"] - 1, start["i"]),
         _slider_html("m", text["m_label"], grid["m"]["count"] - 1, start["j"]),
         "</div>",
+        # Phones show the map group first, by CSS order; see site/styles.css.
+        '<div class="mc-bar-group">',
         f'<h4 class="mc-subheading no-anchor">{_e(text["rows_heading"])}</h4>',
         '<div class="mc-rows">',
         *(_row_html(k, c, k == payload["centre"]) for k, c in enumerate(clocks)),
         "</div>",
         f'<p class="mc-note">{_e(text["band_note"])}</p>',
+        "</div>",
+        '<div class="mc-map-group">',
         f'<h4 class="mc-subheading no-anchor">{_e(text["map_heading"])}</h4>',
         '<svg class="mc-map" viewBox="0 0 640 300" aria-hidden="true"'
         ' focusable="false"></svg>',
         '<div class="mc-summary"><p class="mc-saved"></p>'
         '<p class="mc-surviving"></p></div>',
+        "</div>",
         f'<button type="button" class="mc-clear">{_e(text["clear"])}</button>',
         '<p class="mc-status" role="status" aria-live="polite"></p>',
         "</div>",
