@@ -2,9 +2,10 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-Status: draft, revision 3 (2026-12-24). Revision 3 takes in Codex xhigh
-plan round 2 on revision 2 (`8ca423a`): NOT YET SOUND, two Important and
-two Minor findings, all accepted. Revision 2 took in round 1 on revision 1
+Status: draft, revision 4 (2026-12-24). Revision 4 takes in Codex xhigh
+plan round 3 on revision 3 (`90c36ca`): NOT YET SOUND, one Important and
+one Minor finding, both accepted. Revision 3 took in round 2 on revision 2
+(`8ca423a`): NOT YET SOUND, two Important and two Minor, all accepted. Revision 2 took in round 1 on revision 1
 (`15879d9`): NOT YET SOUND, four Important and three Minor, all accepted.
 
 **Goal:** On phones, show the map right after the sliders; name what each
@@ -285,13 +286,11 @@ Quarto 1.11.9 (render), Chromium via Playwright (manual check only).
   `PYTHONDONTWRITEBYTECODE=1`, every `__pycache__` removed between
   mutants, each mutant applied and restored in `try/finally`, a green
   baseline run before the first mutant and after the last, and
-  `git status --porcelain` empty between mutants. The slow tests (`-m
-  slow`) run once in the baseline only: no slow test loads
-  `site/match-clocks.js` (measured: the files that reference it are
-  `tests/test_match_clocks.py`, `tests/test_match_clocks_js.py`,
-  `tests/test_check_site_figures.py`, `tests/test_generated_assets.py`
-  and `scripts/check_site_figures.py`, none with a slow test). The table
-  (mutant, failing tests across the suite) goes on the PR.
+  `git status --porcelain` empty between mutants. Every run, baselines
+  and mutants alike, is the whole suite including the slow tests:
+  `PYTHONDONTWRITEBYTECODE=1 CLOCKS_REQUIRE_NODE=1 uv run pytest -q -m
+  "slow or not slow"` (4,397 tests at `90c36ca`). The table (mutant,
+  failing tests across the suite) goes on the PR.
 
 ### Task 3: Phone layout
 
