@@ -1,8 +1,10 @@
 # Match the clocks follow-ups: design
 
-Status: draft, revision 2 (2026-12-24). Revision 2 takes in Codex xhigh
-round 1 on revision 1 (`9580374`): NOT YET SOUND, two Important and four
-Minor findings, all accepted.
+Status: approved, revision 3 (2026-12-24). Codex xhigh returned SOUND
+ENOUGH TO PLAN on revision 2 (`e640130`) in round 2, with three Minor
+findings, applied here. Revision 2 took in round 1 on revision 1
+(`9580374`): NOT YET SOUND, two Important and four Minor findings, all
+accepted.
 
 PR #36 put the "Match the clocks" interactive on page 2
 (`site/story/one-clock-is-not-enough.qmd`; design
@@ -85,17 +87,18 @@ sliders and map fit on one screen together.
      - `surviving_zero` ("None of the saved fits fits the clocks in use.")
        and `surviving_none_in_use` already name them and stay.
 
-     The guess-state sentences, which open every announcement, get "This
-     guess":
+     The guess-state sentences get "This guess":
      - `state_fits_one`: "This guess fits the clock in use, within the noise."
      - `state_fits_many`: "This guess fits every clock in use, within the noise."
      - `state_misses`: "This guess misses at least one clock in use."
      - `state_outside` and `state_none` already read as sentences and stay.
 
      Complete announcements are pinned as literals in the Node tests, for
-     example the checkbox announcement on the original keyboard route
-     (Show me step 3, then x = 2.40 and M from 0.0905 to 0.0960, then the
-     clock at x = 5 put in use): "This guess fits every clock in use,
+     example the checkbox announcement on a shortened keyboard route
+     (Show me step 3; x to 2.40; M stepped one index at a time, visiting
+     every value from 0.0905 to 0.0960 inclusive; then the clock at x = 5
+     put in use; visiting only the endpoints leaves two survivors, not
+     12): "This guess fits every clock in use,
      within the noise. 12 saved fits still fit the clocks in use, x from
      2.40 to 2.40, M from 0.0905 to 0.0960." The exact count and spans are
      whatever the route produces; the plan fixes the route.
@@ -170,7 +173,8 @@ sliders and map fit on one screen together.
     the x slider and the M slider; set M to 0.0370, then a touch drag along
     the strip, which must save dots (at the starting mass 0.0185 no
     position fits, so a drag there saves nothing); the right clock's
-    checkbox on and off; "Clear dots".
+    checkbox on and off; the left clock's checkbox on and off; the centre
+    clock's checkbox off (no clock in use) and back on; "Clear dots".
   The event listeners themselves have no automated test; this check is
   their coverage.
 
