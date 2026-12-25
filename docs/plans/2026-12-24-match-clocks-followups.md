@@ -2,9 +2,10 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-Status: draft, revision 2 (2026-12-24). Revision 2 takes in Codex xhigh
-plan round 1 on revision 1 (`15879d9`): NOT YET SOUND, four Important and
-three Minor findings, all accepted.
+Status: draft, revision 3 (2026-12-24). Revision 3 takes in Codex xhigh
+plan round 2 on revision 2 (`8ca423a`): NOT YET SOUND, two Important and
+two Minor findings, all accepted. Revision 2 took in round 1 on revision 1
+(`15879d9`): NOT YET SOUND, four Important and three Minor, all accepted.
 
 **Goal:** On phones, show the map right after the sliders; name what each
 status sentence is about; and move the widget's action-to-state rules into
@@ -163,9 +164,12 @@ Quarto 1.11.9 (render), Chromium via Playwright (manual check only).
 - [ ] **Step 2: Write the failing tests** in `tests/test_match_clocks_js.py`:
   - `test_initial_state`: `{i: 160, j: 27, inUse: [false, true, false],
     dots: [], step: 1}`.
-  - `test_show_sequence`: Show 1, 2, 3 from the start; states and messages
-    equal the three `ANNOUNCEMENTS` literals; dots after step 3 are
-    `[(160, 64), (120, 156)]`.
+  - `test_show_sequence`: Show 1, 2, 3 from the start; messages equal the
+    three `ANNOUNCEMENTS` literals; the states are, in full,
+    `{i: 160, j: 27, inUse: [false, true, false], dots: [], step: 1}`,
+    `{i: 160, j: 64, inUse: [false, true, false], dots: [(160, 64)],
+    step: 2}` and `{i: 120, j: 156, inUse: [false, true, false],
+    dots: [(160, 64), (120, 156)], step: 3}` (dots as `{i, j}` objects).
   - `test_keyboard_route_names_survivors`: Show 3; slide `i` to 208; slide
     `j` one index at a time from 157 to 182; toggle clock 2 on. Assert the
     final message as a literal, and that its count and spans equal those
@@ -184,18 +188,29 @@ Quarto 1.11.9 (render), Chromium via Playwright (manual check only).
       exactly as after Show 2 (`step: 2`);
     - toggle clocks 0 and 2 on (mask `[true, true, true]`), toggle clock 1
       off (mask `[true, false, true]`), then Show 2: `inUse` is
-      `[false, true, false]` and `step: 2`.
+      `[false, true, false]` and `step: 2`;
+    - Show 2, clear, toggle clock 2 on, then slide `i` to 165 (a fit for
+      the centre clock alone, a miss with clock 2 in use): the message is
+      `T["state_misses"]` and `dots: []`.
   - `test_drag_rules`:
     - mouse and pen `dragStart` are sideways at once; touch is not;
-    - for a touch drag, moves to offsets (7, 0) and then (8, 8) from the
-      start point do not apply; (8, 7) applies, and so does every later
+    - for a touch drag, moves to offsets (7, 0), (8, 8) and (8, −9) from
+      the start point do not apply; (8, 7) applies, and so does every later
       move, including (0, 50); a separate touch drag moving to (−8, 7)
       applies (leftward counts);
-    - after Show 2 (`i = 160`, `j = 64`, a fit), a `dragUpdate` to
-      `i = 160` (unchanged, first update) announces `T["state_fits_one"]`;
-      then clear; a second `dragUpdate` to `i = 160` returns `message:
-      null` and `dots: [(160, 64)]` (it saved the fit again); a third to
-      `i = 161` announces;
+    - Show 2 (`i = 160`, `j = 64`, a fit), then `dragStart(1, "mouse", 0,
+      0)`, then:
+      1. `dragUpdate` to `i = 160` (unchanged, first update): message
+         `T["state_fits_one"]`, `updates: 1`;
+      2. clear;
+      3. `dragUpdate` to `i = 160`: message `null`, `dots: [(160, 64)]`
+         (it saved the fit again), `updates: 2`;
+      4. `dragUpdate` to `i = 161`: message `T["state_fits_one"]`,
+         `dots: [(160, 64), (161, 64)]`, `step: 0`, `updates: 3`;
+      5. `dragUpdate` to `i = 172`: message `T["state_misses"]`, `dots`
+         still exactly `[(160, 64), (161, 64)]`, `step: 0`, `updates: 4`;
+    - Show 2, clear, toggle clock 2 on, `dragStart(2, "mouse", 0, 0)`,
+      `dragUpdate` to `i = 165`: message `T["state_misses"]`, `dots: []`;
     - `id` survives every drag result.
   - `test_transitions_do_not_mutate`: `unchanged` is true for every action
     of every case above.
@@ -229,14 +244,17 @@ Quarto 1.11.9 (render), Chromium via Playwright (manual check only).
   - `saveIfFits`, `stateSentence` and `joinParts` leave the page layer if
     nothing else uses them.
 
-- [ ] **Step 6: Mutation probes.** In this worktree, with nobody else
-  reading it, break each rule once in `site/match-clocks.js`, run
+- [ ] **Step 6: Run the gate**; expected: all pass.
+
+- [ ] **Step 7: Commit** ("Move the widget's action rules into the tested core").
+
+- [ ] **Step 8: Focused mutation probes (implementer).** Against the
+  committed tree (`git status --porcelain` empty before each mutant),
+  break each rule once in `site/match-clocks.js`, run
   `CLOCKS_REQUIRE_NODE=1 uv run pytest tests/test_match_clocks_js.py -q`,
-  record which tests failed, and restore (`git checkout --
-  site/match-clocks.js` only after committing or saving your own work;
-  safest is to commit the implementation first, then probe against the
-  commit and confirm `git status --porcelain` is empty after each). One
-  mutant at a time:
+  record which tests failed, then `git checkout -- site/match-clocks.js`
+  and confirm `git status --porcelain` is empty again. One mutant at a
+  time:
   1. `show` keeps the previous `inUse`;
   2. `show` does not save a fitting guess;
   3. `slide` does not save a fitting guess;
@@ -252,14 +270,28 @@ Quarto 1.11.9 (render), Chromium via Playwright (manual check only).
   13. `dragUpdate` skips evaluation when `i` is unchanged;
   14. `dragUpdate` announces only when `i` changed;
   15. `dragUpdate` announces on every update;
-  16. a transition mutates its input state (e.g. `state.dots.push`).
+  16. a transition mutates its input state (e.g. `state.dots.push`);
+  17. the save rule evaluates the guess against the centre clock alone;
+  18. `dragUpdate` saves on every update, fitting or not;
+  19. `dragUpdate` announces the previous guess's sentence;
+  20. `dragMove` drops `Math.abs` from `dy`.
   Every mutant must turn at least one test red; put the table (mutant,
   failing tests) in the report. If a mutant survives, add the test that
-  kills it, then rerun that mutant.
+  kills it, commit it after the gate, and rerun that mutant.
 
-- [ ] **Step 7: Run the gate**; expected: all pass.
-
-- [ ] **Step 8: Commit** ("Move the widget's action rules into the tested core").
+- [ ] **Step 9: Whole-suite mutation campaign (controller).** After the
+  task review, the controller reruns the same 20 mutants against the whole
+  default suite in a separate, clean worktree that nobody else reads:
+  `PYTHONDONTWRITEBYTECODE=1`, every `__pycache__` removed between
+  mutants, each mutant applied and restored in `try/finally`, a green
+  baseline run before the first mutant and after the last, and
+  `git status --porcelain` empty between mutants. The slow tests (`-m
+  slow`) run once in the baseline only: no slow test loads
+  `site/match-clocks.js` (measured: the files that reference it are
+  `tests/test_match_clocks.py`, `tests/test_match_clocks_js.py`,
+  `tests/test_check_site_figures.py`, `tests/test_generated_assets.py`
+  and `scripts/check_site_figures.py`, none with a slow test). The table
+  (mutant, failing tests across the suite) goes on the PR.
 
 ### Task 3: Phone layout
 
