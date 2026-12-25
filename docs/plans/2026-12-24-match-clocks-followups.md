@@ -2,7 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-Status: draft, revision 4 (2026-12-24). Revision 4 takes in Codex xhigh
+Status: approved, revision 5 (2026-12-24). Codex xhigh returned SOUND
+ENOUGH TO IMPLEMENT on revision 4 (`a700fd0`) in round 4, with one Minor,
+applied here. Revision 4 took in Codex xhigh
 plan round 3 on revision 3 (`90c36ca`): NOT YET SOUND, one Important and
 one Minor finding, both accepted. Revision 3 took in round 2 on revision 2
 (`8ca423a`): NOT YET SOUND, two Important and two Minor, all accepted. Revision 2 took in round 1 on revision 1
@@ -282,7 +284,7 @@ Quarto 1.11.9 (render), Chromium via Playwright (manual check only).
 
 - [ ] **Step 9: Whole-suite mutation campaign (controller).** After the
   task review, the controller reruns the same 20 mutants against the whole
-  default suite in a separate, clean worktree that nobody else reads:
+  suite in a separate, clean worktree that nobody else reads:
   `PYTHONDONTWRITEBYTECODE=1`, every `__pycache__` removed between
   mutants, each mutant applied and restored in `try/finally`, a green
   baseline run before the first mutant and after the last, and
