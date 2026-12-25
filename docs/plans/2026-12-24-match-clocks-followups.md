@@ -2,7 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-Status: draft, revision 1 (2026-12-24), awaiting Codex xhigh review.
+Status: draft, revision 2 (2026-12-24). Revision 2 takes in Codex xhigh
+plan round 1 on revision 1 (`15879d9`): NOT YET SOUND, four Important and
+three Minor findings, all accepted.
 
 **Goal:** On phones, show the map right after the sliders; name what each
 status sentence is about; and move the widget's action-to-state rules into
@@ -91,10 +93,12 @@ Quarto 1.11.9 (render), Chromium via Playwright (manual check only).
 
 - [ ] **Step 5: Update the literal announcements** in
   `tests/test_match_clocks_js.py` (`ANNOUNCEMENTS` and any other literal
-  that embeds a changed sentence) to the new wording. Search the whole
-  repository for each old sentence (`rg -F`), including
-  `scripts/check_site_figures.py`, `tests/test_check_site_figures.py` and
-  `site/`, and update every copy.
+  that embeds a changed sentence) to the new wording. Search the
+  repository for each old sentence (`rg -F`) and update copies in
+  production text (`src/`, `site/`, `scripts/`) and in active test
+  expectations (`tests/`). Leave quotations in `docs/` alone: they are
+  history (the approved designs and plans quote the old wording on
+  purpose).
 
 - [ ] **Step 6: Run the gate**; expected: all pass.
 
@@ -124,15 +128,19 @@ Quarto 1.11.9 (render), Chromium via Playwright (manual check only).
     surviving line, skipping an empty part, with one space.
   - `clearDots(state, p)` → `{state, message}`: no dots, everything else
     unchanged, `message` is `p.text.cleared`.
-  - `dragStart(pointerType, x, y)` → drag `{x0, y0, sideways, updates: 0}`,
-    `sideways` true unless `pointerType === "touch"`.
+  - `dragStart(pointerId, pointerType, x, y)` → drag `{id, x0, y0,
+    sideways, updates: 0}`, `id` the pointer id, `sideways` true unless
+    `pointerType === "touch"` (mouse and pen start sideways).
   - `dragMove(drag, x, y)` → `{drag, apply}`: a touch drag becomes sideways
-    once |dx| ≥ `INTENT_PX` (8) and |dx| > |dy|; `apply` is whether this
-    move updates the guess (true for every move once sideways).
+    once |dx| ≥ `INTENT_PX` (8) and |dx| > |dy|, with dx and dy measured
+    from `(x0, y0)` and either sign; `apply` is whether this move updates
+    the guess (true for every move once sideways). The returned drag keeps
+    `id`.
   - `dragUpdate(state, drag, i, p)` → `{state, drag, message}`: sets `i`,
     `step: 0`, saves if it fits (also when `i` is unchanged), increments
     `drag.updates`; `message` is the state sentence on the drag's first
-    update or when `i` changed, otherwise `null`.
+    update (even when `i` equals the current index) or when `i` changed,
+    otherwise `null`. The returned drag keeps `id`.
   - `INTENT_PX` moves from the page layer into the core.
 
 - [ ] **Step 1: Extend the runner** with a `transitions` case kind: each
@@ -140,8 +148,17 @@ Quarto 1.11.9 (render), Chromium via Playwright (manual check only).
   `{"do": "slide", "key": "j", "index": 171}`, `{"do": "toggle", "k": 2,
   "checked": true}`, `{"do": "clear"}`, `{"do": "dragStart", ...}`,
   `{"do": "dragMove", ...}`, `{"do": "dragUpdate", "i": ...}`), applied in
-  order from `initialState(p)`; the answer is, per action, the resulting
-  state (and drag, for drag actions) and message.
+  order from `initialState(p)`. The answer for a case is
+  `{initial, results}`: `initial` is `initialState(p)`, and `results` has
+  one entry per action, `{state, drag, apply, message, unchanged}`. `drag`
+  is the current drag after the action (`null` before any `dragStart`; a
+  drag carries across non-drag actions, so a clear between two drag
+  updates leaves it in place); `apply` is the `dragMove` result's flag and
+  `null` for every other action; `message` is the action's message, `null`
+  where the action announces nothing (`dragStart`, `dragMove`, a silent
+  `dragUpdate`). A `dragUpdate` action applies to the current drag.
+  `unchanged` is whether the state and drag passed in are deep-equal to
+  copies taken before the call.
 
 - [ ] **Step 2: Write the failing tests** in `tests/test_match_clocks_js.py`:
   - `test_initial_state`: `{i: 160, j: 27, inUse: [false, true, false],
@@ -155,18 +172,33 @@ Quarto 1.11.9 (render), Chromium via Playwright (manual check only).
     computed in the test from `reference_state(i, j, (False, True, True), p)
     == "fits"` over the final dots. Then toggle clock 2 off and assert that
     message, then clear and assert `T["cleared"]` and no dots.
-  - `test_slide_and_toggle_rules`: a slide to a fitting guess saves it,
-    to a missing guess does not; a toggle never adds a dot; `step` is 0
-    after slide and toggle and `n` after show.
-  - `test_drag_rules`: mouse `dragStart` is sideways at once; for a touch
-    drag, moves to offsets (7, 0) and then (8, 8) from the start point do
-    not apply, and a move to (8, 7) does, as does every later move; a first
-    `dragUpdate` announces; a second at the same `i` returns `null` but
-    still saves a fitting guess that `clearDots` had removed (clear between
-    the two updates); a third at a new `i` announces.
-  - `test_transitions_do_not_mutate`: the input state and drag are deep-
-    equal to copies taken before each call (checked inside the runner, and
-    reported per action).
+  - `test_slide_and_toggle_rules`, each with literal expected states and
+    messages:
+    - at `j = 64`, slide `i` from 160 to 172 (a miss: the message is
+      `T["state_misses"]` and no dot is added), then to 165 (a fit: the
+      message is `T["state_fits_one"]` and `(165, 64)` is appended);
+      `step` is 0 after each;
+    - Show 2, clear, toggle clock 2 on, toggle clock 2 off: no dots after
+      either toggle, and each message is the literal joined sentence;
+    - Show 2, then clear at once: `dots: []`, and `i, j, inUse, step` are
+      exactly as after Show 2 (`step: 2`);
+    - toggle clocks 0 and 2 on (mask `[true, true, true]`), toggle clock 1
+      off (mask `[true, false, true]`), then Show 2: `inUse` is
+      `[false, true, false]` and `step: 2`.
+  - `test_drag_rules`:
+    - mouse and pen `dragStart` are sideways at once; touch is not;
+    - for a touch drag, moves to offsets (7, 0) and then (8, 8) from the
+      start point do not apply; (8, 7) applies, and so does every later
+      move, including (0, 50); a separate touch drag moving to (−8, 7)
+      applies (leftward counts);
+    - after Show 2 (`i = 160`, `j = 64`, a fit), a `dragUpdate` to
+      `i = 160` (unchanged, first update) announces `T["state_fits_one"]`;
+      then clear; a second `dragUpdate` to `i = 160` returns `message:
+      null` and `dots: [(160, 64)]` (it saved the fit again); a third to
+      `i = 161` announces;
+    - `id` survives every drag result.
+  - `test_transitions_do_not_mutate`: `unchanged` is true for every action
+    of every case above.
 
 - [ ] **Step 3: Run** `CLOCKS_REQUIRE_NODE=1 uv run pytest
   tests/test_match_clocks_js.py -q`; expected: the new tests fail (no such
@@ -174,17 +206,60 @@ Quarto 1.11.9 (render), Chromium via Playwright (manual check only).
 
 - [ ] **Step 4: Implement the functions** in the core and export them.
 
-- [ ] **Step 5: Make the page layer call them.** `onSlider`, `onShow`,
-  `onCheckbox`, `onClear` and `dragTo`, and the `pointerdown`/`pointermove`
-  handlers, reduce to: read the event, call the core, assign `w.state`
-  (and the drag), redraw what that action redraws today (`onClear` still
-  redraws only the map and summary), and `announce` a non-null message.
-  `saveIfFits`, `stateSentence` and `joinParts` leave the page layer if
-  nothing else uses them. Behaviour is unchanged.
+- [ ] **Step 5: Make the page layer call them.** Behaviour is unchanged:
+  - `start()` builds its state with `core.initialState(p)`.
+  - `onSlider`, `onShow`, `onCheckbox` and `onClear` read the control,
+    call the core, assign `w.state`, redraw exactly what they redraw today
+    (slider, show and checkbox: everything via `draw`; clear: only the map
+    and the summary), and `announce` the message.
+  - `pointerdown`: same guards as today (a drag already live, or a button
+    other than 0, is ignored); capture the pointer; `drag =
+    core.dragStart(event.pointerId, event.pointerType, x, y)`; mouse and pen
+    then update at once (the drag is already sideways); touch waits.
+  - `pointermove`: ignored unless `drag` is live and `event.pointerId ===
+    drag.id`; `({drag, apply} = core.dragMove(drag, x, y))`; update only if
+    `apply`.
+  - An update (`dragTo`) measures the strip; with zero width it returns
+    without touching state or drag (no update consumed, as today). Else it
+    computes `i`, calls `core.dragUpdate`, assigns the returned state and
+    drag, redraws everything via `draw` (also when `message` is `null`),
+    and announces only a non-null message.
+  - `pointerup`, `pointercancel` and `lostpointercapture` end the drag
+    when `event.pointerId === drag.id`, as today.
+  - `saveIfFits`, `stateSentence` and `joinParts` leave the page layer if
+    nothing else uses them.
 
-- [ ] **Step 6: Run the gate**; expected: all pass.
+- [ ] **Step 6: Mutation probes.** In this worktree, with nobody else
+  reading it, break each rule once in `site/match-clocks.js`, run
+  `CLOCKS_REQUIRE_NODE=1 uv run pytest tests/test_match_clocks_js.py -q`,
+  record which tests failed, and restore (`git checkout --
+  site/match-clocks.js` only after committing or saving your own work;
+  safest is to commit the implementation first, then probe against the
+  commit and confirm `git status --porcelain` is empty after each). One
+  mutant at a time:
+  1. `show` keeps the previous `inUse`;
+  2. `show` does not save a fitting guess;
+  3. `slide` does not save a fitting guess;
+  4. `slide` returns the previous guess's sentence;
+  5. `toggleClock` saves a fitting guess;
+  6. `toggleClock` omits the surviving line;
+  7. `clearDots` resets `step` to 0;
+  8. `initialState` starts with every clock in use;
+  9. `dragStart` treats pen like touch;
+  10. `dragMove` uses `dx` instead of `|dx|`;
+  11. `dragMove` uses `|dx| >= |dy|` instead of `>`;
+  12. `dragMove` returns `apply: true` before the drag is sideways;
+  13. `dragUpdate` skips evaluation when `i` is unchanged;
+  14. `dragUpdate` announces only when `i` changed;
+  15. `dragUpdate` announces on every update;
+  16. a transition mutates its input state (e.g. `state.dots.push`).
+  Every mutant must turn at least one test red; put the table (mutant,
+  failing tests) in the report. If a mutant survives, add the test that
+  kills it, then rerun that mutant.
 
-- [ ] **Step 7: Commit** ("Move the widget's action rules into the tested core").
+- [ ] **Step 7: Run the gate**; expected: all pass.
+
+- [ ] **Step 8: Commit** ("Move the widget's action rules into the tested core").
 
 ### Task 3: Phone layout
 
@@ -203,18 +278,21 @@ Quarto 1.11.9 (render), Chromium via Playwright (manual check only).
   `.mc-status` (unchanged reading and tab order).
 
 - [ ] **Step 1: Failing tests** in `tests/test_match_clocks.py`:
-  - `test_block_groups`: the two groups exist once each, are children of
-    the root, contain exactly the elements above in that order, and the
-    root's element children after `.mc-sliders` are bar group, map group,
-    clear button, status, in that order.
+  - `test_block_groups`: the two groups exist once each and contain
+    exactly the elements above in that order; the root's element children
+    are, in order and with nothing else: the data `script`, `h3.mc-heading`,
+    `ol.mc-steps`, `p.mc-invite`, `svg.mc-strip`, `div.mc-sliders`,
+    `div.mc-bar-group`, `div.mc-map-group`, `button.mc-clear`,
+    `p.mc-status`.
   - `test_phone_order_rule`: extract the body of the
     `@media (max-width: 600px)` block from `site/styles.css` with a brace-
     matching reader (not `_css_blocks`, which flattens media queries), then
     parse its rules. Pin: `#match-clocks` has `display: flex` and
     `flex-direction: column`; `#match-clocks .mc-map-group` has `order: 1`;
     `#match-clocks .mc-bar-group` has `order: 2`; `#match-clocks .mc-clear`
-    and `#match-clocks .mc-status` have `order: 3`; no other rule in the
-    file sets `order`. Outside the media block, no rule sets `order` or
+    and `#match-clocks .mc-status` have `order: 3`; `#match-clocks
+    .mc-clear` has `align-self: flex-start`; no other rule in the file
+    sets `order`. Outside the media block, no rule sets `order` or
     makes the root a flex container.
   - `test_hidden_root_stays_hidden`: `#match-clocks[hidden]` keeps
     `display: none` and appears in the file; the phone flex rule's selector
@@ -236,12 +314,20 @@ Quarto 1.11.9 (render), Chromium via Playwright (manual check only).
 
 ### After the tasks (controller)
 
-- Render page 2 in a disposable worktree; run the measurement script
-  against 375×667, 360×640, 390×844 and 1280×800; check the design's
+- Render page 2 in a disposable worktree; measure with the controller's
+  scratch Playwright script (not committed): for each viewport, the
+  bounding boxes of `.mc-strip`, `.mc-sliders`, `.mc-rows`, `.mc-map`,
+  `.mc-summary`, the rows heading, `.mc-note`, `.mc-clear` and
+  `.mc-status`, relative to the strip's top; at 375×667, 360×640, 390×844
+  and 1280×800; check the design's
   acceptance numbers; take 375×667 screenshots in both themes and look at
   them; run the control route from the design's Testing section (all three
   checkboxes, both sliders, the three Show me buttons, a drag at M = 0.0370,
   Clear dots) with touch
-  emulation and record the status text after each action. Post the results
-  on the PR.
+  emulation and record the status text after each action, read after
+  the next animation frame (the status is written one frame late). The
+  drag runs at M = 0.0370 across x indices 149-171 (the centre-only fits
+  at that mass) and must add at least one `data-i`/`data-j` pair on the
+  map that was not there before it (Show 2 already saved `(160, 64)`).
+  Post the results on the PR.
 - Whole-branch review, then Codex xhigh on the PR.
