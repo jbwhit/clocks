@@ -43,19 +43,28 @@ function formatted(c) {
   return core.formatResidual(core.residuals(c.i, c.j, payloadOf(c))[c.k]);
 }
 
+// The page announces any message that is not null, so a transition that leaves
+// it out must not look like a silent one.
+function spoken(result) {
+  return result.message === undefined ? { ...result, message: "<missing>" } : result;
+}
+
 // One reader action applied to {state, drag}: the new pair, what the action
 // says, and (for dragMove) whether it moves the guess.
 function act({ state, drag }, action, p) {
   const quiet = { state, drag, apply: null, message: null };
   switch (action.do) {
     case "show":
-      return { ...quiet, ...core.show(state, action.n, p) };
+      return { ...quiet, ...spoken(core.show(state, action.n, p)) };
     case "slide":
-      return { ...quiet, ...core.slide(state, action.key, action.index, p) };
+      return { ...quiet, ...spoken(core.slide(state, action.key, action.index, p)) };
     case "toggle":
-      return { ...quiet, ...core.toggleClock(state, action.k, action.checked, p) };
+      return {
+        ...quiet,
+        ...spoken(core.toggleClock(state, action.k, action.checked, p)),
+      };
     case "clear":
-      return { ...quiet, ...core.clearDots(state, p) };
+      return { ...quiet, ...spoken(core.clearDots(state, p)) };
     case "dragStart": {
       const { pointerId, pointerType, x, y } = action;
       return { ...quiet, drag: core.dragStart(pointerId, pointerType, x, y) };
@@ -63,7 +72,7 @@ function act({ state, drag }, action, p) {
     case "dragMove":
       return { ...quiet, ...core.dragMove(drag, action.x, action.y) };
     case "dragUpdate":
-      return { ...quiet, ...core.dragUpdate(state, drag, action.i, p) };
+      return { ...quiet, ...spoken(core.dragUpdate(state, drag, action.i, p)) };
     default:
       throw new Error(`no such action: ${action.do}`);
   }

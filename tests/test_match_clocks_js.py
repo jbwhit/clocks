@@ -535,6 +535,7 @@ KEYBOARD_ROUTE = [
 MISS_THEN_FIT = [_show(2), _slide("i", 172), _slide("i", 165)]
 TOGGLE_NEVER_SAVES = [_show(2), CLEAR, _toggle(2, True), _toggle(2, False)]
 CLEAR_AFTER_SHOW = [_show(2), CLEAR]
+CLEAR_WITH_TWO_CLOCKS = [_show(2), _toggle(2, True), CLEAR]
 SHOW_RESETS_CLOCKS = [_toggle(0, True), _toggle(2, True), _toggle(1, False), _show(2)]
 MISS_WITH_TWO_CLOCKS = [_show(2), CLEAR, _toggle(2, True), _slide("i", 165)]
 # Offsets from the start point (100, 200).
@@ -552,6 +553,15 @@ POINTER_STARTS = [
     _drag_start(2, "pen"),
     _drag_start(3, "touch"),
     _drag_start(4, ""),
+]
+# Moves and updates alternate, as on the page.
+INTERLEAVED_DRAG = [
+    _show(2),
+    _drag_start(9, "touch", 100, 200),
+    _drag_move(120, 200),
+    _drag_update(161),
+    _drag_move(121, 200),
+    _drag_update(161),
 ]
 MOUSE_DRAG = [
     _show(2),
@@ -575,11 +585,13 @@ ACTION_CASES = [
     MISS_THEN_FIT,
     TOGGLE_NEVER_SAVES,
     CLEAR_AFTER_SHOW,
+    CLEAR_WITH_TWO_CLOCKS,
     SHOW_RESETS_CLOCKS,
     MISS_WITH_TWO_CLOCKS,
     TOUCH_DRAG,
     TOUCH_DRAG_LEFT,
     POINTER_STARTS,
+    INTERLEAVED_DRAG,
     MOUSE_DRAG,
     DRAG_MISS_WITH_TWO_CLOCKS,
 ]
@@ -635,12 +647,13 @@ def test_keyboard_route_names_survivors(tmp_path, p):
 
 
 def test_slide_and_toggle_rules(tmp_path, p):
-    miss_fit, toggled, clear, reset, two_clocks = _transitions(
+    miss_fit, toggled, clear, clear_two, reset, two_clocks = _transitions(
         tmp_path,
         p,
         MISS_THEN_FIT,
         TOGGLE_NEVER_SAVES,
         CLEAR_AFTER_SHOW,
+        CLEAR_WITH_TWO_CLOCKS,
         SHOW_RESETS_CLOCKS,
         MISS_WITH_TWO_CLOCKS,
     )
@@ -660,6 +673,8 @@ def test_slide_and_toggle_rules(tmp_path, p):
     assert cleared["message"] == T["cleared"]
     assert cleared["state"] == _state(160, 64, CENTRE_ONLY, [], 2)
     assert cleared["state"] == {**shown["state"], "dots": []}
+
+    assert clear_two["results"][-1]["state"] == _state(160, 64, CENTRE_RIGHT, [], 0)
 
     masks = [r["state"]["inUse"] for r in reset["results"]]
     assert masks == [
@@ -728,6 +743,16 @@ def test_drag_rules(tmp_path, p):
     assert last["message"] == T["state_misses"]
     assert last["state"] == _state(165, 64, CENTRE_RIGHT, [], 0)
     assert last["drag"]["id"] == 2
+
+
+def test_drag_updates_carry_through_moves(tmp_path, p):
+    (out,) = _transitions(tmp_path, p, INTERLEAVED_DRAG)
+    _, *drag = out["results"]
+    assert [r["apply"] for r in drag] == [None, True, None, True, None]
+    assert [r["drag"]["updates"] for r in drag] == [0, 0, 1, 1, 2]
+    first, again = drag[2], drag[4]
+    assert first["message"] == T["state_fits_one"]
+    assert again["message"] is None
 
 
 def test_transitions_do_not_mutate(tmp_path, p):
