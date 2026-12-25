@@ -263,7 +263,8 @@ def test_widget_text_is_pinned():
 def test_invite_names_the_right_hand_clock(p):
     right = max(p["clocks"])
     assert right != p["clocks"][p["centre"]]
-    assert f"x = {right:g}" in WIDGET_TEXT["invite"]
+    whole_number = rf"x = {re.escape(f'{right:g}')}(?![\d.]\d|\d)"
+    assert re.search(whole_number, WIDGET_TEXT["invite"])
 
 
 def test_widget_text_avoids_banned_words():
