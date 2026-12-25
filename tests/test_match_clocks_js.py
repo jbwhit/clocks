@@ -663,7 +663,9 @@ def test_slide_and_toggle_rules(tmp_path, p):
         [True, False, True],
         CENTRE_ONLY,
     ]
-    assert reset["results"][-1]["state"]["step"] == 2
+    shown_again = reset["results"][-1]
+    assert shown_again["message"] == ANNOUNCEMENTS[1][-1]
+    assert shown_again["state"] == _state(160, 64, CENTRE_ONLY, [(160, 64)], 2)
 
     missed = two_clocks["results"][-1]
     assert missed["message"] == T["state_misses"]
