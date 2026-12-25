@@ -1,12 +1,16 @@
 # Match the clocks follow-ups: design
 
-Status: draft, revision 1 (2026-12-24), awaiting Codex xhigh review.
+Status: draft, revision 2 (2026-12-24). Revision 2 takes in Codex xhigh
+round 1 on revision 1 (`9580374`): NOT YET SOUND, two Important and four
+Minor findings, all accepted.
 
 PR #36 put the "Match the clocks" interactive on page 2
 (`site/story/one-clock-is-not-enough.qmd`; design
 `docs/plans/2026-12-05-match-the-clocks-design.md`). Its final review left
-four items unfixed, by ruling. This design closes three of them and records
-why the fourth stays.
+five items unfixed, by ruling. This design closes three of them and records
+why the other two stay: the search-index note (Non-goals) and a
+disagreement between the JS and Python references on a zero-mass guess
+placed exactly at a clock, which #36 ruled no reader can reach.
 
 **Owner decisions (2026-12-24).** On "any open tasks?", I suggested the
 interactive's phone and wording fixes as the next work. The owner replied
@@ -17,8 +21,9 @@ owner chose "A".
 ## Intent
 
 The interactive teaches by watching dots collect on the map while the
-reader moves the guess. On a phone the map is off-screen whenever a slider
-is in reach, so the lesson cannot be seen while it happens. Two pieces of
+reader moves the guess. On a phone the sliders and the map do not fit on
+one screen together (on the short phones measured, by a wide margin), so
+the lesson cannot be seen while it happens. Two pieces of
 wording read ambiguously, and the code that turns reader actions into state
 changes has no automated test.
 
@@ -34,8 +39,10 @@ Offsets are in CSS px from the top of the strip (`.mc-strip`):
 | 390×844 | 91-243 | 314-646 | 750-896 |
 | 1280×800 | 179-271 | 321-462 | 544-844 |
 
-On every phone width the map's bottom is more than 600 px below the top of
-the sliders. On desktop, sliders and map fit on one screen together.
+From the top of the sliders to the bottom of the map is 798 px at
+375×667, 791 px at 360×640 and 805 px at 390×844, against roughly 550, 520
+and 730 px of visible page once browser bars are counted. On desktop,
+sliders and map fit on one screen together.
 
 ## Goals
 
@@ -51,10 +58,15 @@ the sliders. On desktop, sliders and map fit on one screen together.
      the map would put a focusable control visually before the checkboxes
      but after them in tab order.
    - Above 600 px nothing changes.
-   - Acceptance: at 375×667 and 360×640, the map's bottom is at most 480 px
-     below the top of the strip (expected about 420), so strip, sliders and
-     map fit in one screen with room for browser bars. At 1280×800 the
-     offsets in the table above are unchanged.
+   - The full phone visual sequence, top to bottom: worked example and
+     invitation, strip, sliders, map heading, map, saved-fit summary, rows
+     heading, bar rows, band note, "Clear dots", status line.
+   - Acceptance: at 375×667 and 360×640, measured from the top of the
+     strip, the map's top is positive (below the sliders' bottom) and its
+     bottom is at most 480 px (expected about 420), so strip, sliders and
+     map fit in one screen with room for browser bars. The rows heading's
+     top is below the summary's bottom, and "Clear dots" is below the band
+     note. At 1280×800 the offsets in the table above are unchanged.
 2. **Wording.**
    - `WIDGET_TEXT["invite"]`: "Then put the right clock in use." becomes
      "Then also put the clock at x = 5 in use." The checkbox it refers to is
@@ -62,11 +74,31 @@ the sliders. On desktop, sliders and map fit on one screen together.
      correct clock". My call: keep it a fixed sentence, with a test that
      the "x = 5" in it equals the right-hand clock's position in the demo
      archive's payload, so a moved clock turns the test red.
-   - Status sentences get a subject:
+   - Sentences without a subject get one. The #36 follow-up was about
+     announcements such as "12 still fit the clocks in use", where the
+     listener has to guess what "12" counts. The survivor sentences name
+     the saved fits:
+     - `surviving_one`: "One saved fit still fits the clocks in use, at
+       x = {x}, M = {m}."
+     - `surviving_many`: "{count} saved fits still fit the clocks in use,
+       x from {x0} to {x1}, M from {m0} to {m1}."
+     - `surviving_zero` ("None of the saved fits fits the clocks in use.")
+       and `surviving_none_in_use` already name them and stay.
+
+     The guess-state sentences, which open every announcement, get "This
+     guess":
      - `state_fits_one`: "This guess fits the clock in use, within the noise."
      - `state_fits_many`: "This guess fits every clock in use, within the noise."
      - `state_misses`: "This guess misses at least one clock in use."
      - `state_outside` and `state_none` already read as sentences and stay.
+
+     Complete announcements are pinned as literals in the Node tests, for
+     example the checkbox announcement on the original keyboard route
+     (Show me step 3, then x = 2.40 and M from 0.0905 to 0.0960, then the
+     clock at x = 5 put in use): "This guess fits every clock in use,
+     within the noise. 12 saved fits still fit the clocks in use, x from
+     2.40 to 2.40, M from 0.0905 to 0.0960." The exact count and spans are
+     whatever the route produces; the plan fixes the route.
    - Page prose that says "the centre and right clocks" (page 2 and the
      static figure's text) stays: next to "centre", "right" reads as a
      side.
@@ -79,8 +111,10 @@ the sliders. On desktop, sliders and map fit on one screen together.
      each takes the state and the action and returns the new state and the
      status message to announce (or none);
    - the drag rules: when a touch becomes a drag (`INTENT_PX` sideways and
-     more sideways than vertical; mouse and pen at once), and when a drag
-     update announces (first update, or the guess moved).
+     more sideways than vertical; mouse and pen at once); that every
+     accepted drag update evaluates the guess and saves it if it fits,
+     even when the position index is unchanged; and that an update
+     announces only on a drag's first update or when the guess moved.
 
    The page layer keeps reading events, measuring the strip, drawing, and
    writing the live region. Behaviour is unchanged; each transition gets
@@ -90,8 +124,9 @@ the sliders. On desktop, sliders and map fit on one screen together.
 ## Non-goals
 
 - **The search index keeps the no-JavaScript note.** Quarto 1.11.9's
-  search indexer removes only `script` and `style` elements and has no
-  exclusion class (its `noscript` removal is in a different function, not
+  search indexer removes the title block, the table of contents, and
+  `script` and `style` elements, then indexes section text; it has no
+  per-element exclusion class (its `noscript` removal is in a different function, not
   the search index). The workarounds (the note's text in CSS `content`, or
   rewriting `search.json` after the render) cost more than the harm: a
   search for "JavaScript" lists page 2.
@@ -116,14 +151,28 @@ the sliders. On desktop, sliders and map fit on one screen together.
 ## Testing
 
 - Node tests for each transition (goal 3), with mutation probes on the
-  moved logic: each transition rule broken once must turn a test red.
-- A CSS test pins the phone rule: inside the 600 px media query, the root
-  lays out as a column and the map group is ordered before the bar rows.
-- Manual browser check, recorded on the PR: page 2 rendered and measured at
-  the four viewports above, against goal 1's acceptance numbers, with
-  screenshots at 375×667 in both themes looked at by a person or a model;
-  a touch drag and a slider change at 375 px still save dots and update the
-  map.
+  moved logic: each transition rule broken once must turn a test red. The
+  probes include a drag update that skips evaluation when the index is
+  unchanged.
+- A CSS test pins the phone rule and reads only the 600 px media query's
+  block (the existing `_css_blocks` helper in `tests/test_match_clocks.py`
+  flattens media queries, so it cannot be used as is). It pins the root as
+  a column and the order of every reordered element, so that the full
+  sequence in goal 1 follows: neither the map ahead of the strip and
+  sliders, nor "Clear dots" ahead of the checkboxes, passes.
+- Manual browser check, recorded on the PR, on a fresh render of page 2:
+  - measured at the four viewports above, against goal 1's acceptance
+    numbers;
+  - screenshots at 375×667 in both themes, looked at by a person or a
+    model;
+  - at 375×667 with touch emulation, every control exercised through real
+    events, with the status text recorded after each: Show me 1, 2 and 3;
+    the x slider and the M slider; set M to 0.0370, then a touch drag along
+    the strip, which must save dots (at the starting mass 0.0185 no
+    position fits, so a drag there saves nothing); the right clock's
+    checkbox on and off; "Clear dots".
+  The event listeners themselves have no automated test; this check is
+  their coverage.
 
 ## Left to the builder
 
