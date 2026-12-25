@@ -485,3 +485,239 @@ def test_guess_state_at_exact_cutoff(tmp_path, p):
     assert out["states"] == ["fits", "misses"]
     assert out["states"][0] == reference_state(160, 64, (True, True, True), synthetic)
     assert out["states"][1] == reference_state(160, 64, (True, True, True), tighter)
+
+
+def _show(n: int) -> dict:
+    return {"do": "show", "n": n}
+
+
+def _slide(key: str, index: int) -> dict:
+    return {"do": "slide", "key": key, "index": index}
+
+
+def _toggle(k: int, checked: bool) -> dict:
+    return {"do": "toggle", "k": k, "checked": checked}
+
+
+CLEAR = {"do": "clear"}
+
+
+def _drag_start(pointer_id: int, pointer_type: str, x: int = 0, y: int = 0) -> dict:
+    start = {"do": "dragStart", "pointerId": pointer_id, "pointerType": pointer_type}
+    return {**start, "x": x, "y": y}
+
+
+def _drag_move(x: int, y: int) -> dict:
+    return {"do": "dragMove", "x": x, "y": y}
+
+
+def _drag_update(i: int) -> dict:
+    return {"do": "dragUpdate", "i": i}
+
+
+def _state(i: int, j: int, mask: list, dots: list, step: int) -> dict:
+    return {"i": i, "j": j, "inUse": mask, "dots": _dots(dots), "step": step}
+
+
+SHOW_SEQUENCE = [_show(1), _show(2), _show(3)]
+KEYBOARD_ROUTE = [
+    _show(3),
+    _slide("i", 208),
+    *[_slide("j", j) for j in range(157, 183)],
+    _toggle(2, True),
+    _toggle(2, False),
+    CLEAR,
+]
+MISS_THEN_FIT = [_show(2), _slide("i", 172), _slide("i", 165)]
+TOGGLE_NEVER_SAVES = [_show(2), CLEAR, _toggle(2, True), _toggle(2, False)]
+CLEAR_AFTER_SHOW = [_show(2), CLEAR]
+SHOW_RESETS_CLOCKS = [_toggle(0, True), _toggle(2, True), _toggle(1, False), _show(2)]
+MISS_WITH_TWO_CLOCKS = [_show(2), CLEAR, _toggle(2, True), _slide("i", 165)]
+# Offsets from the start point (100, 200).
+TOUCH_DRAG = [
+    _drag_start(7, "touch", 100, 200),
+    _drag_move(107, 200),
+    _drag_move(108, 208),
+    _drag_move(108, 191),
+    _drag_move(108, 207),
+    _drag_move(100, 250),
+]
+TOUCH_DRAG_LEFT = [_drag_start(8, "touch", 100, 200), _drag_move(92, 207)]
+POINTER_STARTS = [
+    _drag_start(1, "mouse"),
+    _drag_start(2, "pen"),
+    _drag_start(3, "touch"),
+]
+MOUSE_DRAG = [
+    _show(2),
+    _drag_start(1, "mouse"),
+    _drag_update(160),
+    CLEAR,
+    _drag_update(160),
+    _drag_update(161),
+    _drag_update(172),
+]
+DRAG_MISS_WITH_TWO_CLOCKS = [
+    _show(2),
+    CLEAR,
+    _toggle(2, True),
+    _drag_start(2, "mouse"),
+    _drag_update(165),
+]
+ACTION_CASES = [
+    SHOW_SEQUENCE,
+    KEYBOARD_ROUTE,
+    MISS_THEN_FIT,
+    TOGGLE_NEVER_SAVES,
+    CLEAR_AFTER_SHOW,
+    SHOW_RESETS_CLOCKS,
+    MISS_WITH_TWO_CLOCKS,
+    TOUCH_DRAG,
+    TOUCH_DRAG_LEFT,
+    POINTER_STARTS,
+    MOUSE_DRAG,
+    DRAG_MISS_WITH_TWO_CLOCKS,
+]
+
+
+def _transitions(tmp_path: Path, p: dict, *action_lists: list) -> list[dict]:
+    cases = [{"p": "d", "actions": actions} for actions in action_lists]
+    return run_node(tmp_path, {"d": p}, transitions=cases)["transitions"]
+
+
+def test_initial_state(tmp_path, p):
+    (out,) = _transitions(tmp_path, p, [])
+    assert out["initial"] == _state(160, 27, CENTRE_ONLY, [], 1)
+
+
+def test_show_sequence(tmp_path, p):
+    (out,) = _transitions(tmp_path, p, SHOW_SEQUENCE)
+    results = out["results"]
+    assert [r["message"] for r in results] == [text for *_, text in ANNOUNCEMENTS]
+    assert [r["state"] for r in results] == [
+        _state(160, 27, CENTRE_ONLY, [], 1),
+        _state(160, 64, CENTRE_ONLY, [(160, 64)], 2),
+        _state(120, 156, CENTRE_ONLY, [(160, 64), (120, 156)], 3),
+    ]
+
+
+def test_keyboard_route_names_survivors(tmp_path, p):
+    (out,) = _transitions(tmp_path, p, KEYBOARD_ROUTE)
+    on, off, cleared = out["results"][-3:]
+    assert on["message"] == (
+        "This guess fits every clock in use, within the noise. 12 saved fits still fit the clocks in use, x from 2.40 to 2.40, M from 0.0905 to 0.0960."
+    )
+    dots = [(dot["i"], dot["j"]) for dot in on["state"]["dots"]]
+    assert len(dots) == 25
+    survivors = [
+        (i, j)
+        for i, j in dots
+        if reference_state(i, j, tuple(CENTRE_RIGHT), p) == "fits"
+    ]
+    xs = [x_of(i, p) for i, _ in survivors]
+    ms = [m_of(j, p) for _, j in survivors]
+    spans = (
+        f"x from {min(xs):.2f} to {max(xs):.2f}, M from {min(ms):.4f} to {max(ms):.4f}."
+    )
+    assert f"{len(survivors)} saved fits still fit" in on["message"]
+    assert on["message"].endswith(spans)
+    assert off["message"] == (
+        "This guess fits the clock in use, within the noise. 25 saved fits still fit the clocks in use, x from -2.00 to 2.40, M from 0.0830 to 0.0960."
+    )
+    assert off["state"] == _state(208, 182, CENTRE_ONLY, dots, 0)
+    assert cleared["message"] == T["cleared"]
+    assert cleared["state"] == _state(208, 182, CENTRE_ONLY, [], 0)
+
+
+def test_slide_and_toggle_rules(tmp_path, p):
+    miss_fit, toggled, clear, reset, two_clocks = _transitions(
+        tmp_path,
+        p,
+        MISS_THEN_FIT,
+        TOGGLE_NEVER_SAVES,
+        CLEAR_AFTER_SHOW,
+        SHOW_RESETS_CLOCKS,
+        MISS_WITH_TWO_CLOCKS,
+    )
+    miss, fit = miss_fit["results"][1:]
+    assert miss["message"] == T["state_misses"]
+    assert miss["state"] == _state(172, 64, CENTRE_ONLY, [(160, 64)], 0)
+    assert fit["message"] == T["state_fits_one"]
+    assert fit["state"] == _state(165, 64, CENTRE_ONLY, [(160, 64), (165, 64)], 0)
+
+    on, off = toggled["results"][2:]
+    assert on["message"] == "This guess misses at least one clock in use."
+    assert on["state"] == _state(160, 64, CENTRE_RIGHT, [], 0)
+    assert off["message"] == "This guess fits the clock in use, within the noise."
+    assert off["state"] == _state(160, 64, CENTRE_ONLY, [], 0)
+
+    shown, cleared = clear["results"]
+    assert cleared["message"] == T["cleared"]
+    assert cleared["state"] == _state(160, 64, CENTRE_ONLY, [], 2)
+    assert cleared["state"] == {**shown["state"], "dots": []}
+
+    masks = [r["state"]["inUse"] for r in reset["results"]]
+    assert masks == [
+        [True, True, False],
+        [True, True, True],
+        [True, False, True],
+        CENTRE_ONLY,
+    ]
+    assert reset["results"][-1]["state"]["step"] == 2
+
+    missed = two_clocks["results"][-1]
+    assert missed["message"] == T["state_misses"]
+    assert missed["state"] == _state(165, 64, CENTRE_RIGHT, [], 0)
+
+
+def test_drag_rules(tmp_path, p):
+    starts, touch, left, mouse, two_clocks = _transitions(
+        tmp_path,
+        p,
+        POINTER_STARTS,
+        TOUCH_DRAG,
+        TOUCH_DRAG_LEFT,
+        MOUSE_DRAG,
+        DRAG_MISS_WITH_TWO_CLOCKS,
+    )
+    assert [r["drag"]["sideways"] for r in starts["results"]] == [True, True, False]
+    assert starts["results"][0]["drag"] == {
+        "id": 1,
+        "x0": 0,
+        "y0": 0,
+        "sideways": True,
+        "updates": 0,
+    }
+
+    moves = touch["results"][1:]
+    assert [r["apply"] for r in moves] == [False, False, False, True, True]
+    assert [r["drag"]["sideways"] for r in moves] == [False, False, False, True, True]
+    assert [r["drag"]["id"] for r in touch["results"]] == [7] * 6
+    assert left["results"][-1]["apply"] is True
+    assert left["results"][-1]["drag"]["id"] == 8
+
+    updates = mouse["results"][2:]
+    first, cleared, again, moved, missed = updates
+    assert [r["message"] for r in (first, again, moved, missed)] == [
+        T["state_fits_one"],
+        None,
+        T["state_fits_one"],
+        T["state_misses"],
+    ]
+    assert [r["drag"]["updates"] for r in updates] == [1, 1, 2, 3, 4]
+    assert [r["drag"]["id"] for r in updates] == [1] * 5
+    assert cleared["state"]["dots"] == []
+    assert again["state"] == _state(160, 64, CENTRE_ONLY, [(160, 64)], 0)
+    both = [(160, 64), (161, 64)]
+    assert moved["state"] == _state(161, 64, CENTRE_ONLY, both, 0)
+    assert missed["state"] == _state(172, 64, CENTRE_ONLY, both, 0)
+
+    last = two_clocks["results"][-1]
+    assert last["message"] == T["state_misses"]
+    assert last["state"] == _state(165, 64, CENTRE_RIGHT, [], 0)
+    assert last["drag"]["id"] == 2
+
+
+def test_transitions_do_not_mutate(tmp_path, p):
+    for actions, out in zip(ACTION_CASES, _transitions(tmp_path, p, *ACTION_CASES)):
+        assert [r["unchanged"] for r in out["results"]] == [True] * len(actions)

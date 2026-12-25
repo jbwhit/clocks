@@ -4,6 +4,7 @@
 "use strict";
 
 const fs = require("fs");
+const { isDeepStrictEqual } = require("util");
 const core = require("../../site/match-clocks.js");
 
 const fixture = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
@@ -42,6 +43,49 @@ function formatted(c) {
   return core.formatResidual(core.residuals(c.i, c.j, payloadOf(c))[c.k]);
 }
 
+// One reader action applied to {state, drag}: the new pair, what the action
+// says, and (for dragMove) whether it moves the guess.
+function act({ state, drag }, action, p) {
+  const quiet = { state, drag, apply: null, message: null };
+  switch (action.do) {
+    case "show":
+      return { ...quiet, ...core.show(state, action.n, p) };
+    case "slide":
+      return { ...quiet, ...core.slide(state, action.key, action.index, p) };
+    case "toggle":
+      return { ...quiet, ...core.toggleClock(state, action.k, action.checked, p) };
+    case "clear":
+      return { ...quiet, ...core.clearDots(state, p) };
+    case "dragStart": {
+      const { pointerId, pointerType, x, y } = action;
+      return { ...quiet, drag: core.dragStart(pointerId, pointerType, x, y) };
+    }
+    case "dragMove":
+      return { ...quiet, ...core.dragMove(drag, action.x, action.y) };
+    case "dragUpdate":
+      return { ...quiet, ...core.dragUpdate(state, drag, action.i, p) };
+    default:
+      throw new Error(`no such action: ${action.do}`);
+  }
+}
+
+// Actions in order from the initial state. `unchanged` says that the call left
+// the state and drag it was given as they were.
+function transitions(c) {
+  const p = payloadOf(c);
+  const initial = core.initialState(p);
+  let current = { state: initial, drag: null };
+  const first = structuredClone(initial);
+  const results = c.actions.map((action) => {
+    const before = structuredClone(current);
+    const after = act(current, action, p);
+    const unchanged = isDeepStrictEqual(current, before);
+    current = { state: after.state, drag: after.drag };
+    return structuredClone({ ...after, unchanged });
+  });
+  return { initial: first, results };
+}
+
 const answers = {
   rates: cases("rates").map((c) => core.rates(c.i, c.j, payloadOf(c))),
   residuals: cases("residuals").map((c) => core.residuals(c.i, c.j, payloadOf(c))),
@@ -64,5 +108,6 @@ const answers = {
     core.exampleAnnounce(c.n, c.dots, c.inUse, payloadOf(c)),
   ),
   conversions: cases("conversions").map(convert),
+  transitions: cases("transitions").map(transitions),
 };
 process.stdout.write(JSON.stringify(answers));

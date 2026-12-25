@@ -6,6 +6,7 @@ const MatchClocksCore = (function () {
   "use strict";
 
   const MAX_DOTS = 500;
+  const INTENT_PX = 8; // horizontal travel that makes a touch a drag
 
   function xOf(i, p) {
     return (i + p.grid.x.offset) / p.grid.x.scale;
@@ -148,7 +149,95 @@ const MatchClocksCore = (function () {
     return message.replace(/\s+/g, " ").trim();
   }
 
+  // --- Transitions ------------------------------------------------------
+  // What each reader action does to the state {i, j, inUse, dots, step}.
+  // None of these mutates its arguments.
+
+  function centreOnly(p) {
+    return p.clocks.map((_, k) => k === p.centre);
+  }
+
+  function initialState(p) {
+    const { i, j } = p.examples[0];
+    return { i, j, inUse: centreOnly(p), dots: [], step: 1 };
+  }
+
+  function saveIfFits(state, p) {
+    const { i, j, inUse, dots } = state;
+    if (guessState(i, j, inUse, p) !== "fits") return state;
+    return { ...state, dots: saveDot(dots, i, j) };
+  }
+
+  function sentenceFor({ i, j, inUse }, p) {
+    return stateSentence(i, j, inUse, p);
+  }
+
+  // A slider move; `key` is "i" or "j".
+  function slide(state, key, index, p) {
+    const next = saveIfFits({ ...state, [key]: index, step: 0 }, p);
+    return { state: next, message: sentenceFor(next, p) };
+  }
+
+  function show(state, n, p) {
+    const { i, j } = p.examples[n - 1];
+    const shown = { ...state, i, j, inUse: centreOnly(p), step: n };
+    const next = saveIfFits(shown, p);
+    const message = exampleAnnounce(n, next.dots, next.inUse, p);
+    return { state: next, message };
+  }
+
+  // Changing the clocks re-evaluates the dots; it never saves one.
+  function toggleClock(state, k, checked, p) {
+    const inUse = state.inUse.map((flag, m) => (m === k ? checked : flag));
+    const next = { ...state, inUse, step: 0 };
+    const { surviving } = summaryText(next.dots, inUse, p);
+    const parts = [sentenceFor(next, p), surviving];
+    return { state: next, message: parts.filter((part) => part !== "").join(" ") };
+  }
+
+  // Clearing never evaluates the guess.
+  function clearDots(state, p) {
+    return { state: { ...state, dots: [] }, message: p.text.cleared };
+  }
+
+  // Mouse and pen move the guess on press; touch only once the pointer has
+  // travelled INTENT_PX sideways, and farther sideways than up or down, so a
+  // vertical swipe (touch-action: pan-y) scrolls the page instead.
+  function dragStart(pointerId, pointerType, x, y) {
+    const sideways = pointerType !== "touch";
+    return { id: pointerId, x0: x, y0: y, sideways, updates: 0 };
+  }
+
+  // `apply` says whether this move updates the guess.
+  function dragMove(drag, x, y) {
+    const dx = Math.abs(x - drag.x0);
+    const dy = Math.abs(y - drag.y0);
+    const sideways = drag.sideways || (dx >= INTENT_PX && dx > dy);
+    return { drag: { ...drag, sideways }, apply: sideways };
+  }
+
+  // Every drag update evaluates the guess and saves it if it fits. There is a
+  // message only on a drag's first update or when the guess moves, so a
+  // pixel-by-pixel drag does not flood the live region.
+  function dragUpdate(state, drag, i, p) {
+    const announced = drag.updates === 0 || i !== state.i;
+    const next = saveIfFits({ ...state, i, step: 0 }, p);
+    return {
+      state: next,
+      drag: { ...drag, updates: drag.updates + 1 },
+      message: announced ? sentenceFor(next, p) : null,
+    };
+  }
+
   return {
+    initialState,
+    slide,
+    show,
+    toggleClock,
+    clearDots,
+    dragStart,
+    dragMove,
+    dragUpdate,
     xOf,
     mOf,
     rates,
@@ -184,7 +273,6 @@ if (typeof document !== "undefined") {
     const MAP = { left: 72, right: 16, top: 12, bottom: 52 };
     const BAR_CLIP = 8; // bars are drawn out to ±8σ
     const HIT_CSS_RADIUS = 22; // the drag target spans at least 44 CSS px
-    const INTENT_PX = 8; // horizontal travel that makes a touch a drag
     const FONT = 17; // label size in viewBox units on a wide screen
     const MIN_FONT_PX = 12; // a label never renders smaller, in CSS px
     // Map marks in CSS px: a survivor is a filled disc; a rejected fit is a
@@ -199,11 +287,10 @@ if (typeof document !== "undefined") {
       const data = document.getElementById("match-clocks-data");
       if (data === null) throw new Error("match-clocks: #match-clocks-data is missing");
       const p = JSON.parse(data.textContent);
-      const first = p.examples[0];
       const w = {
         p,
         el: elementsOf(root),
-        state: { i: first.i, j: first.j, inUse: centreOnly(p), dots: [], step: 1 },
+        state: core.initialState(p),
         hitRadius: STRIP.massMax,
         pending: null,
       };
@@ -242,10 +329,6 @@ if (typeof document !== "undefined") {
       };
     }
 
-    function centreOnly(p) {
-      return p.clocks.map((_, k) => k === p.centre);
-    }
-
     // --- Events -----------------------------------------------------------
 
     function bindEvents(w) {
@@ -264,66 +347,48 @@ if (typeof document !== "undefined") {
 
     // Sliders carry integer indices; no decimal is ever read back.
     function onSlider(w, key, input) {
-      w.state[key] = Number.parseInt(input.value, 10);
-      w.state.step = 0;
-      guessChanged(w);
-    }
-
-    function guessChanged(w) {
-      saveIfFits(w);
-      draw(w);
-      announce(w, stateSentence(w));
+      const index = Number.parseInt(input.value, 10);
+      commit(w, core.slide(w.state, key, index, w.p));
     }
 
     function onShow(w, n) {
-      const { i, j } = w.p.examples[n - 1];
-      Object.assign(w.state, { i, j, inUse: centreOnly(w.p), step: n });
-      saveIfFits(w);
-      draw(w);
-      announce(w, core.exampleAnnounce(n, w.state.dots, w.state.inUse, w.p));
+      commit(w, core.show(w.state, n, w.p));
     }
 
-    // Changing the clocks re-evaluates the dots; it never saves one.
     function onCheckbox(w, k, checked) {
-      w.state.inUse = w.state.inUse.map((flag, m) => (m === k ? checked : flag));
-      w.state.step = 0;
+      commit(w, core.toggleClock(w.state, k, checked, w.p));
+    }
+
+    function commit(w, { state, message }) {
+      w.state = state;
       draw(w);
-      const { surviving } = core.summaryText(w.state.dots, w.state.inUse, w.p);
-      announce(w, joinParts([stateSentence(w), surviving]));
+      announce(w, message);
     }
 
     // Clearing never evaluates the guess: only the map and summary change.
     function onClear(w) {
-      w.state.dots = [];
+      const { state, message } = core.clearDots(w.state, w.p);
+      w.state = state;
       drawMap(w);
       drawSummary(w);
-      announce(w, w.p.text.cleared);
+      announce(w, message);
     }
 
-    // Mouse and pen move the guess on press; touch only once the pointer has
-    // travelled INTENT_PX sideways, and farther sideways than up or down, so a
-    // vertical swipe (touch-action: pan-y) scrolls the page instead.
     function bindDrag(w) {
       const strip = w.el.strip;
       let drag = null;
       strip.addEventListener("pointerdown", (event) => {
         if (drag !== null || event.button !== 0) return;
         strip.setPointerCapture(event.pointerId);
-        const touch = event.pointerType === "touch";
-        const id = event.pointerId;
-        const start = { x0: event.clientX, y0: event.clientY };
-        drag = { id, ...start, sideways: !touch, updates: 0 };
-        if (!touch) dragTo(w, drag, event.clientX);
+        const { pointerId, pointerType, clientX, clientY } = event;
+        drag = core.dragStart(pointerId, pointerType, clientX, clientY);
+        if (drag.sideways) drag = dragTo(w, drag, clientX);
       });
       strip.addEventListener("pointermove", (event) => {
         if (drag === null || event.pointerId !== drag.id) return;
-        if (!drag.sideways) {
-          const dx = Math.abs(event.clientX - drag.x0);
-          const dy = Math.abs(event.clientY - drag.y0);
-          if (dx < INTENT_PX || dx <= dy) return;
-          drag.sideways = true;
-        }
-        dragTo(w, drag, event.clientX);
+        const move = core.dragMove(drag, event.clientX, event.clientY);
+        drag = move.drag;
+        if (move.apply) drag = dragTo(w, drag, event.clientX);
       });
       const end = (event) => {
         if (drag !== null && event.pointerId === drag.id) drag = null;
@@ -333,30 +398,20 @@ if (typeof document !== "undefined") {
       );
     }
 
-    // Every drag update evaluates the guess and saves it if it fits. The status
-    // is written only on a drag's first update or when the guess moves, so a
-    // pixel-by-pixel drag does not flood the live region.
+    // One drag update; returns the drag as it now is. A strip with no width
+    // cannot place the guess, so it consumes no update.
     function dragTo(w, drag, clientX) {
       const rect = w.el.strip.getBoundingClientRect();
-      if (rect.width === 0) return;
+      if (rect.width === 0) return drag;
       const width = w.el.strip.viewBox.baseVal.width;
       const svgX = ((clientX - rect.left) / rect.width) * width;
       const f = (svgX - STRIP.pad) / (width - 2 * STRIP.pad);
       const i = core.indexFromFraction(f, w.p.grid.x.count);
-      const moved = i !== w.state.i;
-      const first = drag.updates === 0;
-      drag.updates += 1;
-      w.state.i = i;
-      w.state.step = 0;
-      saveIfFits(w);
+      const update = core.dragUpdate(w.state, drag, i, w.p);
+      w.state = update.state;
       draw(w);
-      if (first || moved) announce(w, stateSentence(w));
-    }
-
-    function saveIfFits(w) {
-      const { i, j, inUse } = w.state;
-      if (core.guessState(i, j, inUse, w.p) !== "fits") return;
-      w.state.dots = core.saveDot(w.state.dots, i, j);
+      if (update.message !== null) announce(w, update.message);
+      return update.drag;
     }
 
     // --- Status -----------------------------------------------------------
@@ -370,15 +425,6 @@ if (typeof document !== "undefined") {
         w.pending = null;
         w.el.status.textContent = message;
       });
-    }
-
-    function stateSentence(w) {
-      const { i, j, inUse } = w.state;
-      return core.stateSentence(i, j, inUse, w.p);
-    }
-
-    function joinParts(parts) {
-      return parts.filter((part) => part !== "").join(" ");
     }
 
     // --- Drawing ----------------------------------------------------------
