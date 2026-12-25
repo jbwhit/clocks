@@ -468,6 +468,49 @@ def test_block_shape(replay, p):
         assert node.tag != "figure"
 
 
+def _shape(node: _Node) -> str:
+    """ "tag.first-class", or the bare tag."""
+    classes = (node.attrs.get("class") or "").split()
+    return ".".join([node.tag, *classes[:1]])
+
+
+def _elements(node: _Node) -> list[_Node]:
+    return [child for child in node.children if isinstance(child, _Node)]
+
+
+def test_block_groups(replay):
+    tree = _tree("\n".join(match_clocks_block(replay).split("\n")[1:-1]))
+    (root,) = _find(tree, id="match-clocks")
+    assert [_shape(node) for node in _elements(root)] == [
+        "script",
+        "h3.mc-heading",
+        "ol.mc-steps",
+        "p.mc-invite",
+        "svg.mc-strip",
+        "div.mc-sliders",
+        "div.mc-bar-group",
+        "div.mc-map-group",
+        "button.mc-clear",
+        "p.mc-status",
+    ]
+    # The phone layout orders these groups by CSS; DOM order is reading order.
+    expected = {
+        "mc-bar-group": (
+            ["h4.mc-subheading", "div.mc-rows", "p.mc-note"],
+            "rows_heading",
+        ),
+        "mc-map-group": (
+            ["h4.mc-subheading", "svg.mc-map", "div.mc-summary"],
+            "map_heading",
+        ),
+    }
+    for name, (shapes, heading) in expected.items():
+        (group,) = _find(tree, class_=name)
+        assert group.tag == "div"
+        assert [_shape(node) for node in _elements(group)] == shapes, name
+        assert _elements(group)[0].text() == WIDGET_TEXT[heading]
+
+
 def test_block_escapes_script_end(replay, monkeypatch):
     monkeypatch.setitem(WIDGET_TEXT, "cleared", "</script><b>")
     block = match_clocks_block(replay)
@@ -516,3 +559,95 @@ def test_styles_pin_the_palette(theme):
     for role in _PALETTE_ROLES:
         name = f"--mc-{role.replace('_', '-')}"
         assert declared.get(name) == getattr(colours, role), (theme, role)
+
+
+_PHONE_MEDIA = "@media (max-width: 600px)"
+
+
+def _css_items(css: str) -> list[tuple[str, str]]:
+    """(prelude, body) of each outermost block, matching braces."""
+    items, depth, start, opened = [], 0, 0, 0
+    for at, char in enumerate(css):
+        if char == "{":
+            if depth == 0:
+                opened = at
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            assert depth >= 0, "stray }"
+            if depth == 0:
+                prelude = " ".join(css[start:opened].split())
+                items.append((prelude, css[opened + 1 : at]))
+                start = at + 1
+    assert depth == 0, "unclosed {"
+    return items
+
+
+def _css_rules(items: list[tuple[str, str]]) -> list[tuple[str, dict[str, str]]]:
+    """(whole selector list, declarations) of each plain rule."""
+    rules = []
+    for prelude, body in items:
+        assert "{" not in body, prelude
+        declarations = {}
+        for declaration in body.split(";"):
+            if declaration.strip():
+                name, value = declaration.split(":", 1)
+                declarations[name.strip()] = value.strip()
+        rules.append((prelude, declarations))
+    return rules
+
+
+def _split_rules() -> tuple[list, list]:
+    """The stylesheet's rules inside the phone media block, and all the others."""
+    css = (Path(__file__).resolve().parents[1] / "site/styles.css").read_text()
+    items = _css_items(re.sub(r"/\*.*?\*/", "", css, flags=re.S))
+    (phone,) = [body for prelude, body in items if prelude == _PHONE_MEDIA]
+    outside = []
+    for prelude, body in items:
+        if prelude.startswith("@media"):
+            if prelude != _PHONE_MEDIA:
+                outside += _css_rules(_css_items(body))
+        else:
+            outside += _css_rules([(prelude, body)])
+    return _css_rules(_css_items(phone)), outside
+
+
+def _by_selector(rules: list) -> dict[str, dict[str, str]]:
+    merged: dict[str, dict[str, str]] = {}
+    for selectors, declarations in rules:
+        for selector in selectors.split(","):
+            merged.setdefault(selector.strip(), {}).update(declarations)
+    return merged
+
+
+def test_phone_order_rule():
+    phone_rules, outside_rules = _split_rules()
+    phone, outside = _by_selector(phone_rules), _by_selector(outside_rules)
+
+    assert phone["#match-clocks"]["display"] == "flex"
+    assert phone["#match-clocks"]["flex-direction"] == "column"
+    assert {s: d["order"] for s, d in phone.items() if "order" in d} == {
+        "#match-clocks .mc-map-group": "1",
+        "#match-clocks .mc-bar-group": "2",
+        "#match-clocks .mc-clear": "3",
+        "#match-clocks .mc-status": "3",
+    }
+    assert phone["#match-clocks .mc-clear"]["align-self"] == "flex-start"
+
+    # Wider screens keep the DOM order and normal block layout.
+    assert [s for s, d in outside.items() if "order" in d] == []
+    for selector, declarations in outside.items():
+        if selector.split()[-1].startswith("#match-clocks"):
+            assert "flex" not in declarations.get("display", ""), selector
+
+
+def test_hidden_root_stays_hidden():
+    phone_rules, outside_rules = _split_rules()
+    assert _by_selector(outside_rules)["#match-clocks[hidden]"]["display"] == "none"
+    # "#match-clocks" alone is less specific than "#match-clocks[hidden]", so
+    # the phone layout cannot show the root before the script has built it.
+    assert [
+        selectors
+        for selectors, declarations in phone_rules
+        if "flex" in declarations.get("display", "")
+    ] == ["#match-clocks"]

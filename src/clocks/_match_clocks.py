@@ -128,16 +128,21 @@ def match_clocks_block(replay: Replay) -> str:
         _slider_html("x", text["x_label"], grid["x"]["count"] - 1, start["i"]),
         _slider_html("m", text["m_label"], grid["m"]["count"] - 1, start["j"]),
         "</div>",
+        # Phones show the map group first, by CSS order; see site/styles.css.
+        '<div class="mc-bar-group">',
         f'<h4 class="mc-subheading no-anchor">{_e(text["rows_heading"])}</h4>',
         '<div class="mc-rows">',
         *(_row_html(k, c, k == payload["centre"]) for k, c in enumerate(clocks)),
         "</div>",
         f'<p class="mc-note">{_e(text["band_note"])}</p>',
+        "</div>",
+        '<div class="mc-map-group">',
         f'<h4 class="mc-subheading no-anchor">{_e(text["map_heading"])}</h4>',
         '<svg class="mc-map" viewBox="0 0 640 300" aria-hidden="true"'
         ' focusable="false"></svg>',
         '<div class="mc-summary"><p class="mc-saved"></p>'
         '<p class="mc-surviving"></p></div>',
+        "</div>",
         f'<button type="button" class="mc-clear">{_e(text["clear"])}</button>',
         '<p class="mc-status" role="status" aria-live="polite"></p>',
         "</div>",

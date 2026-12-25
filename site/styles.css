@@ -218,8 +218,25 @@ mjx-container[display="true"] {
   margin: 0.75rem 0 0;
 }
 @media (max-width: 600px) {
+  /* The map goes right under the sliders, where it can be watched while
+     sliding. DOM order, and so reading and tab order, is unchanged. */
   #match-clocks {
     padding: 0.75rem;
+    display: flex;
+    flex-direction: column;
+  }
+  #match-clocks .mc-map-group {
+    order: 1;
+  }
+  #match-clocks .mc-bar-group {
+    order: 2;
+  }
+  #match-clocks .mc-clear,
+  #match-clocks .mc-status {
+    order: 3;
+  }
+  #match-clocks .mc-clear {
+    align-self: flex-start;
   }
   #match-clocks .mc-sliders {
     grid-template-columns: minmax(0, 1fr) auto;
