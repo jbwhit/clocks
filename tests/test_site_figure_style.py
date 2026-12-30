@@ -5164,7 +5164,7 @@ def test_population_mass_pattern_refuses_a_malformed_prior_midpoint(bad: str) ->
     [
         ", against 278 for the filter",
         ", though the filter is never given those bounds",
-        ", and every case that passed on position also passed on mass",
+        ", and every case the filter passed on position also passed on mass",
     ],
 )
 def test_population_mass_pattern_refuses_a_dropped_clause(clause: str) -> None:

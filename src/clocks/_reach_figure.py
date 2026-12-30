@@ -451,6 +451,6 @@ def population_mass_sentence(
         f"mass bounds of {lo:.2f} and {hi:.2f} — passes every case on mass, "
         "though the filter is never given those bounds. The same guess as in "
         f"the range study, {prior_mid:.4f}, passes {prior_passed} of "
-        f"{len(study.cases)} cases, against {filter_passed} for the filter, and "
-        "every case that passed on position also passed on mass."
+        f"{len(study.cases)} cases on mass, against {filter_passed} for the "
+        "filter, and every case the filter passed on position also passed on mass."
     )

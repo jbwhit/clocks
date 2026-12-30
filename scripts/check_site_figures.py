@@ -630,8 +630,8 @@ _POPULATION_MASS = re.compile(
     rf"In the population study, guessing {_MASS} — halfway between its mass "
     rf"bounds of {_MASS} and {_MASS} — passes every case on mass, though the "
     r"filter is never given those bounds\. The same guess as in the range "
-    r"study, \d\.\d{4}, passes \d+ of \d+ cases, against \d+ for the filter, "
-    r"and every case that passed on position also passed on mass\."
+    r"study, \d\.\d{4}, passes \d+ of \d+ cases on mass, against \d+ for the "
+    r"filter, and every case the filter passed on position also passed on mass\."
 )
 
 # Page 8's population-study sentences (`clocks._reach_figure`): pass counts,

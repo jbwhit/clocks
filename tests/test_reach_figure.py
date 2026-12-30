@@ -480,8 +480,8 @@ def test_population_mass_sentence(
         "In the population study, guessing 0.05 — halfway between its mass "
         "bounds of 0.02 and 0.08 — passes every case on mass, though the filter "
         "is never given those bounds. The same guess as in the range study, "
-        "0.0775, passes 212 of 384 cases, against 278 for the filter, and every "
-        "case that passed on position also passed on mass."
+        "0.0775, passes 212 of 384 cases on mass, against 278 for the filter, "
+        "and every case the filter passed on position also passed on mass."
     )
 
 

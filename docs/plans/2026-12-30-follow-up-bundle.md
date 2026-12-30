@@ -33,9 +33,10 @@
 > The pass rule's mass check is a weak test.
 
 **Copy 2: `population_mass_sentence`** (the values are today's, computed as today):
-> In the population study, guessing 0.05 — halfway between its mass bounds of 0.02 and 0.08 — passes every case on mass, though the filter is never given those bounds. The same guess as in the range study, 0.0775, passes 212 of 384 cases, against 278 for the filter, and every case that passed on position also passed on mass.
+> In the population study, guessing 0.05 — halfway between its mass bounds of 0.02 and 0.08 — passes every case on mass, though the filter is never given those bounds. The same guess as in the range study, 0.0775, passes 212 of 384 cases on mass, against 278 for the filter, and every case the filter passed on position also passed on mass.
 
 - "The same guess as in the range study" refers to `range_mass_sentence`, which comes just before it and does not change. That sentence says where the guess comes from.
+- "on mass" and "the filter passed" were added after the whole-branch review: the page gives position-and-mass counts higher up, so the sentence says which check and whose passes it means.
 - "In the population study" is added because the sentence before it is about the range study, so "the study's mass bounds" could be read as the wrong study.
 
 ## Review Focus
@@ -123,7 +124,7 @@
 - [ ] **Step 1: Update the tests first.**
   - `test_population_mass_sentence` expects Copy 2 whole.
   - The malformed-midpoint test replaces `"range study, 0.0775,"` with the same text around `0.077`, `0.08` and `0.07750`. It keeps its assertion that the edit changed the sentence.
-  - The clause-removal test below it keeps both of its clauses, and gains a third: `", and every case that passed on position also passed on mass"`.
+  - The clause-removal test below it keeps both of its clauses, and gains a third: `", and every case the filter passed on position also passed on mass"`.
   - `test_page_8_mass_check_is_qualified`: the pinned paragraph starts with Copy 1. The count of "two facts bear on the mass check" becomes 0, by adding it to the `gone` list. The new lead-in is counted once.
 
 - [ ] **Step 2: Run them and confirm they fail** on the old text: `uv run pytest -q tests/test_reach_figure.py tests/test_site_figure_style.py -k "mass"`.
