@@ -77,9 +77,10 @@ def data_marks(ax: Axes) -> set[tuple[str, Form]]:
     pattern before scaling by line width, ``"solid"``, or ``None`` for no line.
     ``shape`` is the marker's path at a common size, ``"area"`` for a filled
     region, or ``None``. ``outline`` is ``"filled"``, the dash pattern of an
-    open marker's edge, or ``None`` without a marker. An artist in colours
-    that are not ``SENTINEL``'s gives no mark, and neither does anything that
-    draws nothing: a hidden artist, a line of width 0 or a marker of size 0.
+    marker that is open or cannot be filled, or ``None`` without a marker. No
+    mark comes from colours that are not ``SENTINEL``'s, or from what draws
+    nothing: a hidden artist, a line of width 0 or without two consecutive
+    finite points, a marker of size 0 or a scatter without finite points.
     """
     lines, items, patches = (
         [artist for artist in artists if artist.get_visible()]
@@ -137,9 +138,8 @@ def run_page(cells: Sequence[str], monkeypatch: pytest.MonkeyPatch) -> None:
         plt.close("all")
 
 
-# Matplotlib keeps dash patterns before scaling, and a line's own marker with
-# its transform, only in private attributes: ``_unscaled_dash_pattern``,
-# ``_us_linestyles`` and ``_marker``.
+# Unscaled dash patterns and a line's marker with its transform are private:
+# ``_unscaled_dash_pattern``, ``_us_linestyles`` and ``_marker``.
 def _dash(pattern: tuple[float, Sequence[float] | None]) -> str | tuple[float, ...]:
     _, dashes = pattern
     return "solid" if dashes is None else tuple(dashes)
@@ -162,19 +162,27 @@ def _shape(path: MarkerPath) -> tuple[Any, ...]:
     return tuple(map(tuple, vertices.round(6))), codes
 
 
+# Markers without a face. A scatter does not record this, so it is told by its
+# shape: an unfilled marker with a custom transform would be read as filled.
+UNFILLED = {
+    _shape(marker.get_path().transformed(marker.get_transform()))
+    for marker in map(MarkerStyle, MarkerStyle.markers)
+    if not marker.is_filled() and len(marker.get_path().vertices)
+}
+
+
 def _line2d_marks(line: Line2D) -> list[tuple[str | None, Form]]:
     """One mark if the line and its markers share a role, else one for each."""
     line_role, dash = None, None
-    if line.get_linestyle() != "None" and line.get_linewidth() > 0:
+    drawn = line.get_linestyle() != "None" and line.get_linewidth() > 0
+    finite = np.isfinite(line.get_xydata()).all(axis=1)
+    if drawn and (finite[1:] & finite[:-1]).any():  # one point draws no segment
         line_role = _role(to_rgba(line.get_color(), line.get_alpha()))
         dash = _dash(line._unscaled_dash_pattern)
     marker_role, shape, outline = _line2d_marker(line)
     if line_role == marker_role:
         return [(line_role, (dash, shape, outline))]
-    return [
-        (line_role, (dash, None, None)),
-        (marker_role, (None, shape, outline)),
-    ]
+    return [(line_role, (dash, None, None)), (marker_role, (None, shape, outline))]
 
 
 def _line2d_marker(line: Line2D) -> tuple[str | None, Any, str | None]:
@@ -185,9 +193,10 @@ def _line2d_marker(line: Line2D) -> tuple[str | None, Any, str | None]:
         return None, None, None
     face = to_rgba(line.get_markerfacecolor(), line.get_alpha())
     edge = to_rgba(line.get_markeredgecolor(), line.get_alpha())
-    if _is_open(face) and line.get_markeredgewidth() == 0:
+    edge_only = not marker.is_filled() or _is_open(face)
+    if edge_only and line.get_markeredgewidth() == 0:
         return None, None, None
-    colour, outline = (edge, "solid") if _is_open(face) else (face, "filled")
+    colour, outline = (edge, "solid") if edge_only else (face, "filled")
     return _role(colour), _shape(path.transformed(marker.get_transform())), outline
 
 
@@ -196,21 +205,10 @@ def _collection_marks(item: Collection) -> list[tuple[str | None, Form]]:
     faces, edges = item.get_facecolor(), item.get_edgecolor()
     if isinstance(item, PathCollection):
         return _scatter_marks(item)
-    filled_contour = isinstance(item, QuadContourSet) and item.filled
-    if filled_contour or isinstance(item, FillBetweenPolyCollection):
-        dash = _dash(item._us_linestyles[0])
-        return _region_marks(faces, edges, dash, item.get_linewidth())
-    if isinstance(item, LineCollection | QuadContourSet):
-        return [
-            (_role(edge), (_dash(pattern), None, None))
-            for path, edge, pattern, width in zip(
-                item.get_paths(),
-                cycle(edges),
-                cycle(item._us_linestyles),
-                cycle(item.get_linewidth()),
-            )
-            if len(path.vertices) and width > 0
-        ]
+    if isinstance(item, LineCollection | QuadContourSet | FillBetweenPolyCollection):
+        return _region_marks(
+            item.get_paths(), faces, edges, item._us_linestyles, item.get_linewidth()
+        )
     assert not any(_role(colour) for colour in (*faces, *edges)), (
         f"data_marks cannot read a {type(item).__name__} in a palette colour"
     )
@@ -220,15 +218,15 @@ def _collection_marks(item: Collection) -> list[tuple[str | None, Form]]:
 def _scatter_marks(item: PathCollection) -> list[tuple[str | None, Form]]:
     """One mark for each marker that draws, by Matplotlib's cycling rule."""
     faces, edges = item.get_facecolor(), item.get_edgecolor()
-    dashes, sizes = item._us_linestyles, item.get_sizes()
-    widths = item.get_linewidth()
+    dashes, sizes, widths = item._us_linestyles, item.get_sizes(), item.get_linewidth()
     shape = _shape(item.get_paths()[0])
+    offsets = np.ma.asarray(item.get_offsets(), dtype=float).filled(np.nan)
     marks = []
-    for index in range(max(map(len, (faces, edges, dashes, sizes)))):
+    for index in np.flatnonzero(np.isfinite(offsets).all(axis=1)):
         if _cycled(sizes, index) == 0:
             continue
         face = _cycled(faces, index)
-        if face is not None and not _is_open(face):
+        if shape not in UNFILLED and face is not None and not _is_open(face):
             marks.append((_role(face), (None, shape, "filled")))
         elif len(edges) and _cycled(widths, index) > 0:
             outline = _dash(_cycled(dashes, index))
@@ -242,27 +240,29 @@ def _cycled(values: Sequence[Any], index: int) -> Any:
 
 
 def _patch_marks(patch: Patch) -> list[tuple[str | None, Form]]:
-    return _region_marks(
-        [patch.get_facecolor()],
-        [patch.get_edgecolor()],
-        _dash(patch._unscaled_dash_pattern),
-        [patch.get_linewidth()],
-    )
+    faces, edges = [patch.get_facecolor()], [patch.get_edgecolor()]
+    dashes, widths = [patch._unscaled_dash_pattern], [patch.get_linewidth()]
+    return _region_marks([patch.get_path()], faces, edges, dashes, widths)
 
 
 def _region_marks(
+    paths: Sequence[MarkerPath],
     faces: Sequence[Any],
     edges: Sequence[Any],
-    dash: str | tuple[float, ...],
+    patterns: Sequence[tuple[float, Sequence[float] | None]],
     widths: Sequence[float],
 ) -> list[tuple[str | None, Form]]:
-    """A filled region is an area in its face's role; an open one is a line."""
+    """Filled faces are areas; with none, each path's outline is a line."""
     filled = [face for face in faces if not _is_open(face)]
     if filled:
         return [(_role(face), AREA) for face in filled]
-    if _cycled(widths, 0) == 0:
-        return []
-    return [(_role(edge), (dash, None, None)) for edge in edges]
+    return [
+        (_role(edge), (_dash(pattern), None, None))
+        for path, edge, pattern, width in zip(
+            paths, cycle(edges), cycle(patterns), cycle(widths)
+        )
+        if len(path.vertices) and width > 0
+    ]
 
 
 @pytest.fixture
@@ -367,7 +367,7 @@ ax.scatter(
 )
 """,
     "rotated and unrotated squares": """\
-ax.plot([0], [0], marker=ROTATED, color=colors.ink)
+ax.plot([0], [0], marker=ROTATED, linestyle="none", color=colors.ink)
 ax.scatter([1], [1], marker="s", color=colors.ordered[2])
 """,
     "hidden line": """\
@@ -392,6 +392,18 @@ ax.plot(
 )
 ax.scatter([0], [1], facecolors="none", edgecolors=colors.ink, linewidths=0)
 ax.scatter([1], [1], facecolors="none", edgecolors=colors.ordered[2])
+""",
+    "empty scatter": """\
+ax.scatter([], [], color=colors.ink)
+ax.scatter([1], [1], color=colors.ordered[2])
+""",
+    "scatter point that is not finite": """\
+ax.scatter([0], [0], color=colors.ink).set_offsets([[float("nan"), 0]])
+ax.scatter([1], [1], color=colors.ordered[2])
+""",
+    "unfilled marker without an edge": """\
+ax.plot([0], [0], "x", color=colors.ink, markeredgewidth=0)
+ax.scatter([1], [1], marker="x", color=colors.ordered[2])
 """,
     "separate axes": """\
 ax.plot([0, 1], color=colors.ink)
@@ -484,6 +496,66 @@ ax.scatter([1], [1], marker=ROTATED, color=colors.ordered[2])
         """\
 ax.plot([0], [0], "o", color=colors.ink, markerfacecolor=colors.background)
 ax.plot([1], [1], "o", color=colors.ordered[2], markerfacecolor="none")
+""",
+    ),
+    "open rings, the first of zero width": (
+        "light",
+        """\
+ax.scatter(
+    [0, 1], [0, 0], facecolors="none", edgecolors=colors.ink, linewidths=[0, 2]
+)
+ax.scatter([1], [1], facecolors="none", edgecolors=colors.ordered[2])
+""",
+    ),
+    "one square from plot and one from scatter": (
+        "light",
+        """\
+ax.plot([0], [0], marker="s", color=colors.ink)
+ax.scatter([1], [1], marker="s", color=colors.ordered[2])
+""",
+    ),
+    "squares on points a gap keeps apart": (
+        "light",
+        """\
+ax.plot([0, 1, 2], [0, float("nan"), 0], marker="s", color=colors.ink)
+ax.scatter([1], [1], marker="s", color=colors.ordered[2])
+""",
+    ),
+    "unfilled markers from plot and scatter": (
+        "light",
+        """\
+ax.plot(
+    [0], [0], "x", markerfacecolor=colors.muted, markeredgecolor=colors.ink
+)
+ax.scatter([1], [1], marker="x", color=colors.ordered[2])
+""",
+    ),
+    "open band, the first region of zero width": (
+        "light",
+        """\
+ax.fill_between(
+    [0, 1, 2, 3, 4],
+    1,
+    where=[True, True, False, True, True],
+    facecolor="none",
+    edgecolor=colors.ink,
+    linewidths=[0, 2],
+)
+ax.plot([0, 4], [2, 2], color=colors.ordered[2])
+""",
+    ),
+    "open band, the second region dashed": (
+        "light",
+        """\
+ax.fill_between(
+    [0, 1, 2, 3, 4],
+    1,
+    where=[True, True, False, True, True],
+    facecolor="none",
+    edgecolor=colors.ink,
+    linestyles=["-", "--"],
+)
+ax.plot([0, 4], [2, 2], color=colors.ordered[2], linestyle="--")
 """,
     ),
     "line and circle patch": (
