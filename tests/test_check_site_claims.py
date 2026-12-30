@@ -56,12 +56,12 @@ from _rendered_claims import (
     site_failures,
     unread,
 )
+from _site_source import POPULATION_DEPARTURES
 from test_generated_assets import (
     REPLAY_DATA_ENDING,
     UNCERTAINTY_DIAGNOSTIC,
     _deploy_item,
 )
-from test_site_figure_style import POPULATION_DEPARTURES
 
 
 @pytest.fixture
