@@ -13,6 +13,8 @@
 
 **Tech stack:** Python 3.12 through uv, Matplotlib, pytest, ruff, Quarto 1.11.9 (local render only).
 
+**Status:** approved. Codex xhigh said SOUND ENOUGH TO IMPLEMENT in plan round 3, on `23366d9`; its one Minor is folded in.
+
 **Spec:** `docs/plans/2026-12-29-site-follow-ups-design.md`, approved rev 4. §1 is page 7 and §2 is the markers. §3 and §4 belong to later PRs and are not part of this plan.
 
 ## Global Constraints
@@ -264,7 +266,7 @@ The page-8 `PAGE_CELLS` entry for this cell is `PinnedCell(None, …)`. Plot cel
 
 - [ ] **Step 6: Gate, then commit** with the subject "Set the range-study medians apart so neither hides the other".
 
-- [ ] **Step 7: Focused mutation check** (task's test files only; the whole-suite run is in Task 5). Each must fail:
+- [ ] **Step 7: Focused mutation check**, against the four test files named in Step 5 (the whole-suite run is in Task 5). Each must fail:
   1. the offsets swapped (error left, spread right);
   2. `MEDIAN_OFFSET = 1.0`;
   3. the runs shifted along with the medians;
