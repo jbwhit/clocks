@@ -5149,12 +5149,12 @@ def test_population_mass_pattern_fits_the_sentence() -> None:
     assert check_site_figures._POPULATION_MASS.fullmatch(sentence)
 
 
-@pytest.mark.parametrize("bad", ["(0.077)", "(0.08)", "(0.07750)"])
+@pytest.mark.parametrize("bad", ["0.077", "0.08", "0.07750"])
 def test_population_mass_pattern_refuses_a_malformed_prior_midpoint(bad: str) -> None:
     sentence = population_mass_sentence(
         _load_population_release(), _population_manifest()
     )
-    edited = sentence.replace("(0.0775)", bad)
+    edited = sentence.replace("range study, 0.0775,", f"range study, {bad},")
     assert edited != sentence
     assert not check_site_figures._POPULATION_MASS.fullmatch(edited)
 
@@ -5164,6 +5164,7 @@ def test_population_mass_pattern_refuses_a_malformed_prior_midpoint(bad: str) ->
     [
         ", against 278 for the filter",
         ", though the filter is never given those bounds",
+        ", and every case that passed on position also passed on mass",
     ],
 )
 def test_population_mass_pattern_refuses_a_dropped_clause(clause: str) -> None:
@@ -5526,14 +5527,16 @@ def test_page_8_mass_check_is_qualified() -> None:
     section = _page_8_section("Does it know when it's lost?")
     holding = [block for block in section if any(call in block for call in calls)]
     assert holding == [
-        f"Two facts bear on the mass check. {calls[0]} {calls[1]} So passing the "
-        "mass check does not, by itself, establish that the filter learned the "
-        "mass."
+        f"The pass rule's mass check is a weak test. {calls[0]} {calls[1]} So "
+        "passing the mass check does not, by itself, establish that the filter "
+        "learned the mass."
     ]
     everything = _visible_paragraphs(_PAGE_8)
     assert _read_count(everything, "learned the mass") == 1
-    assert _read_count(everything, "two facts bear on the mass check") == 1
+    lead_in = "the pass rule's mass check is a weak test"
+    assert _read_count(everything, lead_in) == 1
     for gone in (
+        "two facts bear on the mass check",
         "66-fold",
         "means more",
         "All twelve still recover",

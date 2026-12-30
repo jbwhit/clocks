@@ -477,10 +477,10 @@ def test_population_mass_sentence(
     release: PopulationStudy, manifest: Mapping[str, object]
 ) -> None:
     assert population_mass_sentence(release, manifest) == (
-        "Guessing 0.05 — halfway between the study’s mass bounds of 0.02 and "
-        "0.08 — passes every case on mass, though the filter is never given "
-        "those bounds. Guessing the middle of the filter’s own prior (0.0775) "
-        "passes 212 of 384 cases, against 278 for the filter. Even so, every "
+        "In the population study, guessing 0.05 — halfway between its mass "
+        "bounds of 0.02 and 0.08 — passes every case on mass, though the filter "
+        "is never given those bounds. The same guess as in the range study, "
+        "0.0775, passes 212 of 384 cases, against 278 for the filter, and every "
         "case that passed on position also passed on mass."
     )
 

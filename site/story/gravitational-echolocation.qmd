@@ -311,7 +311,7 @@ on average when the truths come from the filter's own prior. That average
 need not hold in each distance band or in this study's different population.
 A finite particle cloud adds another source of error.
 
-Two facts bear on the mass check.
+The pass rule's mass check is a weak test.
 `{python} range_mass_sentence(study)`
 `{python} population_mass_sentence(population, manifest)` So passing the mass
 check does not, by itself, establish that the filter learned the mass.
