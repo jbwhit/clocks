@@ -823,7 +823,7 @@ def test_range_study_medians_stay_by_their_own_range_when_ranges_are_close(
                         for other in ranges
                         if other != own
                     ), (gid, own, x)
-                    assert math.copysign(1, x - own) == side
+                    assert side * (x - own) > 0, (gid, own, x)
 
 
 @pytest.mark.parametrize("theme", THEMES)
