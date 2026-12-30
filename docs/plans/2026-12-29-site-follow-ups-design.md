@@ -1,6 +1,6 @@
 # Site follow-ups: page 7 verdict, marker overlaps, cleanup bundle, test split — design
 
-**Status:** draft rev 2, revised after Codex design round 1 (all twelve findings accepted; the audit's fix 5 dropped with a ruling).
+**Status:** draft rev 3, revised after Codex design rounds 1 and 2 (every finding accepted; the audit's fix 5 dropped with a ruling).
 **Owner's decisions (2026-12-29), verbatim:** "1. change it; 2. 2 fix them; 3: split it; 4. bundle and fix; remove the untracked and merged branches."
 Their answers map to four proposals:
 
@@ -82,6 +82,15 @@ Both are true, but together they read as an even contest when 28 of 30 runs favo
     - one majority study with two other counts;
     - a genuine two-leader split;
     - a genuine three-leader split, with no strict majority at one or both budgets.
+  - Codex design round 2 enumerated feasible tallies at 30 and 4 runs. Examples:
+    - majority with one other: `(29,1,0)` / `(4,0,0)`;
+    - majority with two others: `(28,1,1)` / `(4,0,0)`;
+    - two-leader split: `(0,20,10)` / `(0,2,2)`, which fails strict majority at tenfold;
+    - three-leader split: `(14,9,7)` / `(3,1,0)`, which fails it at main despite a plurality.
+  - The rebuilt fixtures keep the dependencies other tests read from them:
+    - the two-mass study's 0.64 median (`tests/test_check_site_figures.py:1699-1704`);
+    - the rounded-one and faster/slower checks (`tests/test_site_figure_style.py:3414-3422`).
+  - Dissenting counts are collected from both budgets, the winner excluded, in `MODEL_KS` order.
   - Both fixture consumers exercise all three forms:
     - the source pins at `tests/test_site_figure_style.py:3389-3422` (and `SENTENCE_LISTS`, which unpacks exactly three lists);
     - the rendered-check tests at `tests/test_check_site_figures.py:1542-1547,1599-1616`, which currently expect the disagreement form.
@@ -103,7 +112,7 @@ PR #35 parked "cosmetic marker overlaps on earlier figures" without a list.
 
 | # | Figure (page, cell) | What is hidden | Fix |
 |---|---|---|---|
-| 1 | Range study (page 8 *Gravitational Echolocation*, cell 5; `range_study_figure`, `src/clocks/_echo_study.py:376-389`) | **Reader loses information.** In the mass panel at 6.1 circumradii the two medians nearly coincide (0.0273 and 0.0276), so the blue s.d. square covers the black median-error circle. At 8 the circle is half covered, along with one run dot. | Set the two median series slightly apart on x, in both panels, by the coverage figure's factor (`mid / 1.04` and `mid * 1.04`; `_uncertainty_diagnostic.py:763-764`). The run dots, ticks, pass counts and direct labels (`_echo_study.py:426,435`) stay centred. |
+| 1 | Range study (page 8 *Gravitational Echolocation*, cell 5; `range_study_figure`, `src/clocks/_echo_study.py:376-389`) | **Reader loses information.** In the mass panel at 6.1 circumradii the two medians nearly coincide (0.0273 and 0.0276), so the blue s.d. square covers the black median-error circle. At 8 the circle is half covered, along with one run dot. | Set the two median series slightly apart on x, in both panels, by the coverage figure's factor (`_uncertainty_diagnostic.py:763-764`): **median spread at `mid / 1.04`, median error at `mid * 1.04`**. The direction matters. These are connected lines, and the error median lies below the spread median at every range, so the other way round makes the lines appear to cross four times per panel (Codex design round 2 measured 4 and 4; this way, 0 and 0). The run dots, ticks, pass counts and direct-label anchors (`_echo_study.py:426,435`) stay centred. |
 | 2 | ESS trace (method page *The Particle Filter*, cell 2; inline at `site/method/the-particle-filter.qmd:185-188`) | **Reader loses some information.** The dashed target line is drawn over the ESS marker at observation 4 (about 322, against a target of 320), so the reader cannot tell whether it fell below the target. It is worse in dark. | Draw the target line beneath the trace (`zorder=1.5`). |
 | 3 | Density profile (page 5 *Point or Blob?*, cell 2; `_draw_profile`, `src/clocks/_figures.py:115-123`) | Cosmetic. The x-axis spine runs through every clock square, and the curve tails run into the squares at -6 and -3. | Draw the clock squares above the spine (`zorder=3`), as `twin_profiles_figure` already does (`_blob_figures.py:454`). |
 | 4 | Impersonator (page 7 *How Many Masses?*, cell 7; `_draw_worlds`, `src/clocks/_impersonator.py:256-297`) | Cosmetic. The spine runs through the clock squares, including the hollow sixth clock the right panel is about. Near x = 3, the impersonator's dashed stem (at 3.0114) lies over the truth's solid stem. | In the **left** panel only: draw the clock squares above the spine, give the hollow sixth clock an opaque `background` face, and draw the truth stems beneath and wider than the dashed stems. The clock markers stay below the truth dots (`tests/test_impersonator.py:547`). The right panel's transparent sixth-clock face is kept (`:575-580,626-629,645-646`). |
@@ -112,7 +121,7 @@ PR #35 parked "cosmetic marker overlaps on earlier figures" without a list.
 
 **Dropped: the audit's fix 5** (page 8 *Gravitational Echolocation*, cell 6, paired spread, bottom-right zoom).
 - **The finding:** two squares sit about 5 px above the bottom spine.
-- **Why no change is needed:** they are not clipped. The lower limit, 0.00058, already sits below the smallest error, 0.00116.
+- **Why no change is needed:** no information is lost. The lower limit, 0.00058, sits below the smallest error, 0.00116, so every point's centre lies inside the shared bounds. At 200 dpi, Codex measured the lowest square's path reaching about 0.9 px past the boundary, which changes a single raster row.
 - **Why a change would hurt:** the panel's limits are shared exactly with the dotted box on the log-scale panel and must stay positive. That contract was deliberate (`docs/plans/2026-12-23-uncertainty-pages-design.md:266-271`; `tests/test_echo_study.py:944-969,994-1010`).
 - **Ruling:** the cosmetic gain does not pay for breaking it.
 
@@ -129,7 +138,7 @@ One test per fix at the artist level, using the existing `tests/_figure_artists.
 
 | Fix | Test asserts |
 |---|---|
-| 1 | The two median series' x positions are `mid / 1.04` and `mid * 1.04` at every band, the same in both panels. Run dots, ticks and counts stay at `mid`. The existing pins on the unshifted coordinates (`tests/test_echo_study.py:610,767,769`) are updated to that split, and nothing else moves. |
+| 1 | The spread median's x is `mid / 1.04` and the error median's x is `mid * 1.04` at every band, the same in both panels. The assignment is pinned by series, so swapping it fails. Run dots, ticks and counts stay at `mid`. The existing pins on the unshifted coordinates (`tests/test_echo_study.py:610,767,769`) are updated to that split, and nothing else moves. The render check looks at the line-against-marker overlap left at 6.1 and at which artist is drawn on top. |
 | 2, 3 | The z-order relation each fix sets up holds. |
 | 4 | Left panel only: the clock z-order sits above the spine and below the truth dots; the sixth clock's face is opaque; truth stems are wider than, and beneath, the dashed stems. Right panel: the sixth clock's face is still transparent. |
 | 6 | After a draw, the label's window extent starts at or right of the axes' right edge and lies wholly inside the figure. |
@@ -137,7 +146,10 @@ One test per fix at the artist level, using the existing `tests/_figure_artists.
 
 - **Mutation check:** each test goes red when its fix is reverted, against the whole suite.
 - **Captions, alt text and rendered patterns:**
-  - Fix 1 adds a clause to the range-study caption and alt text saying the two medians are set slightly apart. The rendered caption pattern (`scripts/check_site_figures.py:451-457`) and the alt manifest are updated with it.
+  - Fix 1 adds a clause to the range-study captions and alt text, both theme entries of each (`site/story/gravitational-echolocation.qmd:237-242`). The clause says the two medians are set slightly apart for readability and that both refer to the same range.
+    - The `EXPECTED_ALT` entry (`scripts/check_site_figures.py:451-457`) is updated to match.
+    - The source-caption guard (`tests/test_generated_assets.py:921-951`) is extended to require the clause.
+    - The rendered caption check (`check_site_figures.py:1807-1817`) compares the two themes and needs no change.
   - For every other fix, captions and alt text are checked for anything the fix makes untrue.
   - Figure heights do not change.
 - **Visual check:** the six figures are re-rendered and looked at in both themes, before and after. That comparison is the evidence the overlaps are gone; the tests only stop a regression.
@@ -187,8 +199,16 @@ Each item is small. The plan gives each its own task with a test that fails with
      - `point_comparison_figure` uses `ordered[0]` (`_blob_figures.py:388`), which collides with nothing.
    - **Measuring the rest.** Comparing hexes cannot find `ordered[1]` against `belief`, because they are equal. So plan B measures with a diagnostic palette: every role gets a distinct sentinel colour, and each figure builder and plotting cell is drawn with it. The roles of each axes' **data artists** are then read; text and legend handles are excluded.
    - **The fix is per figure, not to the palette.** The `ordered` family is a deliberate lightness ramp in the `belief` hue, and its hexes stay unchanged.
-   - **A guard test is added.** Drawn with the sentinel palette, no axes uses both roles of a colliding pair for same-kind data series that are told apart only by colour.
-     - It has controls: an axes with either role alone passes, and one with both fails.
+   - **A guard test is added.** Each figure is drawn with the sentinel palette, and its data artists are compared within each axes.
+     - **What it compares:** each data artist's rendered form, meaning its line style, marker shape and marker fill. That covers lines, marker-only `Line2D` objects and scatter collections.
+     - **What fails:** an axes in which the two roles of a colliding pair appear on artists of identical form. A direct label does not exempt such a pair, which is why the spreading cell counts.
+     - **Where it applies:** the `ink`/`ordered[2]` pair is checked on the light theme only; the `ordered[1]`/`belief` pair on both themes.
+     - **Passing controls:**
+       - either role alone;
+       - both roles, one solid and one dashed;
+       - both roles, one a square marker and one a ring;
+       - both roles on separate axes.
+     - **Failing control:** both roles on solid lines with no markers, on one axes.
 5. **Out of scope.** These stay parked:
    - **The three echolocation-uncertainty runner items:** the skip-worktree blob check, the D4 environment check and the `reproduce` HEAD recheck (`scripts/run_echolocation_uncertainty_diagnostic.py:140-158,181-202,319-340,493`). PR #40's recording rule froze that runner.
    - **The `0.90` thresholds:** these sit in sentence functions (`_uncertainty_diagnostic.py:850,862,994,999`). They are **not** frozen, because `docs/plans/2026-12-23-uncertainty-pages.md:815-819` permits sentence changes. They are deferred anyway: the parked note does not say what change was wanted, and naming a constant changes no output.
@@ -227,17 +247,23 @@ Each item is small. The plan gives each its own task with a test that fails with
 - **The module docstring is split** so each new file's docstring describes only what that file checks. Every claim must still be true of its new file, so the plan rechecks each one.
 
 **Invariants, each checked mechanically in plan C:**
-- **Collection is unchanged.** The multiset of collected test node names is the same before and after, comparing `pytest --collect-only -q` under three selections: the default, `-m "slow or not slow"`, and `-m ''`.
-  - Each test is identified by its function name plus parameter id; the module prefix is ignored.
-- **Every top-level definition is unchanged.** Across the old module and the new files, the set of top-level definitions is identical, and each one's source is identical after normalisation.
-  - This covers test functions, helpers, constants, fixtures, decorators, parametrisation data and assignment targets.
-  - Normalisation allows only three changes: import lines, references qualified by module name, and the two patch targets ruled on above.
-  - So a weakened constant fails it. Example: removing `"confidence interval"` from `FORBIDDEN_PHRASES` (`:3001-3007`) leaves every test body and the pass count unchanged, and this check still catches it.
+- **Collection is unchanged.** The multiset of full parametrised node names is the same before and after, with only the relocated module prefix removed. It is compared under three selections: the default, `-m slow` (the two CI selections, `.github/workflows/ci.yml:46-58`), and `-m ''`.
+- **Every top-level statement is accounted for, one to one, through an explicit relocation map.**
+  - **What is compared:** the original module, every replacement module, and the three existing importers (`test_check_site_claims.py`, `test_story_structure.py`, `test_generated_assets.py`).
+  - **The relocation map:** plan C writes it down, mapping each original top-level binding to its destination module.
+  - **What is matched:** each top-level statement of the original module (definitions, decorators, assignments, fixtures, parametrisation data, and executable statements such as the checker loader and assertion at `:167-171`) is matched one to one, keeping multiplicity and initialisation order.
+  - **What may differ:** only three things.
+    - An import line, or a module-qualified reference, may change, but only when it resolves to the same original binding through the map. An import that binds `_visible_paragraphs` to `_body_paragraphs`, for example, fails.
+    - The two named monkeypatch targets may change, and only to point at the module that owns the lookup.
+    - The module docstring changes as specified above.
+  - **Proof it works:** plan C demonstrates the check rejecting both counterexamples:
+    - removing `"confidence interval"` from `FORBIDDEN_PHRASES` (`:3001-3007`);
+    - binding `_visible_paragraphs` to `_body_paragraphs` in `test_story_structure.py`. That swap keeps all 14 of that file's phrase assertions green while losing ten caption and alt-text blocks (`:4669-4694,4981-5000` show the two readers differ).
 - **The whole suite's counts are unchanged:** pass, skip and deselect, under both CI selections.
 - **Lint is clean:** `ruff format --check` and `ruff check`.
 - **Nothing outside `tests/` changes,** except live references to the old path.
   - None are in `scripts/`.
-  - 147 lines across 21 plan documents name it. Those are historical records and stay as they are.
+  - Historical plan documents name it many times (151 lines in 21 documents at `bca2ec2`). Those are records and stay as they are.
   - Plan C lists any live reference that is updated, such as the README or a contributor doc.
 
 **Non-goals:** no test is strengthened, weakened, renamed or deduplicated in this PR.
