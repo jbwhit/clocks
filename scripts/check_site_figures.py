@@ -454,7 +454,9 @@ EXPECTED_ALT: dict[str, tuple[str, ...]] = {
         "marks the median error and a square the median posterior standard "
         "deviation, each series joined by a line. A dashed line in each panel "
         "marks the pass limit, and counts along the top give the runs within "
-        "both limits.",
+        "both limits. At each range the square is drawn slightly left and the "
+        "circle slightly right, for readability; both are medians at that "
+        "same range.",
         "Four scatter panels in two rows, position on the left and mass on the "
         "right, each plotting a run's error against its claimed spread. The top "
         "panels show every run on logarithmic axes: circles for nearer ranges, "

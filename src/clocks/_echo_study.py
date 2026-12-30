@@ -41,6 +41,10 @@ from clocks._scenarios import (
 from clocks._style import Palette, save_png, style
 from clocks.physics import clock_rates
 
+# The range-study figure draws its median error this factor to the right of
+# each range and its median spread the same factor to the left.
+MEDIAN_OFFSET = 1.04
+
 
 def snr_table(
     ranges: Sequence[float],
@@ -372,22 +376,7 @@ def range_study_figure(study: Mapping[str, Any], colors: Palette) -> Figure:
             alpha=0.35,
             gid="runs",
         )
-        ax.plot(
-            ranges,
-            [row[f"med_{key}"] for row in summary],
-            color=colors.ink,
-            marker="o",
-            linestyle="-",
-            gid="median-error",
-        )
-        ax.plot(
-            ranges,
-            [row[f"med_{spread_key}"] for row in summary],
-            color=colors.belief,
-            marker="s",
-            linestyle="-",
-            gid="median-spread",
-        )
+        _plot_medians(ax, colors, summary, key, spread_key)
         ax.axhline(
             tolerance,
             color=colors.threshold,
@@ -413,6 +402,33 @@ def range_study_figure(study: Mapping[str, Any], colors: Palette) -> Figure:
     _label_lines(ax_pos, colors, summary)
     _label_pass_counts(ax_pos, colors, results, tolerances, ranges)
     return fig
+
+
+def _plot_medians(
+    ax: Axes, colors: Palette, summary: list[dict], key: str, spread_key: str
+) -> None:
+    """Draw the median spread and median error, each a line and its markers, set
+    slightly apart in range so that neither marker hides the other."""
+    ranges = [row["range_r"] for row in summary]
+    error = (
+        "median-error",
+        [range_r * MEDIAN_OFFSET for range_r in ranges],
+        [row[f"med_{key}"] for row in summary],
+        colors.ink,
+        "o",
+    )
+    spread = (
+        "median-spread",
+        [range_r / MEDIAN_OFFSET for range_r in ranges],
+        [row[f"med_{spread_key}"] for row in summary],
+        colors.belief,
+        "s",
+    )
+    for gid, x, y, color, _ in (error, spread):
+        ax.plot(x, y, color=color, linestyle="-", zorder=2, gid=f"{gid}-line")
+    # Markers above both lines, and the circles drawn after the squares.
+    for gid, x, y, color, marker in (spread, error):
+        ax.plot(x, y, color=color, marker=marker, linestyle="none", zorder=2.2, gid=gid)
 
 
 def _label_lines(ax: Axes, colors: Palette, summary: list[dict]) -> None:
