@@ -71,8 +71,8 @@ function checked(action, result) {
     if (!returned.includes(field)) refuse("missing", field);
     if (result[field] === undefined) refuse("undefined", field);
   }
-  for (const field of returned) {
-    if (!expected.includes(field)) refuse("unexpected", field);
+  for (const field of Reflect.ownKeys(result)) {
+    if (!expected.includes(field)) refuse("unexpected", String(field));
   }
   return result;
 }

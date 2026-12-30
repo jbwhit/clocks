@@ -852,6 +852,14 @@ MOVE_RETURN = "return { drag: { ...drag, sideways }, apply: sideways };"
             'dragStart: missing field "updates"',
             id="start-updates",
         ),
+        pytest.param(
+            "return { id: pointerId, x0: x, y0: y, sideways, updates: 0 };",
+            "return { id: pointerId, x0: x, y0: y, sideways, updates: 0,"
+            ' [Symbol("extra")]: 1 };',
+            TOUCH_DRAG,
+            'dragStart: unexpected field "Symbol(extra)"',
+            id="start-symbol",
+        ),
     ],
 )
 def test_the_runner_refuses_an_incomplete_result(
