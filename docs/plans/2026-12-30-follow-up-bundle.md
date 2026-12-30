@@ -12,6 +12,8 @@
 
 **Tech stack:** Python 3.12 through uv, Matplotlib, Node 18 or later for the runner, pytest, ruff, Quarto 1.11.9 (local render only).
 
+**Status:** approved. Codex xhigh said SOUND ENOUGH TO IMPLEMENT in plan round 4, on `c236a6a`; its one Minor is folded in.
+
 **Spec:** `docs/plans/2026-12-29-site-follow-ups-design.md`, §3. §4 belongs to PR C.
 
 ## Global Constraints
@@ -191,6 +193,7 @@ No test: this is a dated record, and no test reads it.
     - Each line of a `LineCollection`, each unfilled contour of a `QuadContourSet`, and each circle patch or other unfilled outline counts as a line without a marker.
     - A scatter's `line` is always `None`.
     - A filled band, filled patch or filled contour has the form `(None, "area", "filled")`.
+    - A role is looked up by RGB alone, for any alpha above zero: page 6's clouds are translucent.
     - An artist whose colours are not sentinel colours, such as a colour-mapped mesh, gives no mark. An artist that uses a sentinel colour but whose type is not handled raises an `AssertionError` naming the type.
   - **`collisions(fig, theme)`:** returns the axes index, the pair and the form wherever both roles of a colliding pair appear with the same form in one axes. The pairs are `ink`/`ordered[2]` on the light theme only, and `ordered[1]`/`belief` on both.
   - **`test_no_plot_uses_two_look_alike_roles_in_one_form`**, parametrised over `PLOT_PAGES`:
@@ -218,6 +221,7 @@ No test: this is a dated record, and no test reads it.
     - `ink` and `ordered[2]` solid lines on one axes, on the light theme;
     - identical filled squares, one from `plot` with `linestyle="none"` and one from `scatter`;
     - identical open scatter rings;
+    - identical filled scatter circles, one of them translucent;
     - an `ink` solid line and an unfilled `ordered[2]` circle patch with a solid outline;
     - `belief` and `ordered[1]` solid lines, in each theme.
 
@@ -261,7 +265,8 @@ No test: this is a dated record, and no test reads it.
   10. `run_page` accepts a plotting cell that shows no figure;
   11. `run_page` checks collisions on the light figure only;
   12. `line` and `outline` are merged into one field (whichever is dashed);
-  13. `data_marks` reports every open marker's outline as `"solid"`.
+  13. `data_marks` reports every open marker's outline as `"solid"`;
+  14. the role lookup compares alpha as well.
 
 ---
 
