@@ -261,6 +261,7 @@ def _draw_worlds(ax: Axes, imp: Impersonator, colors: Palette) -> None:
         markersize=6,
         linestyle="none",
         clip_on=False,
+        zorder=2.75,  # above the spines (2.5), below the truth masses (3)
         gid="clocks",
     )
     ax.plot(
@@ -269,14 +270,26 @@ def _draw_worlds(ax: Axes, imp: Impersonator, colors: Palette) -> None:
         color=colors.ink,
         marker="s",
         markersize=6,
-        markerfacecolor="none",
+        markerfacecolor=colors.background,  # opaque, so the spine stays behind
+        markeredgecolor=colors.ink,
+        markeredgewidth=1.0,
         linestyle="none",
         clip_on=False,
+        zorder=2.75,
         gid="sixth-clock",
     )
     truth_x = setup.truth.positions[:, 0]
     world_x = imp.world.positions[:, 0]
-    ax.vlines(truth_x, 0, setup.truth.masses, colors=colors.truth, gid="truth-stems")
+    # A wider truth stem under the dashed one keeps both visible where they meet.
+    ax.vlines(
+        truth_x,
+        0,
+        setup.truth.masses,
+        colors=colors.truth,
+        linewidth=1.6 * plt.rcParams["lines.linewidth"],
+        zorder=1.9,
+        gid="truth-stems",
+    )
     ax.plot(
         truth_x,
         setup.truth.masses,
@@ -294,6 +307,7 @@ def _draw_worlds(ax: Axes, imp: Impersonator, colors: Palette) -> None:
         imp.world.masses,
         colors=colors.belief_alt,
         linestyles="dashed",
+        zorder=2,
         gid="impersonator-stems",
     )
     ax.plot(

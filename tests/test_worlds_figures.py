@@ -495,6 +495,24 @@ def test_frames_view_and_truth(replay: Replay) -> None:
         plt.close(fig)
 
 
+@pytest.mark.parametrize("theme", THEMES)
+def test_convergence_truth_label_sits_right_of_the_axes(
+    replay: Replay, theme: str
+) -> None:
+    with style(theme) as colors:
+        fig = worlds.convergence_figure(replay, colors)
+    try:
+        fig.canvas.draw()
+        for ax in all_axes(fig):
+            (label,) = [text for text in ax.texts if text.get_text() == "truth"]
+            extent = label.get_window_extent()
+            assert extent.x0 >= ax.get_window_extent().x1
+            assert fig.bbox.x0 <= extent.x0 and extent.x1 <= fig.bbox.x1
+            assert fig.bbox.y0 <= extent.y0 and extent.y1 <= fig.bbox.y1
+    finally:
+        plt.close(fig)
+
+
 def test_convergence_figure_reads_the_archive(replay: Replay) -> None:
     steps = np.arange(1, len(replay.arrays["observations"]) + 1)
     with style("light") as colors:

@@ -6,6 +6,7 @@ import re
 import warnings
 from dataclasses import replace
 
+import matplotlib
 import matplotlib.pyplot as plt
 import numpy as np
 import pytest
@@ -18,7 +19,7 @@ from _figure_artists import (
 )
 from matplotlib.artist import Artist
 from matplotlib.collections import Collection, LineCollection
-from matplotlib.colors import to_hex, to_rgba_array
+from matplotlib.colors import to_hex, to_rgba, to_rgba_array
 from matplotlib.lines import Line2D
 from numpy.typing import NDArray
 
@@ -533,6 +534,33 @@ def test_every_point_and_the_band_lie_inside_the_axis_limits(themed, name):
 
 
 @pytest.mark.parametrize("theme", THEMES)
+def test_left_panel_clocks_and_stems_stay_readable(theme):
+    # A caller's marker defaults must not strip the outline off the filled square.
+    caller = {"lines.markeredgewidth": 0.0, "lines.markeredgecolor": "red"}
+    with matplotlib.rc_context(caller):
+        fig, colors = _draw(SHIPPED, theme)
+    try:
+        left = fig.axes[0]
+        sixth = one(left, "sixth-clock")
+        for clocks in (one(left, "clocks"), sixth):
+            assert clocks.get_zorder() == 2.75
+            assert left.spines["bottom"].get_zorder() < clocks.get_zorder()
+            assert clocks.get_zorder() < one(left, "truth-masses").get_zorder()
+        face = to_rgba(sixth.get_markerfacecolor())
+        assert face[3] == 1
+        assert to_hex(face) == to_hex(colors.background)
+        assert sixth.get_alpha() in (None, 1)
+        assert to_hex(sixth.get_markeredgecolor()) == to_hex(colors.ink)
+        assert sixth.get_markeredgewidth() > 0
+        truth_stems = one(left, "truth-stems")
+        other_stems = one(left, "impersonator-stems")
+        assert truth_stems.get_linewidth()[0] > other_stems.get_linewidth()[0]
+        assert truth_stems.get_zorder() < other_stems.get_zorder()
+    finally:
+        plt.close(fig)
+
+
+@pytest.mark.parametrize("theme", THEMES)
 def test_marks_and_band_are_shown_in_both_themes(themed, theme):
     fig, _ = themed(SHIPPED, theme)
     left, right = fig.axes
@@ -572,10 +600,13 @@ def test_the_encoding_is_the_captions(themed, theme):
         line = one(ax, gid)
         assert line.get_marker() == "s"
         assert _face(line) == to_hex(colors.ink)
-    for gid, ax in (("sixth-clock", left), ("gap-sixth", right)):
+    for gid, ax, face in (
+        ("sixth-clock", left, to_hex(colors.background)),
+        ("gap-sixth", right, "none"),
+    ):
         line = one(ax, gid)
         assert line.get_marker() == "s"
-        assert _face(line) == "none"
+        assert _face(line) == face
         assert to_hex(line.get_markeredgecolor()) == to_hex(colors.ink)
         assert line.get_markeredgewidth() > 0
     truth = one(left, "truth-masses")
@@ -624,7 +655,6 @@ def _drawn_colours(artist: Artist) -> dict[str, NDArray]:
 
 
 HOLLOW = {
-    ("sixth-clock", "face"),
     ("gap-sixth", "face"),
     ("impersonator-masses", "face"),
 }
