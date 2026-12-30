@@ -133,7 +133,7 @@
 - [ ] **Step 5: Gate, then commit** with the subject "Say plainly that page 8's mass check is a weak test".
 
 - [ ] **Step 6: Focused mutation check** on Step 4's files. Each must fail:
-  1. "The same guess as in the range study, 0.0775," back to "Guessing the middle of the filter's own prior";
+  1. "The same guess as in the range study, 0.0775," back to "Guessing the middle of the filter's own prior ({prior_mid:.4f})";
   2. the pattern accepts a prior guess with any number of decimals;
   3. the last clause made optional in the pattern;
   4. the page's old lead-in restored.
@@ -182,21 +182,22 @@ No test: this is a dated record, and no test reads it.
   - **`SENTINEL`:** a `Palette` in which every role, and each of the three `ordered` colours, is a different colour. A test asserts that they are all different.
   - **`sentinel_palette`:** a fixture that replaces both entries of `clocks._style._PALETTES` with `SENTINEL`. The page test and every control use it.
   - **`data_marks(ax)`:** returns `(role, form)` for each data artist of an axes. It reads `ax.lines`, `ax.collections` and `ax.patches`. Text and legends are not in those lists, so they are left out.
-    - A `form` is `(dashes, shape, fill)`, and it describes the whole artist.
-      - `dashes` is the dash pattern before scaling by line width, `"solid"`, or `None` when no line is drawn.
+    - A `form` is `(line, shape, fill, edge)`, and it describes the whole artist.
+      - `line` is the dash pattern of the drawn line before scaling by line width, `"solid"`, or `None` when no line is drawn.
       - `shape` is the marker's path after its own transform with its size normalised, or `None` when there is no marker. A square from `plot` equals a square from `scatter`.
       - `fill` is `"filled"`, `"open"` or `None`. A marker is open when its face is `"none"`, transparent or the background colour; its role then comes from its edge.
+      - `edge` is the dash pattern of an open marker's outline, in the same terms as `line`, or `None` for anything else. A `Line2D` marker's outline is always `"solid"`.
     - A `Line2D` whose line and markers have the same role gives one mark with the combined form, so two solid lines with different markers do not collide. When the roles differ, it gives one mark for each.
     - Each line of a `LineCollection`, each unfilled contour of a `QuadContourSet`, and each circle patch or other unfilled outline counts as a line without a marker.
-    - A scatter gives `(None, shape, fill)`, except that an open scatter with a dashed edge has that pattern as its `dashes`.
-    - A filled band, filled patch or filled contour has the form `(None, "area", "filled")`.
+    - A scatter's `line` is always `None`.
+    - A filled band, filled patch or filled contour has the form `(None, "area", "filled", None)`.
     - An artist whose colours are not sentinel colours, such as a colour-mapped mesh, gives no mark. An artist that uses a sentinel colour but whose type is not handled raises an `AssertionError` naming the type.
   - **`collisions(fig, theme)`:** returns the axes index, the pair and the form wherever both roles of a colliding pair appear with the same form in one axes. The pairs are `ink`/`ordered[2]` on the light theme only, and `ordered[1]`/`belief` on both.
   - **`test_no_plot_uses_two_look_alike_roles_in_one_form`**, parametrised over `PLOT_PAGES`:
     - `run_page(cells, monkeypatch)` does the running, so that a control can give it cells of its own. It replaces `clocks.viz.show` with a recorder, which also keeps the namespace's `theme` at each call. The page test changes into the page's directory with `monkeypatch.chdir`.
     - It runs the page's Python cells in order in one namespace, as Quarto does.
     - Page 7 only: `clocks._model_study.study` returns the `unanimous_one` or `split_two` fixture from `tests/_page_7_sentences.py`, by case name, because the real study takes over a minute.
-    - After each plotting cell, exactly two figures must have been recorded, with `theme` equal to each of `THEMES` in order. Both sentinel palettes are the same, so the colours cannot show the order. `collisions` must be empty for each.
+    - After each plotting cell, `run_page` itself asserts that exactly two figures were recorded, with `theme` equal to each of `THEMES` in order, and that `collisions` is empty for each. Both sentinel palettes are the same, so the colours cannot show the order.
     - Every figure is closed in a `finally` block.
   - **Controls**, each a small figure drawn inside `style(theme)`:
 
@@ -208,6 +209,7 @@ No test: this is a dated record, and no test reads it.
     - both roles, the same marker shape, one filled and one open;
     - both roles on solid lines, with different markers;
     - both roles with the same marker, one line solid and one dashed;
+    - both roles with open circles, one a dashed line through solid-edged markers and one a scatter with dashed edges;
     - both roles on separate axes;
     - `ink` and `ordered[2]` solid lines, on the dark theme.
 
@@ -218,7 +220,9 @@ No test: this is a dated record, and no test reads it.
     - an `ink` solid line and an unfilled `ordered[2]` circle patch with a solid outline;
     - `belief` and `ordered[1]` solid lines, in each theme.
 
-    One more control gives `run_page` a cell with `#| renderings: [light, dark]` that shows nothing. It must raise the figure-count `AssertionError`.
+    Two more controls give `run_page` a cell with `#| renderings: [light, dark]`:
+    - one that shows nothing must raise the figure-count `AssertionError`;
+    - one that draws solid `belief` and `ordered[1]` lines on its dark figure only must raise the collision `AssertionError`, naming the dark theme.
 
 - [ ] **Step 2: Run it and confirm the result.** `uv run pytest -q tests/test_palette_roles.py`. Every control passes. The page test fails for `story/point-or-blob.qmd` alone, naming `ink`/`ordered[2]` and a solid line on the light theme. If any other page fails, stop and report it.
 
@@ -253,7 +257,9 @@ No test: this is a dated record, and no test reads it.
   7. `data_marks` ignores patches;
   8. `data_marks` ignores the marker's shape;
   9. `data_marks` splits a marked line into a line mark and a marker mark;
-  10. `run_page` accepts a plotting cell that shows no figure.
+  10. `run_page` accepts a plotting cell that shows no figure;
+  11. `run_page` checks collisions on the light figure only;
+  12. `line` and `edge` are merged into one field (whichever is dashed).
 
 ---
 
