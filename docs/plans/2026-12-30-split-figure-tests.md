@@ -197,8 +197,8 @@ A sentence the library builds must match its ``EXPECTED_PROSE`` pattern in
 sentence they must refuse. Numbers, names and figure descriptions that a page
 states in its own text are checked against the constants, archives, studies and
 figures they come from. The pages covered are 1 to 8, the particle-filter
-method page and Reproducibility; a marker heads each section, and page 4's one
-test is in page 2's.
+method page and Reproducibility; a marker heads each section. Page 4's one test
+is in page 2's section, and the glossary's is in page 6's.
 
 Page 7 is not among the pages ``test_site_page_pins`` pins whole, because its
 sentences would run the build-time study; its own pins are here.
