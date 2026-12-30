@@ -1,11 +1,15 @@
 // Runs the Match the clocks core on the cases in a JSON fixture and prints
 // one JSON object of answers. The case shapes are defined by
-// tests/test_match_clocks_js.py, which writes the fixture.
+// tests/test_match_clocks_js.py, which writes the fixture. A second argument
+// names another copy of the core to load in place of the site's.
 "use strict";
 
 const fs = require("fs");
+const path = require("path");
 const { isDeepStrictEqual } = require("util");
-const core = require("../../site/match-clocks.js");
+const core = require(
+  path.resolve(process.argv[3] ?? path.join(__dirname, "../../site/match-clocks.js")),
+);
 
 const fixture = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
 const payloads = fixture.payloads;
@@ -43,10 +47,33 @@ function formatted(c) {
   return core.formatResidual(core.residuals(c.i, c.j, payloadOf(c))[c.k]);
 }
 
-// The page announces any message that is not null, so a transition that leaves
-// it out must not look like a silent one.
-function spoken(result) {
-  return result.message === undefined ? { ...result, message: "<missing>" } : result;
+// The fields each transition must return.
+const FIELDS = {
+  show: ["state", "message"],
+  slide: ["state", "message"],
+  toggle: ["state", "message"],
+  clear: ["state", "message"],
+  dragStart: ["id", "x0", "y0", "sideways", "updates"],
+  dragMove: ["drag", "apply"],
+  dragUpdate: ["state", "drag", "message"],
+};
+
+// `act` lays the core's result over quiet defaults, so a field the core forgets
+// would read as one with nothing to say: the page announces any message that is
+// not null, so a transition that leaves it out must not look like a silent one.
+function checked(action, result) {
+  const refuse = (problem, field) => {
+    throw new Error(`${action}: ${problem} field "${field}"`);
+  };
+  const expected = FIELDS[action];
+  for (const field of expected) {
+    if (!Object.hasOwn(result, field)) refuse("missing", field);
+    if (result[field] === undefined) refuse("undefined", field);
+  }
+  for (const field of Object.keys(result)) {
+    if (!expected.includes(field)) refuse("unexpected", field);
+  }
+  return result;
 }
 
 // One reader action applied to {state, drag}: the new pair, what the action
@@ -55,24 +82,34 @@ function act({ state, drag }, action, p) {
   const quiet = { state, drag, apply: null, message: null };
   switch (action.do) {
     case "show":
-      return { ...quiet, ...spoken(core.show(state, action.n, p)) };
+      return { ...quiet, ...checked("show", core.show(state, action.n, p)) };
     case "slide":
-      return { ...quiet, ...spoken(core.slide(state, action.key, action.index, p)) };
+      return {
+        ...quiet,
+        ...checked("slide", core.slide(state, action.key, action.index, p)),
+      };
     case "toggle":
       return {
         ...quiet,
-        ...spoken(core.toggleClock(state, action.k, action.checked, p)),
+        ...checked("toggle", core.toggleClock(state, action.k, action.checked, p)),
       };
     case "clear":
-      return { ...quiet, ...spoken(core.clearDots(state, p)) };
+      return { ...quiet, ...checked("clear", core.clearDots(state, p)) };
     case "dragStart": {
       const { pointerId, pointerType, x, y } = action;
-      return { ...quiet, drag: core.dragStart(pointerId, pointerType, x, y) };
+      const started = core.dragStart(pointerId, pointerType, x, y);
+      return { ...quiet, drag: checked("dragStart", started) };
     }
     case "dragMove":
-      return { ...quiet, ...core.dragMove(drag, action.x, action.y) };
+      return {
+        ...quiet,
+        ...checked("dragMove", core.dragMove(drag, action.x, action.y)),
+      };
     case "dragUpdate":
-      return { ...quiet, ...spoken(core.dragUpdate(state, drag, action.i, p)) };
+      return {
+        ...quiet,
+        ...checked("dragUpdate", core.dragUpdate(state, drag, action.i, p)),
+      };
     default:
       throw new Error(`no such action: ${action.do}`);
   }

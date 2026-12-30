@@ -34,6 +34,7 @@ from clocks._replay import Replay, load_replay
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNNER = ROOT / "tests/js/match_clocks_core_runner.js"
+CORE = ROOT / "site/match-clocks.js"
 NODE = shutil.which("node")
 nxt = math.nextafter
 MASKS = [list(mask) for mask in itertools.product([False, True], repeat=3)]
@@ -95,12 +96,17 @@ def second(p: dict) -> dict:
     return other
 
 
+def _run_runner(
+    tmp_path: Path, fixture: dict, *core: Path
+) -> subprocess.CompletedProcess[str]:
+    path = tmp_path / "fixture.json"
+    path.write_text(json.dumps(fixture))
+    command = [NODE, str(RUNNER), str(path), *map(str, core)]
+    return subprocess.run(command, capture_output=True, text=True)
+
+
 def run_node(tmp_path: Path, payloads: dict, **cases: list) -> dict:
-    fixture = tmp_path / "fixture.json"
-    fixture.write_text(json.dumps({"payloads": payloads, **cases}))
-    done = subprocess.run(
-        [NODE, str(RUNNER), str(fixture)], capture_output=True, text=True
-    )
+    done = _run_runner(tmp_path, {"payloads": payloads, **cases})
     assert done.returncode == 0, done.stderr
     return json.loads(done.stdout)
 
@@ -597,8 +603,12 @@ ACTION_CASES = [
 ]
 
 
+def _transition_cases(*action_lists: list) -> list[dict]:
+    return [{"p": "d", "actions": actions} for actions in action_lists]
+
+
 def _transitions(tmp_path: Path, p: dict, *action_lists: list) -> list[dict]:
-    cases = [{"p": "d", "actions": actions} for actions in action_lists]
+    cases = _transition_cases(*action_lists)
     return run_node(tmp_path, {"d": p}, transitions=cases)["transitions"]
 
 
@@ -758,3 +768,105 @@ def test_drag_updates_carry_through_moves(tmp_path, p):
 def test_transitions_do_not_mutate(tmp_path, p):
     for actions, out in zip(ACTION_CASES, _transitions(tmp_path, p, *ACTION_CASES)):
         assert [r["unchanged"] for r in out["results"]] == [True] * len(actions)
+
+
+# Returns in site/match-clocks.js that the broken cores below rewrite.
+SLIDE_RETURN = "return { state: next, message: sentenceFor(next, p) };"
+CLEAR_RETURN = "return { state: { ...state, dots: [] }, message: p.text.cleared };"
+MOVE_RETURN = "return { drag: { ...drag, sideways }, apply: sideways };"
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "actions", "complaint"),
+    [
+        pytest.param(
+            "return { state: next, message };",
+            "return { state: next };",
+            SHOW_SEQUENCE,
+            'show: missing field "message"',
+            id="show-message",
+        ),
+        pytest.param(
+            'return { state: next, message: parts.filter((part) => part !== "").join(" ") };',
+            "return { state: next };",
+            CLEAR_WITH_TWO_CLOCKS,
+            'toggle: missing field "message"',
+            id="toggle-message",
+        ),
+        pytest.param(
+            SLIDE_RETURN,
+            "return { state: next, message: sentenceFor(next, p), extra: 1 };",
+            MISS_THEN_FIT,
+            'slide: unexpected field "extra"',
+            id="slide-extra",
+        ),
+        pytest.param(
+            SLIDE_RETURN,
+            "return { message: sentenceFor(next, p) };",
+            MISS_THEN_FIT,
+            'slide: missing field "state"',
+            id="slide-state",
+        ),
+        pytest.param(
+            SLIDE_RETURN,
+            "return { state: next, message: undefined };",
+            MISS_THEN_FIT,
+            'slide: undefined field "message"',
+            id="slide-message-undefined",
+        ),
+        pytest.param(
+            CLEAR_RETURN,
+            "const cleared = { state: { ...state, dots: [] } };"
+            " return state.inUse.filter(Boolean).length === 2"
+            " ? cleared : { ...cleared, message: p.text.cleared };",
+            CLEAR_WITH_TWO_CLOCKS,
+            'clear: missing field "message"',
+            id="clear-message",
+        ),
+        pytest.param(
+            MOVE_RETURN,
+            f"if (drag.sideways) return {{ apply: sideways }}; {MOVE_RETURN}",
+            INTERLEAVED_DRAG,
+            'dragMove: missing field "drag"',
+            id="move-drag",
+        ),
+        pytest.param(
+            "drag: { ...drag, updates: drag.updates + 1 },",
+            "",
+            MOUSE_DRAG,
+            'dragUpdate: missing field "drag"',
+            id="update-drag",
+        ),
+        pytest.param(
+            "return { id: pointerId, x0: x, y0: y, sideways, updates: 0 };",
+            "return { id: pointerId, x0: x, y0: y, sideways };",
+            MOUSE_DRAG,
+            'dragStart: missing field "updates"',
+            id="start-updates",
+        ),
+    ],
+)
+def test_the_runner_refuses_an_incomplete_result(
+    tmp_path, p, old, new, actions, complaint
+):
+    source = CORE.read_text()
+    assert source.count(old) == 1
+    broken = tmp_path / "match-clocks.js"
+    broken.write_text(source.replace(old, new))
+    fixture = {"payloads": {"d": p}, "transitions": _transition_cases(actions)}
+
+    done = _run_runner(tmp_path, fixture, broken)
+
+    assert done.returncode != 0
+    assert complaint in done.stderr
+
+
+def test_the_runner_accepts_a_null_message(tmp_path, p):
+    fixture = {"payloads": {"d": p}, "transitions": _transition_cases(MOUSE_DRAG)}
+
+    done = _run_runner(tmp_path, fixture, CORE)
+
+    assert done.returncode == 0, done.stderr
+    (out,) = json.loads(done.stdout)["transitions"]
+    # The second drag update, which does not move the guess.
+    assert out["results"][4]["message"] is None
