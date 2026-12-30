@@ -253,7 +253,7 @@ import pytest
 pytest.register_assert_rewrite("_site_source")
 ```
 
-- [ ] **Step 4: Update the importers and the four wordings, and delete the old module.**
+- [ ] **Step 4: Update the importers and the four wordings, and delete the old module.** Then run `uv run ruff check --fix --select I` on the four importers: the new module name sorts differently in `test_check_site_claims.py` and `test_palette_roles.py`.
 
 - [ ] **Step 5: Run the gate.**
 
@@ -269,8 +269,8 @@ Expected: clean, clean, and `4513 passed, 14 deselected`
 The controller does this, not Task 1's implementer. The scripts stay outside the repository; the PR shows the statement checker in full and its results.
 
 - [ ] **Step 1: Statement check.** The checker takes the map from this document's list and line table, not from Task 1's script. It parses the old module and importers at `aaa2611` and the new files, and requires:
-  - each file's non-import top-level statements equal, by `ast.dump` and in order, the original statements the map gives it; the module docstrings equal the text above;
-  - each importer's non-import statements equal its original's, apart from the two listed docstring changes and the imports from the old module. An import may change place only within its own run of imports;
+  - each file's non-import top-level statements equal, in order, the original statements the map gives it, both by `ast.dump` and as source text; the module docstrings equal the text above;
+  - each importer's non-import statements equal its original's, apart from the two listed docstring changes and the imports from the old module. An import may change place only within its own run of imports. The whole file equals the original with the listed replacements and its imports sorted by ruff;
   - every import in every scope of these files means the same object as the original binding of that name, and the moved names are imported only from `_site_source`: no file here imports from one of the four new test files;
   - every name a moved statement uses resolves in its new module;
   - each comment keeps its text, its order and its place: inside, or directly before, the same statement as in the original. The two listed comment changes are the only differences;
@@ -290,6 +290,7 @@ The controller does this, not Task 1's implementer. The scripts stay outside the
   - dropping the import of `COUNT` from a file that uses it;
   - moving `test_palette_roles.py`'s changed import to the end of the file;
   - moving the section marker at `:5685` inside the function after it;
+  - moving a comment from one line of a class to another;
   - deleting an assert in `tests/test_replays.py`, a file outside this change;
   - defining `COUNT` a second time in a test file, which would hide the shared one.
 
