@@ -350,6 +350,13 @@ ax.scatter([0], [0], facecolors="none", edgecolors=colors.ink)
 ax.scatter([1], [1], facecolors="none", edgecolors=colors.ordered[2])
 """,
     ),
+    "open rings from plot and scatter": (
+        "light",
+        """\
+ax.plot([0], [0], "o", color=colors.ink, markerfacecolor="none")
+ax.scatter([1], [1], facecolors="none", edgecolors=colors.ordered[2])
+""",
+    ),
     "scatter circles, one translucent": (
         "light",
         """\
