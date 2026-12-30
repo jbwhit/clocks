@@ -13,7 +13,6 @@ It does not read text, legends, images or inset axes.
 
 from collections.abc import Iterator, Sequence
 from dataclasses import astuple
-from itertools import cycle
 from typing import Any
 
 import matplotlib.pyplot as plt
@@ -76,11 +75,13 @@ def data_marks(ax: Axes) -> set[tuple[str, Form]]:
     A form is ``(line, shape, outline)``. ``line`` is the drawn line's dash
     pattern before scaling by line width, ``"solid"``, or ``None`` for no line.
     ``shape`` is the marker's path at a common size, ``"area"`` for a filled
-    region, or ``None``. ``outline`` is ``"filled"``, the dash pattern of an
-    marker that is open or cannot be filled, or ``None`` without a marker. No
-    mark comes from colours that are not ``SENTINEL``'s, or from what draws
-    nothing: a hidden artist, a line of width 0 or without two consecutive
-    finite points, a marker of size 0 or a scatter without finite points.
+    region, or ``None``. ``outline`` is ``"filled"``, the dash pattern of the
+    edge of a marker that is open or cannot be filled, or ``None`` without a
+    marker. No mark comes from colours that are not ``SENTINEL``'s, or from what
+    draws nothing: a hidden artist; a line or region whose path has no two
+    consecutive finite vertices; a line or outline of width 0; a line's markers
+    without a finite data point; a marker of size 0; a scatter point that is not
+    finite.
     """
     lines, items, patches = (
         [artist for artist in artists if artist.get_visible()]
@@ -171,12 +172,18 @@ UNFILLED = {
 }
 
 
+def _has_segment(path: MarkerPath) -> bool:
+    finite = np.isfinite(path.vertices).all(axis=1)
+    return bool((finite[1:] & finite[:-1]).any())
+
+
 def _line2d_marks(line: Line2D) -> list[tuple[str | None, Form]]:
     """One mark if the line and its markers share a role, else one for each."""
+    if not np.isfinite(line.get_xydata()).all(axis=1).any():
+        return []
     line_role, dash = None, None
     drawn = line.get_linestyle() != "None" and line.get_linewidth() > 0
-    finite = np.isfinite(line.get_xydata()).all(axis=1)
-    if drawn and (finite[1:] & finite[:-1]).any():  # one point draws no segment
+    if drawn and _has_segment(line.get_path()):  # the path has a step's corners
         line_role = _role(to_rgba(line.get_color(), line.get_alpha()))
         dash = _dash(line._unscaled_dash_pattern)
     marker_role, shape, outline = _line2d_marker(line)
@@ -252,17 +259,18 @@ def _region_marks(
     patterns: Sequence[tuple[float, Sequence[float] | None]],
     widths: Sequence[float],
 ) -> list[tuple[str | None, Form]]:
-    """Filled faces are areas; with none, each path's outline is a line."""
-    filled = [face for face in faces if not _is_open(face)]
-    if filled:
-        return [(_role(face), AREA) for face in filled]
-    return [
-        (_role(edge), (_dash(pattern), None, None))
-        for path, edge, pattern, width in zip(
-            paths, cycle(edges), cycle(patterns), cycle(widths)
-        )
-        if len(path.vertices) and width > 0
-    ]
+    """Each path with a filled face is an area; else its outline is a line."""
+    marks: list[tuple[str | None, Form]] = []
+    for index, path in enumerate(paths):
+        if not _has_segment(path):
+            continue
+        face = _cycled(faces, index)
+        if face is not None and not _is_open(face):
+            marks.append((_role(face), AREA))
+        elif len(edges) and _cycled(widths, index) > 0:
+            dash = _dash(_cycled(patterns, index))
+            marks.append((_role(_cycled(edges, index)), (dash, None, None)))
+    return marks
 
 
 @pytest.fixture
@@ -404,6 +412,22 @@ ax.scatter([1], [1], color=colors.ordered[2])
     "unfilled marker without an edge": """\
 ax.plot([0], [0], "x", color=colors.ink, markeredgewidth=0)
 ax.scatter([1], [1], marker="x", color=colors.ordered[2])
+""",
+    "square plot without data": """\
+ax.plot([], [], marker="s", color=colors.ink)
+ax.scatter([1], [1], marker="s", color=colors.ordered[2])
+""",
+    "square plot of missing values": """\
+ax.plot([float("nan")] * 2, [float("nan")] * 2, marker="s", color=colors.ink)
+ax.scatter([1], [1], marker="s", color=colors.ordered[2])
+""",
+    "band masked everywhere": """\
+ax.fill_between([0, 1], 1, where=[False, False], color=colors.ink)
+ax.fill_between([0, 1], 2, color=colors.ordered[2])
+""",
+    "stem ending in a missing value": """\
+ax.vlines([0], [0], [float("nan")], color=colors.ink)
+ax.plot([0, 1], color=colors.ordered[2])
 """,
     "separate axes": """\
 ax.plot([0, 1], color=colors.ink)
@@ -556,6 +580,27 @@ ax.fill_between(
     linestyles=["-", "--"],
 )
 ax.plot([0, 4], [2, 2], color=colors.ordered[2], linestyle="--")
+""",
+    ),
+    "steps with missing values": (
+        "light",
+        """\
+nan = float("nan")
+ax.step([0, 1, 2, 3], [1, nan, 1.5, nan], where="post", color=colors.ink)
+ax.step([0, 1, 2, 3], [2, 2, 2, 2], where="post", color=colors.ordered[2])
+""",
+    ),
+    "band with one filled and one open region": (
+        "light",
+        """\
+ax.fill_between(
+    [0, 1, 2, 3, 4],
+    1,
+    where=[True, True, False, True, True],
+    facecolor=[colors.muted, "none"],
+    edgecolor=colors.ink,
+)
+ax.plot([0, 4], [2, 2], color=colors.ordered[2])
 """,
     ),
     "line and circle patch": (
