@@ -283,6 +283,16 @@ def test_clocks_are_ink_squares_on_the_axis(themed_figure) -> None:
     assert clocks.get_markersize() > 0
 
 
+@each_theme
+def test_density_clock_markers_sit_above_the_spine(themed_figure) -> None:
+    fig, _ = themed_figure
+    ax = fig.axes[0]
+    clocks = one(ax, "clocks")
+    assert clocks.get_zorder() > ax.spines["bottom"].get_zorder()
+    for gid in ("true-profile", "median-profile"):
+        assert clocks.get_zorder() > one(ax, gid).get_zorder()
+
+
 def test_clocks_follow_the_archive() -> None:
     base = density_replay()
     positions = base.arrays["clock_positions"].copy()

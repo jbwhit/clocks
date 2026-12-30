@@ -294,10 +294,11 @@ def convergence_figure(replay: Replay, colors: Palette) -> Figure:
             "truth",
             xy=(1, truth),
             xycoords=("axes fraction", "data"),
-            xytext=(-2, 3),
+            xytext=(3, 0),
             textcoords="offset points",
-            ha="right",
-            va="bottom",
+            ha="left",
+            va="center",
+            annotation_clip=False,
             color=colors.truth,
         )
     axes[-1].set_xlabel("reading")

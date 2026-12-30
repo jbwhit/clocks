@@ -185,7 +185,7 @@ for theme in THEMES:
         ax_ess.plot(
             steps, ess_trace, marker="o", ms=3, color=colors.ink, clip_on=False
         )
-        ax_ess.axhline(ess_goal, ls="--", color=colors.threshold)
+        ax_ess.axhline(ess_goal, ls="--", color=colors.threshold, zorder=1.5)
         ax_ess.set_ylim(0, pf.n_particles)
         ax_ess.set_ylabel("final ESS")
         ax_stages.step(steps, stage_trace, where="mid", color=colors.ink)

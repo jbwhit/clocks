@@ -949,6 +949,11 @@ def test_the_range_caption_counts_the_studys_runs_and_ranges() -> None:
             "the median posterior standard deviation (for position, the three "
             "coordinates' standard deviations combined in quadrature);"
         ) in caption
+        assert caption.endswith(
+            "The counts along the top are the runs within both limits. "
+            "At each range the square is drawn slightly left and the circle "
+            "slightly right, for readability; both are medians at that same range."
+        )
 
 
 def test_video_files_are_called_build_products() -> None:

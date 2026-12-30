@@ -545,6 +545,8 @@ def test_range_study_figure_size_and_axes(theme: str) -> None:
         "runs": BOTH,
         "median-error": BOTH,
         "median-spread": BOTH,
+        "median-error-line": BOTH,
+        "median-spread-line": BOTH,
         "limit": BOTH,
         "pass-count": ["position-error", "position-error"],
         "pass-count-label": ["position-error"],
@@ -600,19 +602,80 @@ def test_medians_and_spreads_come_from_summarize(theme: str) -> None:
     }
     for ax in _axes(fig):
         errors, spreads, error_key, spread_key = expected[ax.get_gid()]
-        median = one(ax, "median-error")
-        spread = one(ax, "median-spread")
-        for line, values, key, colour, marker in (
-            (median, errors, error_key, colors.ink, "o"),
-            (spread, spreads, spread_key, colors.belief, "s"),
+        for gid, values, key, colour, marker, ranges in (
+            (
+                "median-error",
+                errors,
+                error_key,
+                colors.ink,
+                "o",
+                [2.0 * 1.04, 4.0 * 1.04],
+            ),
+            (
+                "median-spread",
+                spreads,
+                spread_key,
+                colors.belief,
+                "s",
+                [2.0 / 1.04, 4.0 / 1.04],
+            ),
         ):
-            assert_drawn(line)
-            assert list(line.get_xdata()) == [2.0, 4.0]
-            assert list(line.get_ydata()) == pytest.approx(values)
-            assert list(line.get_ydata()) == [row[key] for row in summary]
-            assert to_hex(line.get_color()) == colour
-            assert line.get_marker() == marker
+            markers, line = one(ax, gid), one(ax, f"{gid}-line")
+            for artist in (markers, line):
+                assert_drawn(artist)
+                assert list(artist.get_xdata()) == pytest.approx(ranges)
+                assert list(artist.get_ydata()) == pytest.approx(values)
+                assert list(artist.get_ydata()) == [row[key] for row in summary]
+                assert to_hex(artist.get_color()) == colour
+            assert markers.get_marker() == marker
+            assert markers.get_linestyle() == "None"
+            assert line.get_marker() == "None"
             assert line.get_linestyle() == "-"
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_range_study_medians_are_set_apart_by_series(
+    theme: str, committed_study: dict[str, Any]
+) -> None:
+    """The square sits left of its range and the circle right, so neither hides
+    the other; everything else stays at the range itself."""
+    fig, _ = _drawn(committed_study, theme)
+    top, bottom = _axes(fig)
+    results = committed_study["results"]
+    ranges = sorted({run["range_r"] for run in results})
+    for ax in (top, bottom):
+        spread, spread_line = one(ax, "median-spread"), one(ax, "median-spread-line")
+        error, error_line = one(ax, "median-error"), one(ax, "median-error-line")
+        for artist in (spread, spread_line):
+            assert list(artist.get_xdata()) == pytest.approx([r / 1.04 for r in ranges])
+        for artist in (error, error_line):
+            assert list(artist.get_xdata()) == pytest.approx([r * 1.04 for r in ranges])
+        assert list(spread_line.get_ydata()) == list(spread.get_ydata())
+        assert list(error_line.get_ydata()) == list(error.get_ydata())
+
+        # Both marker series sit above both lines, the circles drawn last.
+        assert spread.get_zorder() == error.get_zorder()
+        assert spread.get_zorder() > max(
+            spread_line.get_zorder(), error_line.get_zorder()
+        )
+        children = ax.get_children()
+        assert children.index(error) > children.index(spread)
+
+        assert list(one(ax, "runs").get_xdata()) == [r["range_r"] for r in results]
+        assert list(ax.get_xticks()) == ranges
+    counts = [t for t in top.texts if t.get_gid() == "pass-count"]
+    assert sorted(t.get_position()[0] for t in counts) == ranges
+    for gid in ("median-error", "median-spread"):
+        assert list(one(top, gid).get_xdata()) == list(one(bottom, gid).get_xdata())
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_median_lines_take_no_marker_from_the_callers_rcparams(theme: str) -> None:
+    with matplotlib.rc_context({"lines.marker": "D"}):
+        fig, _ = _drawn(literal_study(), theme)
+    for ax in _axes(fig):
+        for gid in ("median-error-line", "median-spread-line"):
+            assert one(ax, gid).get_marker() == "None"
 
 
 @pytest.mark.parametrize("theme", THEMES)
@@ -714,6 +777,63 @@ def test_labels_sit_on_their_axes(theme: str) -> None:
     assert to_hex(found.get_color()) == colors.threshold
     assert _texts(bottom, "median error") == []
     assert _texts(bottom, "median posterior s.d.") == []
+    # The labels are anchored at the middle range itself, not at the shifted
+    # medians. With only two ranges, the middle one is the first.
+    first = summarize(literal_study()["results"])[0]
+    (error,) = _texts(top, "median error")
+    (spread,) = _texts(top, "median posterior s.d.")
+    assert error.xy == (2.0, first["med_position_error"])
+    assert spread.xy == (2.0, first["med_pos_std"])
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_labels_anchor_at_the_committed_studys_middle_range(
+    theme: str, committed_study: dict[str, Any]
+) -> None:
+    fig, _ = _drawn(committed_study, theme)
+    top, _ = _axes(fig)
+    (error,) = _texts(top, "median error")
+    (spread,) = _texts(top, "median posterior s.d.")
+    assert error.xy == pytest.approx((3.5, 0.2645753779))
+    assert spread.xy == pytest.approx((3.5, 0.3898641457))
+
+
+def _study_at(*ranges: float) -> dict:
+    """The literal study's near runs, repeated at each of ``ranges``."""
+    study = literal_study()
+    near = study["results"][:3]
+    study["ranges"] = list(ranges)
+    study["results"] = [{**run, "range_r": r} for r in ranges for run in near]
+    return study
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_range_study_medians_stay_by_their_own_range_when_ranges_are_close(
+    theme: str,
+) -> None:
+    ranges = [2.0, 5.0, 5.2]
+    fig, _ = _drawn(_study_at(5.2, 2.0, 5.0), theme)
+    for ax in _axes(fig):
+        for series, side in (("median-spread", -1), ("median-error", 1)):
+            for gid in (series, f"{series}-line"):
+                for x, own in zip(one(ax, gid).get_xdata(), ranges, strict=True):
+                    distance = abs(math.log(x / own))
+                    assert all(
+                        distance < abs(math.log(x / other))
+                        for other in ranges
+                        if other != own
+                    ), (gid, own, x)
+                    assert side * (x - own) > 0, (gid, own, x)
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_range_study_medians_on_a_single_range_take_the_full_offset(
+    theme: str,
+) -> None:
+    fig, _ = _drawn(_study_at(5.0), theme)
+    for ax in _axes(fig):
+        assert list(one(ax, "median-spread").get_xdata()) == [5.0 / 1.04]
+        assert list(one(ax, "median-error").get_xdata()) == [5.0 * 1.04]
 
 
 def test_changing_one_run_moves_its_artists() -> None:
@@ -731,8 +851,11 @@ def test_changing_one_run_moves_its_artists() -> None:
         )
 
 
-def test_range_study_on_the_committed_study(committed_study: dict[str, Any]) -> None:
-    fig, _ = _drawn(committed_study, "light")
+@pytest.mark.parametrize("theme", THEMES)
+def test_range_study_on_the_committed_study(
+    theme: str, committed_study: dict[str, Any]
+) -> None:
+    fig, _ = _drawn(committed_study, theme)
     top, bottom = _axes(fig)
     counts = [t for t in top.texts if t.get_gid() == "pass-count"]
     counts.sort(key=lambda t: t.get_position()[0])
@@ -749,10 +872,11 @@ def test_range_study_on_the_committed_study(committed_study: dict[str, Any]) -> 
     ]
 
 
+@pytest.mark.parametrize("theme", THEMES)
 def test_plotted_median_spread_is_statistics_median(
-    committed_study: dict[str, Any],
+    theme: str, committed_study: dict[str, Any]
 ) -> None:
-    fig, _ = _drawn(committed_study, "light")
+    fig, _ = _drawn(committed_study, theme)
     top, bottom = _axes(fig)
     results = committed_study["results"]
     ranges = sorted({run["range_r"] for run in results})
@@ -764,9 +888,10 @@ def test_plotted_median_spread_is_statistics_median(
         median(run["mass_std"] for run in results if run["range_r"] == range_r)
         for range_r in ranges
     ]
-    assert list(one(top, "median-spread").get_xdata()) == ranges
+    shifted = pytest.approx([range_r / 1.04 for range_r in ranges])
+    assert list(one(top, "median-spread").get_xdata()) == shifted
     assert list(one(top, "median-spread").get_ydata()) == expected_pos
-    assert list(one(bottom, "median-spread").get_xdata()) == ranges
+    assert list(one(bottom, "median-spread").get_xdata()) == shifted
     assert list(one(bottom, "median-spread").get_ydata()) == expected_mass
 
 

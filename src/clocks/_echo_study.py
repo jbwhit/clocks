@@ -41,6 +41,11 @@ from clocks._scenarios import (
 from clocks._style import Palette, save_png, style
 from clocks.physics import clock_rates
 
+# The range-study figure draws its median error to the right of each range and
+# its median spread to the left, both by one factor: at most this one, and
+# smaller when ranges are close together.
+MEDIAN_OFFSET = 1.04
+
 
 def snr_table(
     ranges: Sequence[float],
@@ -333,7 +338,11 @@ def range_study_figure(study: Mapping[str, Any], colors: Palette) -> Figure:
 
     Each panel shows every run's error, the median error and the median
     posterior standard deviation at each range, and the study's pass limit; the
-    top panel also counts the runs within both limits.
+    top panel also counts the runs within both limits. So that neither hides the
+    other, the median spread is drawn at the range divided by a factor and the
+    median error at the range multiplied by it; both are medians at that range.
+    The factor is at most ``MEDIAN_OFFSET``, and smaller when ranges are close
+    together.
 
     Draws with the rcParams in force: call it inside ``with style(theme) as
     colors:``. It never shows, saves or closes the figure it returns.
@@ -372,22 +381,7 @@ def range_study_figure(study: Mapping[str, Any], colors: Palette) -> Figure:
             alpha=0.35,
             gid="runs",
         )
-        ax.plot(
-            ranges,
-            [row[f"med_{key}"] for row in summary],
-            color=colors.ink,
-            marker="o",
-            linestyle="-",
-            gid="median-error",
-        )
-        ax.plot(
-            ranges,
-            [row[f"med_{spread_key}"] for row in summary],
-            color=colors.belief,
-            marker="s",
-            linestyle="-",
-            gid="median-spread",
-        )
+        _plot_medians(ax, colors, summary, key, spread_key)
         ax.axhline(
             tolerance,
             color=colors.threshold,
@@ -413,6 +407,50 @@ def range_study_figure(study: Mapping[str, Any], colors: Palette) -> Figure:
     _label_lines(ax_pos, colors, summary)
     _label_pass_counts(ax_pos, colors, results, tolerances, ranges)
     return fig
+
+
+def _median_offset(ranges: Sequence[float]) -> float:
+    """The factor for ascending, distinct ``ranges``: capped at a quarter of the
+    closest log gap, so that every median stays nearer its own range."""
+    gaps = (far / near for near, far in zip(ranges, ranges[1:], strict=False))
+    return min([MEDIAN_OFFSET, *(gap**0.25 for gap in gaps)])
+
+
+def _plot_medians(
+    ax: Axes, colors: Palette, summary: list[dict], key: str, spread_key: str
+) -> None:
+    """Draw the median spread and median error, each a line and its markers, set
+    slightly apart in range so that neither marker hides the other."""
+    ranges = [row["range_r"] for row in summary]
+    offset = _median_offset(ranges)
+    error = (
+        "median-error",
+        [range_r * offset for range_r in ranges],
+        [row[f"med_{key}"] for row in summary],
+        colors.ink,
+        "o",
+    )
+    spread = (
+        "median-spread",
+        [range_r / offset for range_r in ranges],
+        [row[f"med_{spread_key}"] for row in summary],
+        colors.belief,
+        "s",
+    )
+    for gid, x, y, color, _ in (error, spread):
+        # marker="None" so a caller's lines.marker cannot reach the lines.
+        ax.plot(
+            x,
+            y,
+            color=color,
+            linestyle="-",
+            marker="None",
+            zorder=2,
+            gid=f"{gid}-line",
+        )
+    # Markers above both lines, and the circles drawn after the squares.
+    for gid, x, y, color, marker in (spread, error):
+        ax.plot(x, y, color=color, marker=marker, linestyle="none", zorder=2.2, gid=gid)
 
 
 def _label_lines(ax: Axes, colors: Palette, summary: list[dict]) -> None:
