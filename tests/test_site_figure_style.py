@@ -3461,6 +3461,8 @@ def test_prose_patterns_refuse_a_particle_count_without_its_comma(index: int) ->
         # the caution is missing
         "Most runs at each budget ranked two masses first, but three masses "
         "also led in at least one run.",
+        "Most runs at each budget ranked one mass first, but two masses and "
+        "three masses each also led in at least one run.",
         # two others without "each"
         "Most runs at each budget ranked one mass first, but two masses and "
         "three masses also led in at least one run; these finite-particle "
