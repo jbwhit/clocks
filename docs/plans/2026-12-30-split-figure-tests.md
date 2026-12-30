@@ -117,6 +117,8 @@ Why this shape:
 
 ## Module docstrings
 
+Line breaks are free; the words are not.
+
 **`tests/_site_source.py`:**
 
 ```text
@@ -131,12 +133,53 @@ It defines no test. ``tests/conftest.py`` registers it with pytest, so that a
 failed assert here says what was wrong, as one in a test file does.
 ```
 
-**`tests/test_site_figure_contract.py`:** the old docstring's first, second and fourth paragraphs, with two changes.
-
-- In the second paragraph, "this module pins the cell's program and its option block exactly" becomes "this module holds the cell's program and its option block to an exact pin (``BUILDER_CELL_PROGRAMS``)".
-- This paragraph is added at the end:
+**`tests/test_site_figure_contract.py`:** the old docstring without its paragraph on rewritten pages. The builder paragraph now says that a builder cell's program is pinned exactly and its options by form, which is what `_page_cell_violations` checks, and the last paragraph is new.
 
 ```text
+Source contract for the site's build-time plots.
+
+Every plot cell on a page (a page may hold several) draws its figure once per
+theme through the shared style and gives one identical caption per rendering.
+A cell that calls a figure builder from ``clocks.viz`` must have one canonical
+form. The page source is also checked against the figure manifest of
+``scripts/check_site_figures.py``, and no page or the README may mention a
+retired image file. Library modules that draw figures get the same colour check
+as the cells. These are checks on source: the header and loop checks match
+text, and the colour and display check reads the cell's syntax tree. They stop
+a plot from bypassing the conventions, but they do not prove that a plot looks
+right, nor, for a cell that calls no ``clocks.viz`` builder, that its style
+block encloses the drawing (a builder cell does get that check).
+
+For the two cells that draw committed data through a ``clocks.viz`` builder,
+this module holds the cell's program to an exact pin
+(``BUILDER_CELL_PROGRAMS``) and its option block to an exact form, with two
+identical captions and, where there is alt text, two identical entries. It
+requires any cell in which a builder call is found to be one of them. A builder
+call is found when it is resolved from a ``clocks.viz`` import in the cell (any
+of the four import forms, with aliases) or when the called name itself is a
+builder's name; a builder imported from a private module under another name is
+not found. It checks page source, so it does not try to prove that a figure is
+visible on the rendered page: a surrounding block that hides its contents, a
+stylesheet, or a script could still hide one. The rendered-site check
+(``scripts/check_site_figures.py``) covers the rendered structure, and the
+contact sheets and the phone-width measurements cover what a visitor sees.
+
+Clip embeds are pinned whole: each is the text ``_embed_block`` builds from
+``REPLAY_EMBEDS``, present exactly once and in the table's order, followed by
+its description, and video markup anywhere else on a page is a violation. This
+catches an embed's markup changed by mistake. It does not check what surrounds
+a block, so it does not catch a canonical block inside a code fence or an HTML
+comment, which Markdown does not render, or inside a wrapper that hides it. The
+rendered-site check (``scripts/check_site_figures.py``) catches the first, and
+part of the second: a block that was not rendered leaves no video, and the
+count of themed elements against the manifest fails; a wrapper carrying one of
+the markers that script names (``HIDING_CLASSES``, ``hidden``, ``aria-hidden``,
+two inline styles, ``template``, ``noscript``, a closed ``details``) fails its
+hidden-ancestor rule. A wrapper that hides by any other means, an opacity of
+zero or a ``clip-path`` for two, passes both. Actual visibility, keyboard reach
+and playback are browser checks, made by hand for each pull request that
+changes a clip or its page.
+
 Each clip's description and caption is also checked against its archive, and
 each page's alt text against the manifest. The readers in ``_site_source`` that
 find fences, cells and builder calls are tested here too.
@@ -151,26 +194,30 @@ A sentence the library builds must match its ``EXPECTED_PROSE`` pattern in
 ``scripts/check_site_figures.py``, and many patterns are also shown a malformed
 sentence they must refuse. Numbers, names and figure descriptions that a page
 states in its own text are checked against the constants, archives, studies and
-figures they come from. The sections follow the pages: 1 to 8, the
-particle-filter method page and Reproducibility.
+figures they come from. The pages covered are 1 to 8, the particle-filter
+method page and Reproducibility; a marker heads each section, and page 4's one
+test is in page 2's.
 
 Page 7 is not among the pages ``test_site_page_pins`` pins whole, because its
 sentences would run the build-time study; its own pins are here.
 ```
 
-**`tests/test_site_page_pins.py`:** the first line `The rewritten pages' cells and inline expressions, pinned whole.`, a blank line, then the old docstring's third paragraph unchanged.
+**`tests/test_site_page_pins.py`:** the first line `The rewritten pages' cells and inline expressions, pinned whole.`, a blank line, then the old docstring's paragraph that begins "The pages the story rewrite rewrote", unchanged.
 
 **`tests/test_site_prose_numbers.py`:**
 
 ```text
 The prose-number guard on pages 5 to 8.
 
-Every number in the prose the guard reads must be claimed by a row of
-``PROSE_NUMBERS``, which names what binds it: a value computed here, a
-dedicated test, a cited source, or the model's own notation. The guard reads a
-small subset of Markdown and reports anything outside it, so that text it
-cannot read is refused, not skipped. The guard and its tables are in
-``_site_source``, because other tests read pages through it; its tests are
+Every number written in digits, in the prose the guard reads, must be claimed
+by a row of ``PROSE_NUMBERS``, which names what binds it: a value the row
+computes, a dedicated test, a cited source, or the model's own notation. A
+number spelled out in words is not looked for. The guard reads a small subset
+of Markdown and reports anything outside it, so that text it cannot read is
+refused, not skipped.
+
+The guard and its tables are in ``_site_source``, because other tests read
+pages through the guard. The list of guarded pages and the guard's tests are
 here.
 ```
 
@@ -222,9 +269,12 @@ The controller does this, not Task 1's implementer. The scripts stay outside the
 - [ ] **Step 1: Statement check.** The checker takes the map from this document's list and line table, not from Task 1's script. It parses the old module and importers at `aaa2611` and the new files, and requires:
   - each file's non-import top-level statements equal, by `ast.dump` and in order, the original statements the map gives it; the module docstrings equal the text above;
   - each importer's non-import statements equal its original's, apart from its two listed docstring changes and its function-local imports from the old module;
-  - every import in every scope of these files resolves, through the map, to the original binding of the same name;
+  - every import in every scope of these files means the same object as the original binding of that name, and one of our own names is imported directly from the file the map gives it, never through another test file that happens to import it;
   - every name a moved statement uses resolves in its new module;
-  - the comments, as a multiset of token text over all files, are unchanged apart from section markers and the two listed comment changes.
+  - each comment keeps its text, its order and its place: inside, or directly before, the same statement as in the original. The two listed comment changes are the only differences;
+  - each file has exactly the section markers listed above, each before its named statement;
+  - `tests/conftest.py` is exactly the text in Task 1;
+  - `git diff --name-status aaa2611` lists exactly this plan, the six new files, the four importers as modified, and the old module as deleted, whether or not git reports the last as a rename.
 
 - [ ] **Step 2: Show that the checker can fail.** Each of these, made in a copy, must be refused:
   - removing `"confidence interval"` from `FORBIDDEN_PHRASES`;
@@ -232,6 +282,9 @@ The controller does this, not Task 1's implementer. The scripts stay outside the
   - swapping two statements in `_site_source.py`;
   - dropping one decorator;
   - deleting one comment;
+  - moving the comment at `:1503`, which refers to "the test above", to another statement;
+  - importing `POPULATION_DEPARTURES` from `test_site_page_prose` in `test_check_site_claims.py`;
+  - deleting an assert in `tests/test_replays.py`, a file outside this change;
   - defining `COUNT` a second time in a test file, which would hide the shared one.
 
 - [ ] **Step 3: Collection and counts.** Repeat Task 1's Step 6 from the committed trees, and compare pass, skip and deselect counts under both CI selections with `aaa2611`.
@@ -244,4 +297,4 @@ The controller does this, not Task 1's implementer. The scripts stay outside the
   - an HTML comment is added to page 8's prose;
   - one `EXPECTED_PROSE` pattern stops matching.
 
-- [ ] **Step 5: Failure messages.** For the HTML-comment mutant, the output for a test that reaches `_subset_source` names the offending line in both trees. Without `tests/conftest.py` it does not.
+- [ ] **Step 5: Failure messages.** For the HTML-comment mutant, the output for a test that reaches `_subset_source` names the offending line in both trees, and without `tests/conftest.py` it does not. Use a fresh process for each run and pass pytest only test files: naming `_site_source.py` on the command line would itself switch the expansion on.
