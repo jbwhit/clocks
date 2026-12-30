@@ -75,6 +75,8 @@ The assert at `:171` and the `exec_module` call at `:173` go with `_SPEC` and `c
 | 5910-6869 | `tests/test_site_page_pins.py` | 8 |
 | 6870-end | `tests/test_site_prose_numbers.py` | 10 |
 
+With their imports and docstrings, a trial split gave files of about 1,820 (`_site_source.py`), 2,600, 2,680, 960 and 1,430 lines.
+
 One exception: `REAL_ALT` (`:3141`) goes to `test_site_figure_contract.py`, its only user.
 
 Why this shape:
@@ -268,15 +270,15 @@ The controller does this, not Task 1's implementer. The scripts stay outside the
 
 - [ ] **Step 1: Statement check.** The checker takes the map from this document's list and line table, not from Task 1's script. It parses the old module and importers at `aaa2611` and the new files, and requires:
   - each file's non-import top-level statements equal, by `ast.dump` and in order, the original statements the map gives it; the module docstrings equal the text above;
-  - each importer's non-import statements equal its original's, apart from its two listed docstring changes and its function-local imports from the old module;
-  - every import in every scope of these files means the same object as the original binding of that name, and one of our own names is imported directly from the file the map gives it, never through another test file that happens to import it;
+  - each importer's non-import statements equal its original's, apart from the two listed docstring changes and the imports from the old module. An import may change place only within its own run of imports;
+  - every import in every scope of these files means the same object as the original binding of that name, and the moved names are imported only from `_site_source`: no file here imports from one of the four new test files;
   - every name a moved statement uses resolves in its new module;
   - each comment keeps its text, its order and its place: inside, or directly before, the same statement as in the original. The two listed comment changes are the only differences;
-  - each file has exactly the section markers listed above, each before its named statement;
+  - each new file has exactly the section markers listed above, each before its named statement, and the importers keep theirs;
   - `tests/conftest.py` is exactly the text in Task 1;
   - `git diff --name-status aaa2611` lists exactly this plan, the six new files, the four importers as modified, and the old module as deleted, whether or not git reports the last as a rename.
 
-- [ ] **Step 2: Show that the checker can fail.** Each of these, made in a copy, must be refused:
+- [ ] **Step 2: Show that the checker can pass and can fail.** It must accept a correct split first; until it does, a refusal means nothing. Then each of these, made in a copy, must be refused, with a message that names the mistake:
   - removing `"confidence interval"` from `FORBIDDEN_PHRASES`;
   - binding `_visible_paragraphs` to `_body_paragraphs` in `test_story_structure.py`;
   - swapping two statements in `_site_source.py`;
@@ -284,6 +286,10 @@ The controller does this, not Task 1's implementer. The scripts stay outside the
   - deleting one comment;
   - moving the comment at `:1503`, which refers to "the test above", to another statement;
   - importing `POPULATION_DEPARTURES` from `test_site_page_prose` in `test_check_site_claims.py`;
+  - importing `FORBIDDEN_PHRASES` from `test_site_page_prose` in `test_site_page_pins.py`;
+  - dropping the import of `COUNT` from a file that uses it;
+  - moving `test_palette_roles.py`'s changed import to the end of the file;
+  - moving the section marker at `:5685` inside the function after it;
   - deleting an assert in `tests/test_replays.py`, a file outside this change;
   - defining `COUNT` a second time in a test file, which would hide the shared one.
 
@@ -294,7 +300,7 @@ The controller does this, not Task 1's implementer. The scripts stay outside the
   - page 5's spreading curve loses its dash-dot style, on the page only;
   - one clip height in the page source changes;
   - an unbound number is added to page 6's prose;
-  - an HTML comment is added to page 8's prose;
+  - an HTML comment on a line of its own is added to page 8's prose;
   - one `EXPECTED_PROSE` pattern stops matching.
 
 - [ ] **Step 5: Failure messages.** For the HTML-comment mutant, the output for a test that reaches `_subset_source` names the offending line in both trees, and without `tests/conftest.py` it does not. Use a fresh process for each run and pass pytest only test files: naming `_site_source.py` on the command line would itself switch the expansion on.
