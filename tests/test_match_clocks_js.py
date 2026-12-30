@@ -824,6 +824,14 @@ MOVE_RETURN = "return { drag: { ...drag, sideways }, apply: sideways };"
             id="clear-message",
         ),
         pytest.param(
+            CLEAR_RETURN,
+            "return Object.defineProperty({ state: { ...state, dots: [] } },"
+            ' "message", { value: p.text.cleared, enumerable: false });',
+            CLEAR_WITH_TWO_CLOCKS,
+            'clear: missing field "message"',
+            id="clear-message-hidden",
+        ),
+        pytest.param(
             MOVE_RETURN,
             f"if (drag.sideways) return {{ apply: sideways }}; {MOVE_RETURN}",
             INTERLEAVED_DRAG,

@@ -66,11 +66,12 @@ function checked(action, result) {
     throw new Error(`${action}: ${problem} field "${field}"`);
   };
   const expected = FIELDS[action];
+  const returned = Object.keys(result);
   for (const field of expected) {
-    if (!Object.hasOwn(result, field)) refuse("missing", field);
+    if (!returned.includes(field)) refuse("missing", field);
     if (result[field] === undefined) refuse("undefined", field);
   }
-  for (const field of Object.keys(result)) {
+  for (const field of returned) {
     if (!expected.includes(field)) refuse("unexpected", field);
   }
   return result;
