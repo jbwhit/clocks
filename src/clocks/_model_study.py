@@ -254,17 +254,40 @@ def ranking_sentence(study: CaseStudy) -> str:
 
 
 def verdict_sentence(study: CaseStudy) -> str:
+    """What the runs say ranks first, in one of three forms.
+
+    Unanimous: one count led every run at both budgets. Majority: one count led
+    more than half the runs at each budget, and another led at least one.
+    Split: anything else.
+    """
     leaders = [
         k for j, k in enumerate(MODEL_KS) if study.main.led[j] or study.tenfold.led[j]
     ]
     if len(leaders) == 1:
         return f"Every run, at both budgets, ranked {COUNT_WORDS[leaders[0]]} first."
+    winner = _majority_winner(study)
+    if winner is not None:
+        others = [COUNT_WORDS[k] for k in leaders if k != winner]
+        dissent = " and ".join(others) + (" also" if len(others) == 1 else " each also")
+        return (
+            f"Most runs at each budget ranked {COUNT_WORDS[winner]} first, but "
+            f"{dissent} led in at least one run; these finite-particle estimates "
+            "do not establish the exact ranking or the size of the gap."
+        )
     words = [COUNT_WORDS[k] for k in leaders]
     listed = f"{', '.join(words[:-1])} and {words[-1]}"
     return (
         f"The runs disagree on which count ranks first: {listed} each led in at "
         "least one run."
     )
+
+
+def _majority_winner(study: CaseStudy) -> int | None:
+    """The count that led more than half the runs at each budget, or None."""
+    for j, k in enumerate(MODEL_KS):
+        if all(2 * s.led[j] > len(s.seeds) for s in (study.main, study.tenfold)):
+            return k
+    return None
 
 
 def clip_sentence(study: CaseStudy, replay: Replay) -> str:

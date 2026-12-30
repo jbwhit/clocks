@@ -71,12 +71,14 @@ import numpy as np
 import pytest
 from _page_7_sentences import (
     clip_replay,
+    majority_one,
+    majority_two,
+    majority_two_others_one,
     sentences,
     shipped_impersonator,
     slower_impersonator,
-    split_one,
     split_two,
-    three_way_one,
+    three_way_split_one,
     unanimous_one,
     unanimous_two,
 )
@@ -2995,7 +2997,7 @@ IMPERSONATOR_PLOT_BODY = (
     "        fig = impersonator_figure(impersonator, colors)\n"
     "        show(fig)\n"
 )
-CLOSING_SENTENCE = (
+RETIRED_CLOSING_SENTENCE = (
     "These runs leave the exact posterior ranking of two masses against three open."
 )
 FORBIDDEN_PHRASES = (
@@ -3124,14 +3126,13 @@ def test_page_7_computes_each_study_before_using_it() -> None:
 
 
 def test_page_7_new_prose_makes_no_exact_claim() -> None:
-    """The closing sentence is body prose, and the only place on the page,
-    captions and alt text included, that says "exact posterior"; no forbidden
-    phrase is read anywhere. Counts are of words as read (``_read_count``)."""
+    """The retired closing sentence is gone, no page text says "exact
+    posterior", and no forbidden phrase is read anywhere; the verdict's caution
+    is pinned on the render by ``_VERDICT``."""
     body = _body_paragraphs(SITE / PAGE_7)
     everything = _visible_paragraphs(SITE / PAGE_7)
-    assert CLOSING_SENTENCE in body
-    assert _read_count(everything, CLOSING_SENTENCE) == 1
-    assert _read_count(everything, "exact posterior") == 1
+    assert _read_count(everything, RETIRED_CLOSING_SENTENCE) == 0
+    assert _read_count(everything, "exact posterior") == 0
     assert _read_count(body, "can be punished by arithmetic") == 1
     for phrase in FORBIDDEN_PHRASES:
         assert _read_count(everything, phrase) == 0, phrase
@@ -3391,10 +3392,13 @@ SENTENCE_LISTS = {
         unanimous_one(), split_two(), clip_replay(), shipped_impersonator()
     ),
     "unanimous_second": sentences(
-        split_one(), unanimous_two(), clip_replay(), shipped_impersonator()
+        majority_one(), unanimous_two(), clip_replay(), shipped_impersonator()
     ),
     "three_counts": sentences(
-        three_way_one(), split_two(), clip_replay(), slower_impersonator()
+        three_way_split_one(), majority_two(), clip_replay(), slower_impersonator()
+    ),
+    "two_others": sentences(
+        majority_two_others_one(), split_two(), clip_replay(), shipped_impersonator()
     ),
 }
 
@@ -3411,11 +3415,15 @@ def test_each_prose_pattern_fully_matches_its_sentence(found: list[str]) -> None
     assert matched == [True] * 11
 
 
-def test_the_sentence_lists_cover_both_verdict_forms_and_a_rounded_one() -> None:
-    first, second, three = SENTENCE_LISTS.values()
+def test_the_sentence_lists_cover_every_verdict_form_and_a_rounded_one() -> None:
+    first, second, three, two_others = SENTENCE_LISTS.values()
+    majority = "Most runs at each budget ranked "
     assert first[2].startswith("Every run") and second[6].startswith("Every run")
     assert "two masses and three masses each led" in first[6]
+    assert second[2].startswith(f"{majority}one mass first, but two masses also led")
     assert "one mass, two masses and three masses each led" in three[2]
+    assert three[6].startswith(f"{majority}two masses first, but three masses also led")
+    assert "but two masses and three masses each also led" in two_others[2]
     assert "1.00 for two" in second[4]
     assert "2,000" in first[0] and "20,000" in first[1]
     assert "would tick faster than" in first[10]
@@ -3446,7 +3454,18 @@ def test_prose_patterns_refuse_a_particle_count_without_its_comma(index: int) ->
 
 @pytest.mark.parametrize("index", [2, 6])
 @pytest.mark.parametrize(
-    "malformed", ["", "Every run, at both budgets, ranked 2 first."]
+    "malformed",
+    [
+        "",
+        "Every run, at both budgets, ranked 2 first.",
+        # the caution is missing
+        "Most runs at each budget ranked two masses first, but three masses "
+        "also led in at least one run.",
+        # two others without "each"
+        "Most runs at each budget ranked one mass first, but two masses and "
+        "three masses also led in at least one run; these finite-particle "
+        "estimates do not establish the exact ranking or the size of the gap.",
+    ],
 )
 def test_verdict_patterns_refuse_a_malformed_verdict(
     index: int, malformed: str

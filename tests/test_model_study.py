@@ -137,30 +137,68 @@ def test_ranking_sentence_is_the_exact_copy():
     )
 
 
-@pytest.mark.parametrize(
-    ("main_counts", "tenfold_counts", "expected"),
-    [
-        ((30, 0, 0), (4, 0, 0), "Every run, at both budgets, ranked one mass first."),
-        (
-            (0, 30, 0),
-            (0, 3, 1),
-            "The runs disagree on which count ranks first: two masses and three "
-            "masses each led in at least one run.",
-        ),
-        (
-            (6, 3, 1),
-            (0, 2, 5),
-            "The runs disagree on which count ranks first: one mass, two masses "
-            "and three masses each led in at least one run.",
-        ),
-        ((0, 30, 0), (0, 4, 0), "Every run, at both budgets, ranked two masses first."),
-        (
-            (0, 0, 30),
-            (0, 0, 4),
-            "Every run, at both budgets, ranked three masses first.",
-        ),
-    ],
+MAJ = (
+    "; these finite-particle estimates do not establish the exact ranking "
+    "or the size of the gap."
 )
+SPLIT_ONE_TWO = (
+    "The runs disagree on which count ranks first: one mass and two masses "
+    "each led in at least one run."
+)
+SPLIT_ALL = (
+    "The runs disagree on which count ranks first: one mass, two masses "
+    "and three masses each led in at least one run."
+)
+CASES = [
+    ((30, 0, 0), (4, 0, 0), "Every run, at both budgets, ranked one mass first."),
+    ((0, 30, 0), (0, 4, 0), "Every run, at both budgets, ranked two masses first."),
+    ((0, 0, 30), (0, 0, 4), "Every run, at both budgets, ranked three masses first."),
+    # majority, one other: the page's own case, and a single dissenting run
+    (
+        (0, 28, 2),
+        (0, 3, 1),
+        "Most runs at each budget ranked two masses first, "
+        "but three masses also led in at least one run" + MAJ,
+    ),
+    (
+        (0, 30, 0),
+        (0, 3, 1),
+        "Most runs at each budget ranked two masses first, "
+        "but three masses also led in at least one run" + MAJ,
+    ),
+    (
+        (29, 1, 0),
+        (4, 0, 0),
+        "Most runs at each budget ranked one mass first, "
+        "but two masses also led in at least one run" + MAJ,
+    ),
+    # majority, two others ("each")
+    (
+        (28, 1, 1),
+        (4, 0, 0),
+        "Most runs at each budget ranked one mass first, "
+        "but two masses and three masses each also led in at least one run" + MAJ,
+    ),
+    # smallest strict main majority; dissenters from different budgets, listed
+    # in MODEL_KS order although two masses dissent first at main
+    (
+        (0, 14, 16),
+        (1, 0, 3),
+        "Most runs at each budget ranked three masses first, "
+        "but one mass and two masses each also led in at least one run" + MAJ,
+    ),
+    # split: exact half at main only; exact half at tenfold only
+    ((15, 15, 0), (4, 0, 0), SPLIT_ONE_TWO),
+    ((29, 1, 0), (2, 2, 0), SPLIT_ONE_TWO),
+    # split: majority at tenfold only; majority at main only
+    ((10, 10, 10), (3, 1, 0), SPLIT_ALL),
+    ((20, 5, 5), (1, 1, 2), SPLIT_ALL),
+    # split: a strict majority at each budget, for different counts
+    ((6, 3, 1), (0, 2, 5), SPLIT_ALL),
+]
+
+
+@pytest.mark.parametrize(("main_counts", "tenfold_counts", "expected"), CASES)
 def test_verdict_sentence_follows_the_leads(main_counts, tenfold_counts, expected):
     study_ = _study(_led_rows(main_counts), _led_rows(tenfold_counts))
 

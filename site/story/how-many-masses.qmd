@@ -135,8 +135,6 @@ for theme in THEMES:
 same $x$ as one of the clocks, though not on it: the clocks sit off the track,
 at a perpendicular distance of $1.0$.)
 
-These runs leave the exact posterior ranking of two masses against three open.
-
 ## A third world that fits as well
 
 ```{python}

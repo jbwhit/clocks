@@ -38,10 +38,14 @@ import numpy as np
 import pytest
 from _page_7_sentences import (
     clip_replay,
+    majority_one,
+    majority_two,
+    majority_two_others_one,
     sentences,
     shipped_impersonator,
-    split_one,
+    slower_impersonator,
     split_two,
+    three_way_split_one,
     unanimous_one,
     unanimous_two,
 )
@@ -1543,7 +1547,13 @@ UNANIMOUS_FIRST = sentences(
     unanimous_one(), split_two(), clip_replay(), shipped_impersonator()
 )
 UNANIMOUS_SECOND = sentences(
-    split_one(), unanimous_two(), clip_replay(), shipped_impersonator()
+    majority_one(), unanimous_two(), clip_replay(), shipped_impersonator()
+)
+MAJORITY_TWO_OTHERS = sentences(
+    majority_two_others_one(), majority_two(), clip_replay(), shipped_impersonator()
+)
+THREE_WAY = sentences(
+    three_way_split_one(), split_two(), clip_replay(), slower_impersonator()
 )
 LEAK = "<p><code>{python} spread_sentence(one_mass)</code></p>\n"
 
@@ -1597,7 +1607,9 @@ def page_7(
 
 
 @pytest.mark.parametrize(
-    "found", [UNANIMOUS_FIRST, UNANIMOUS_SECOND], ids=["unanimous_first", "second"]
+    "found",
+    [UNANIMOUS_FIRST, UNANIMOUS_SECOND, MAJORITY_TWO_OTHERS, THREE_WAY],
+    ids=["unanimous_first", "second", "majority_two_others", "three_way"],
 )
 def test_a_well_formed_page_7_passes(
     page_7: Callable[..., Path], found: list[str]
@@ -1608,11 +1620,15 @@ def test_a_well_formed_page_7_passes(
     )
 
 
-def test_the_valid_fixtures_hold_both_verdicts_and_a_rounded_one() -> None:
+def test_the_valid_fixtures_hold_every_verdict_and_a_rounded_one() -> None:
     assert UNANIMOUS_FIRST[2].startswith("Every run")
     assert UNANIMOUS_FIRST[6].startswith("The runs disagree")
-    assert UNANIMOUS_SECOND[2].startswith("The runs disagree")
+    assert UNANIMOUS_SECOND[2].startswith("Most runs")
     assert UNANIMOUS_SECOND[6].startswith("Every run")
+    assert "two masses and three masses each also led" in MAJORITY_TWO_OTHERS[2]
+    assert "but three masses also led" in MAJORITY_TWO_OTHERS[6]
+    assert "one mass, two masses and three masses each led" in THREE_WAY[2]
+    assert "two masses and three masses each led" in THREE_WAY[6]
     assert "1.00 for two" in UNANIMOUS_SECOND[4]
 
 

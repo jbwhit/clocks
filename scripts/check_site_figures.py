@@ -503,6 +503,12 @@ _VERDICT = re.compile(
     rf"Every run, at both budgets, ranked {_COUNT} first\."
     rf"|The runs disagree on which count ranks first: {_COUNT}(?:, {_COUNT})* "
     rf"and {_COUNT} each led in at least one run\."
+    rf"|Most runs at each budget ranked {_COUNT} first, but {_COUNT} also led "
+    r"in at least one run; these finite-particle estimates do not establish "
+    r"the exact ranking or the size of the gap\."
+    rf"|Most runs at each budget ranked {_COUNT} first, but {_COUNT} and "
+    rf"{_COUNT} each also led in at least one run; these finite-particle "
+    r"estimates do not establish the exact ranking or the size of the gap\."
 )
 _CLIP = re.compile(
     rf"The animated run above, inference seed \d+, ended at {_P} for two masses "
