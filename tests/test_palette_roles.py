@@ -34,6 +34,7 @@ from matplotlib.lines import Line2D
 from matplotlib.markers import MarkerStyle
 from matplotlib.patches import Circle, Patch
 from matplotlib.path import Path as MarkerPath
+from matplotlib.transforms import Affine2D
 from test_site_figure_style import PLOT_PAGES, SITE, _is_plot_cell, _python_cells
 
 import clocks._model_study
@@ -77,11 +78,16 @@ def data_marks(ax: Axes) -> set[tuple[str, Form]]:
     ``shape`` is the marker's path at a common size, ``"area"`` for a filled
     region, or ``None``. ``outline`` is ``"filled"``, the dash pattern of an
     open marker's edge, or ``None`` without a marker. An artist in colours
-    that are not ``SENTINEL``'s gives no mark.
+    that are not ``SENTINEL``'s gives no mark, and neither does anything that
+    draws nothing: a hidden artist, a line of width 0 or a marker of size 0.
     """
-    marks = [mark for line in ax.lines for mark in _line2d_marks(line)]
-    marks += [mark for item in ax.collections for mark in _collection_marks(item)]
-    marks += [mark for patch in ax.patches for mark in _patch_marks(patch)]
+    lines, items, patches = (
+        [artist for artist in artists if artist.get_visible()]
+        for artists in (ax.lines, ax.collections, ax.patches)
+    )
+    marks = [mark for line in lines for mark in _line2d_marks(line)]
+    marks += [mark for item in items for mark in _collection_marks(item)]
+    marks += [mark for patch in patches for mark in _patch_marks(patch)]
     return {(role, form) for role, form in marks if role is not None}
 
 
@@ -106,30 +112,34 @@ def run_page(cells: Sequence[str], monkeypatch: pytest.MonkeyPatch) -> None:
 
     Each plotting cell must show one figure per theme, in ``THEMES`` order, with
     no collision. The theme is the cell's own ``theme`` variable at each call
-    of ``show``, since both sentinel palettes have the same colours.
+    of ``show``, since both sentinel palettes have the same colours. Collisions
+    are found at that call, so later changes to the figure do not hide them.
     """
     namespace: dict[str, Any] = {}
-    shown: list[tuple[Figure, str]] = []
-    monkeypatch.setattr(
-        clocks.viz, "show", lambda fig: shown.append((fig, namespace.get("theme")))
-    )
+    shown: list[tuple[str, list[tuple[int, tuple[str, str], Form]]]] = []
+
+    def record(fig: Figure) -> None:
+        theme = namespace.get("theme")
+        shown.append((theme, collisions(fig, theme)))
+
+    monkeypatch.setattr(clocks.viz, "show", record)
     try:
         for cell in cells:
             shown.clear()
             exec(compile(cell, "page-cell", "exec"), namespace)
             if not _is_plot_cell(cell):
                 continue
-            themes = tuple(theme for _, theme in shown)
+            themes = tuple(theme for theme, _ in shown)
             assert themes == THEMES, f"figures shown for {themes}, not {THEMES}"
-            for fig, theme in shown:
-                found = collisions(fig, theme)
+            for theme, found in shown:
                 assert not found, f"look-alike roles on the {theme} theme: {found}"
     finally:
         plt.close("all")
 
 
-# Matplotlib keeps dash patterns before scaling only in private attributes:
-# ``_unscaled_dash_pattern`` and ``_us_linestyles``.
+# Matplotlib keeps dash patterns before scaling, and a line's own marker with
+# its transform, only in private attributes: ``_unscaled_dash_pattern``,
+# ``_us_linestyles`` and ``_marker``.
 def _dash(pattern: tuple[float, Sequence[float] | None]) -> str | tuple[float, ...]:
     _, dashes = pattern
     return "solid" if dashes is None else tuple(dashes)
@@ -155,7 +165,7 @@ def _shape(path: MarkerPath) -> tuple[Any, ...]:
 def _line2d_marks(line: Line2D) -> list[tuple[str | None, Form]]:
     """One mark if the line and its markers share a role, else one for each."""
     line_role, dash = None, None
-    if line.get_linestyle() != "None":
+    if line.get_linestyle() != "None" and line.get_linewidth() > 0:
         line_role = _role(to_rgba(line.get_color(), line.get_alpha()))
         dash = _dash(line._unscaled_dash_pattern)
     marker_role, shape, outline = _line2d_marker(line)
@@ -169,12 +179,14 @@ def _line2d_marks(line: Line2D) -> list[tuple[str | None, Form]]:
 
 def _line2d_marker(line: Line2D) -> tuple[str | None, Any, str | None]:
     """Return the role, shape and outline of a line's markers."""
-    marker = MarkerStyle(line.get_marker(), line.get_fillstyle())
+    marker = line._marker
     path = marker.get_path()
-    if not len(path.vertices):
+    if not len(path.vertices) or line.get_markersize() == 0:
         return None, None, None
     face = to_rgba(line.get_markerfacecolor(), line.get_alpha())
     edge = to_rgba(line.get_markeredgecolor(), line.get_alpha())
+    if _is_open(face) and line.get_markeredgewidth() == 0:
+        return None, None, None
     colour, outline = (edge, "solid") if _is_open(face) else (face, "filled")
     return _role(colour), _shape(path.transformed(marker.get_transform())), outline
 
@@ -186,14 +198,18 @@ def _collection_marks(item: Collection) -> list[tuple[str | None, Form]]:
         return _scatter_marks(item)
     filled_contour = isinstance(item, QuadContourSet) and item.filled
     if filled_contour or isinstance(item, FillBetweenPolyCollection):
-        return _region_marks(faces, edges, _dash(item._us_linestyles[0]))
+        dash = _dash(item._us_linestyles[0])
+        return _region_marks(faces, edges, dash, item.get_linewidth())
     if isinstance(item, LineCollection | QuadContourSet):
         return [
             (_role(edge), (_dash(pattern), None, None))
-            for path, edge, pattern in zip(
-                item.get_paths(), cycle(edges), cycle(item._us_linestyles)
+            for path, edge, pattern, width in zip(
+                item.get_paths(),
+                cycle(edges),
+                cycle(item._us_linestyles),
+                cycle(item.get_linewidth()),
             )
-            if len(path.vertices)
+            if len(path.vertices) and width > 0
         ]
     assert not any(_role(colour) for colour in (*faces, *edges)), (
         f"data_marks cannot read a {type(item).__name__} in a palette colour"
@@ -202,13 +218,27 @@ def _collection_marks(item: Collection) -> list[tuple[str | None, Form]]:
 
 
 def _scatter_marks(item: PathCollection) -> list[tuple[str | None, Form]]:
-    filled = [face for face in item.get_facecolor() if not _is_open(face)]
-    outline = "filled" if filled else _dash(item._us_linestyles[0])
+    """One mark for each marker that draws, by Matplotlib's cycling rule."""
+    faces, edges = item.get_facecolor(), item.get_edgecolor()
+    dashes, sizes = item._us_linestyles, item.get_sizes()
+    widths = item.get_linewidth()
     shape = _shape(item.get_paths()[0])
-    return [
-        (_role(colour), (None, shape, outline))
-        for colour in filled or item.get_edgecolor()
-    ]
+    marks = []
+    for index in range(max(map(len, (faces, edges, dashes, sizes)))):
+        if _cycled(sizes, index) == 0:
+            continue
+        face = _cycled(faces, index)
+        if face is not None and not _is_open(face):
+            marks.append((_role(face), (None, shape, "filled")))
+        elif len(edges) and _cycled(widths, index) > 0:
+            outline = _dash(_cycled(dashes, index))
+            marks.append((_role(_cycled(edges, index)), (None, shape, outline)))
+    return marks
+
+
+def _cycled(values: Sequence[Any], index: int) -> Any:
+    """Return the value Matplotlib gives item ``index``, or ``None`` for none."""
+    return values[index % len(values)] if len(values) else None
 
 
 def _patch_marks(patch: Patch) -> list[tuple[str | None, Form]]:
@@ -216,16 +246,22 @@ def _patch_marks(patch: Patch) -> list[tuple[str | None, Form]]:
         [patch.get_facecolor()],
         [patch.get_edgecolor()],
         _dash(patch._unscaled_dash_pattern),
+        [patch.get_linewidth()],
     )
 
 
 def _region_marks(
-    faces: Sequence[Any], edges: Sequence[Any], dash: str | tuple[float, ...]
+    faces: Sequence[Any],
+    edges: Sequence[Any],
+    dash: str | tuple[float, ...],
+    widths: Sequence[float],
 ) -> list[tuple[str | None, Form]]:
     """A filled region is an area in its face's role; an open one is a line."""
     filled = [face for face in faces if not _is_open(face)]
     if filled:
         return [(_role(face), AREA) for face in filled]
+    if _cycled(widths, 0) == 0:
+        return []
     return [(_role(edge), (dash, None, None)) for edge in edges]
 
 
@@ -260,11 +296,15 @@ def test_no_plot_uses_two_look_alike_roles_in_one_form(
 # --- controls ----------------------------------------------------------------
 
 
+ROTATED = MarkerStyle("s", transform=Affine2D().rotate_deg(45))
+
+
 def _draw(theme: str, code: str) -> Figure:
     """Run ``code``, which draws on ``ax`` in ``colors``, inside ``style``."""
     with style(theme) as colors:
         fig, ax = plt.subplots()
-        exec(code, {"ax": ax, "fig": fig, "colors": colors, "Circle": Circle})
+        names = {"ax": ax, "fig": fig, "colors": colors}
+        exec(code, names | {"Circle": Circle, "ROTATED": ROTATED})
     return fig
 
 
@@ -314,6 +354,45 @@ ax.scatter(
     [1], [1], facecolors="none", edgecolors=colors.ordered[2], linestyles="--"
 )
 """,
+    "solid-edged and dashed-edged rings in mixed scatters": """\
+ax.scatter(
+    [0, 1], [0, 0], facecolors=["none", colors.muted], edgecolors=colors.ink
+)
+ax.scatter(
+    [0, 1],
+    [1, 1],
+    facecolors=["none", colors.muted],
+    edgecolors=colors.ordered[2],
+    linestyles="--",
+)
+""",
+    "rotated and unrotated squares": """\
+ax.plot([0], [0], marker=ROTATED, color=colors.ink)
+ax.scatter([1], [1], marker="s", color=colors.ordered[2])
+""",
+    "hidden line": """\
+ax.plot([0, 1], color=colors.ink, visible=False)
+ax.plot([1, 2], color=colors.ordered[2])
+""",
+    "zero-width collection line": """\
+ax.hlines(0, 0, 1, color=colors.ink, linewidth=0)
+ax.hlines(1, 0, 1, color=colors.ordered[2])
+""",
+    "zero-width patch outline": """\
+ax.add_patch(Circle((0, 0), 1, fill=False, edgecolor=colors.ink, linewidth=0))
+ax.plot([0, 1], color=colors.ordered[2])
+""",
+    "zero-size scatter": """\
+ax.scatter([0], [0], s=0, color=colors.ink)
+ax.scatter([1], [1], color=colors.ordered[2])
+""",
+    "zero-width ring edges": """\
+ax.plot(
+    [0], [0], "o", color=colors.ink, markerfacecolor="none", markeredgewidth=0
+)
+ax.scatter([0], [1], facecolors="none", edgecolors=colors.ink, linewidths=0)
+ax.scatter([1], [1], facecolors="none", edgecolors=colors.ordered[2])
+""",
     "separate axes": """\
 ax.plot([0, 1], color=colors.ink)
 fig.add_axes((0.5, 0.5, 0.3, 0.3)).plot([0, 1], color=colors.ordered[2])
@@ -362,6 +441,49 @@ ax.scatter([1], [1], facecolors="none", edgecolors=colors.ordered[2])
         """\
 ax.scatter([0], [0], color=colors.ink)
 ax.scatter([1], [1], color=colors.ordered[2], alpha=0.3)
+""",
+    ),
+    "open ring in a mixed scatter": (
+        "light",
+        """\
+ax.scatter(
+    [0, 1],
+    [0, 0],
+    facecolors=[colors.ink, "none"],
+    edgecolors=colors.ink,
+    linestyles=["-", "--"],
+)
+ax.scatter(
+    [1], [1], facecolors="none", edgecolors=colors.ordered[2], linestyles="--"
+)
+""",
+    ),
+    "squares, one line of zero width": (
+        "light",
+        """\
+ax.plot([0, 1], [0, 0], marker="s", color=colors.ink, linewidth=0)
+ax.scatter([1], [1], marker="s", color=colors.ordered[2])
+""",
+    ),
+    "solid lines, one with zero-size markers": (
+        "light",
+        """\
+ax.plot([0, 1], [0, 1], color=colors.ink, marker="o", markersize=0)
+ax.plot([0, 1], [1, 2], color=colors.ordered[2])
+""",
+    ),
+    "rotated squares from plot and scatter": (
+        "light",
+        """\
+ax.plot([0], [0], marker=ROTATED, linestyle="none", color=colors.ink)
+ax.scatter([1], [1], marker=ROTATED, color=colors.ordered[2])
+""",
+    ),
+    "background-faced and transparent-faced rings": (
+        "light",
+        """\
+ax.plot([0], [0], "o", color=colors.ink, markerfacecolor=colors.background)
+ax.plot([1], [1], "o", color=colors.ordered[2], markerfacecolor="none")
 """,
     ),
     "line and circle patch": (
@@ -429,4 +551,23 @@ for theme in THEMES:
 """
     )
     with pytest.raises(AssertionError, match="on the dark theme"):
+        run_page([cell], monkeypatch)
+
+
+def test_control_a_figure_cleared_after_show_is_still_checked(
+    monkeypatch: pytest.MonkeyPatch, sentinel_palette: None
+) -> None:
+    cell = (
+        _CELL_HEAD
+        + """\
+for theme in THEMES:
+    with style(theme) as colors:
+        fig, ax = plt.subplots()
+        ax.plot([0, 1], [0, 1], color=colors.ink)
+        ax.plot([0, 1], [1, 2], color=colors.ordered[2])
+        show(fig)
+        fig.clear()
+"""
+    )
+    with pytest.raises(AssertionError, match="on the light theme"):
         run_page([cell], monkeypatch)
