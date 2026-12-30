@@ -1,6 +1,6 @@
 # Site follow-ups: page 7 verdict, marker overlaps, cleanup bundle, test split — design
 
-**Status:** draft rev 3, revised after Codex design rounds 1 and 2 (every finding accepted; the audit's fix 5 dropped with a ruling).
+**Status:** approved: rev 4. Codex xhigh said SOUND ENOUGH TO PLAN in design round 3, on rev 3 (`1479128`). Rev 4 folds in its four Minors.
 **Owner's decisions (2026-12-29), verbatim:** "1. change it; 2. 2 fix them; 3: split it; 4. bundle and fix; remove the untracked and merged branches."
 Their answers map to four proposals:
 
@@ -138,7 +138,7 @@ One test per fix at the artist level, using the existing `tests/_figure_artists.
 
 | Fix | Test asserts |
 |---|---|
-| 1 | The spread median's x is `mid / 1.04` and the error median's x is `mid * 1.04` at every band, the same in both panels. The assignment is pinned by series, so swapping it fails. Run dots, ticks and counts stay at `mid`. The existing pins on the unshifted coordinates (`tests/test_echo_study.py:610,767,769`) are updated to that split, and nothing else moves. The render check looks at the line-against-marker overlap left at 6.1 and at which artist is drawn on top. |
+| 1 | The spread median's x is `mid / 1.04` and the error median's x is `mid * 1.04` at every band, the same in both panels. The assignment is pinned by series, so swapping it fails. Run dots, ticks and counts stay at `mid`. The existing pins on the unshifted coordinates (`tests/test_echo_study.py:610,767,769`) are updated to that split, and nothing else moves. The render check looks at the line-against-marker overlap left at 6.1. Plan A evaluates drawing both connecting lines first and the markers last, and picks the drawing order from that before-and-after render. |
 | 2, 3 | The z-order relation each fix sets up holds. |
 | 4 | Left panel only: the clock z-order sits above the spine and below the truth dots; the sixth clock's face is opaque; truth stems are wider than, and beneath, the dashed stems. Right panel: the sixth clock's face is still transparent. |
 | 6 | After a draw, the label's window extent starts at or right of the axes' right edge and lies wholly inside the figure. |
@@ -208,7 +208,15 @@ Each item is small. The plan gives each its own task with a test that fails with
        - both roles, one solid and one dashed;
        - both roles, one a square marker and one a ring;
        - both roles on separate axes.
-     - **Failing control:** both roles on solid lines with no markers, on one axes.
+     - **Failing controls:**
+       - both roles on solid lines with no markers, on one axes;
+       - identical filled squares, one drawn as a marker-only `Line2D` and one as a scatter;
+       - identical hollow scatter rings, whose role comes from the edge colour;
+       - identical `belief` and `ordered[1]` lines, in either theme.
+     - **More passing controls:**
+       - the same marker shape, filled against open;
+       - identical `ink` and `ordered[2]` lines on the dark theme.
+     - **What else counts as a data artist:** circle patches, such as the loci at `src/clocks/_circles.py:101-111`.
 5. **Out of scope.** These stay parked:
    - **The three echolocation-uncertainty runner items:** the skip-worktree blob check, the D4 environment check and the `reproduce` HEAD recheck (`scripts/run_echolocation_uncertainty_diagnostic.py:140-158,181-202,319-340,493`). PR #40's recording rule froze that runner.
    - **The `0.90` thresholds:** these sit in sentence functions (`_uncertainty_diagnostic.py:850,862,994,999`). They are **not** frozen, because `docs/plans/2026-12-23-uncertainty-pages.md:815-819` permits sentence changes. They are deferred anyway: the parked note does not say what change was wanted, and naming a constant changes no output.
@@ -256,6 +264,9 @@ Each item is small. The plan gives each its own task with a test that fails with
     - An import line, or a module-qualified reference, may change, but only when it resolves to the same original binding through the map. An import that binds `_visible_paragraphs` to `_body_paragraphs`, for example, fails.
     - The two named monkeypatch targets may change, and only to point at the module that owns the lookup.
     - The module docstring changes as specified above.
+    - In two function docstrings, an exact path substitution of the old module name is allowed: `tests/test_story_structure.py:329` and `tests/test_generated_assets.py:498`.
+  - **Imports:** a destination may need its own copy of an import, such as `import pytest`, which four destinations need. Extra imports are allowed only when each resolves to its verified original binding, and imports are resolved in their actual scopes, including the function-local imports in the importers.
+  - **Everything else matches one to one:** non-import statements are matched one to one, in both directions, as occurrences rather than by name. So the augmented assignments on `_NUMBER_WORDS` (`tests/test_generated_assets.py:916-918`) are each counted.
   - **Proof it works:** plan C demonstrates the check rejecting both counterexamples:
     - removing `"confidence interval"` from `FORBIDDEN_PHRASES` (`:3001-3007`);
     - binding `_visible_paragraphs` to `_body_paragraphs` in `test_story_structure.py`. That swap keeps all 14 of that file's phrase assertions green while losing ten caption and alt-text blocks (`:4669-4694,4981-5000` show the two readers differ).
