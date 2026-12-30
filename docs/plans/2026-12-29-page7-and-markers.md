@@ -103,6 +103,10 @@ CASES = [
     # majority, two others ("each")
     ((28, 1, 1), (4, 0, 0), "Most runs at each budget ranked one mass first, "
      "but two masses and three masses each also led in at least one run" + MAJ),
+    # smallest strict main majority; dissenters from different budgets, listed
+    # in MODEL_KS order although two masses dissent first at main
+    ((0, 14, 16), (1, 0, 3), "Most runs at each budget ranked three masses first, "
+     "but one mass and two masses each also led in at least one run" + MAJ),
     # split: exact half at main only; exact half at tenfold only
     ((15, 15, 0), (4, 0, 0), SPLIT_ONE_TWO),
     ((29, 1, 0), (2, 2, 0), SPLIT_ONE_TWO),
@@ -118,17 +122,17 @@ Here:
 - `SPLIT_ONE_TWO = "The runs disagree on which count ranks first: one mass and two masses each led in at least one run."`
 - `SPLIT_ALL = "The runs disagree on which count ranks first: one mass, two masses and three masses each led in at least one run."`
 
-The `(6,3,1)` / `(0,2,5)` case keeps its existing 10- and 7-run budgets. Build every case through the existing `_study(_led_rows(main), _led_rows(tenfold))` helper, which takes any run counts.
+The `(6,3,1)` / `(0,2,5)` case keeps its existing 10- and 7-run budgets. Build every case through the existing `_study(_led_rows(main), _led_rows(tenfold))` helper in `tests/test_model_study.py`, which takes any run counts. (The page-7 fixture helper in `tests/_page_7_sentences.py` is a different function, `_study(case_name, main, tenfold)`.)
 
 - [ ] **Step 2: Run it and confirm the majority cases fail.**
   - Run: `uv run pytest -q tests/test_model_study.py -k verdict`
-  - Expected: the five majority cases FAIL with the old "The runs disagree…" text; the unanimous and split cases PASS.
+  - Expected: exactly the five majority cases FAIL, with the old "The runs disagree…" text; the unanimous and split cases PASS.
 
 - [ ] **Step 3: Implement the majority form** in `verdict_sentence`.
   - Use `study.main.led`, `study.tenfold.led` and `len(...seeds)`, following the rule in Global Constraints.
   - The strings are Copy 1 and Copy 2.
   - The unanimous and split strings are unchanged.
-  - Update the docstring to name the three forms.
+  - Add a docstring naming the three forms; the function has none today.
 
 - [ ] **Step 4: Run the verdict tests until they all pass.** Command: `uv run pytest -q tests/test_model_study.py`
 
@@ -138,7 +142,11 @@ The `(6,3,1)` / `(0,2,5)` case keeps its existing 10- and 7-run budgets. Build e
   - `rf"Most runs at each budget ranked {_COUNT} first, but {_COUNT} also led in at least one run; these finite-particle estimates do not establish the exact ranking or the size of the gap\."`
   - the two-others form, `… but {_COUNT} and {_COUNT} each also led …`
 
-  The two existing alternatives stay as they are.
+  The two existing alternatives stay as they are. Join the new alternatives with literal `|` separators, as the existing concatenated pattern is built.
+
+  Extend the malformed list of `test_verdict_patterns_refuse_a_malformed_verdict` (`tests/test_site_figure_style.py`, at about lines 3447-3455) with two negative controls:
+  - `"Most runs at each budget ranked two masses first, but three masses also led in at least one run."` (the caution is missing);
+  - Copy 2 for one mass with the word "each" removed.
 
 - [ ] **Step 7: Update the two fixture consumers.**
   - **`tests/test_site_figure_style.py`**, `SENTENCE_LISTS` becomes four lists:
@@ -174,15 +182,15 @@ The `(6,3,1)` / `(0,2,5)` case keeps its existing 10- and 7-run budgets. Build e
   - Run: `uv run pytest -q tests/test_model_study.py tests/test_check_site_figures.py tests/test_site_figure_style.py -k "page_7 or verdict or sentence_list or prose_pattern or valid_fixtures or well_formed"`
   - Expected: all pass.
 
-- [ ] **Step 10: Mutation-check, against the whole suite.** Use `PYTHONDONTWRITEBYTECODE=1`, remove every `__pycache__` between runs, and check `git status --porcelain` is empty after each restore. Each mutant must make at least one test fail:
+- [ ] **Step 10: Focused mutation check.** Run each mutant below against the task's own test files, to confirm the new tests can fail. Use `PYTHONDONTWRITEBYTECODE=1`, remove every `__pycache__` between runs, and check `git status --porcelain` is empty after each restore. Record each mutant's failing tests in the report; the controller reruns the full list against the whole suite in Task 5.
   1. strict majority becomes `>=`;
   2. the majority is checked at the main budget only;
   3. the two budgets are pooled;
   4. "each also" becomes "also" in Copy 2;
   5. the dissenting counts are listed from the main budget only;
-  6. the `_VERDICT` majority alternative is deleted.
-
-  Record each mutant's failing tests in the report.
+  6. the `_VERDICT` majority alternative is deleted;
+  7. the caution in the `_VERDICT` majority alternative is made optional;
+  8. the retired closing line is restored on page 7.
 
 - [ ] **Step 11: Run the gate** (format check, lint, full suite) as separate calls, then commit as a separate call: `git commit` with the subject "Say that most page-7 runs rank two masses first".
 
@@ -196,46 +204,72 @@ The `(6,3,1)` / `(0,2,5)` case keeps its existing 10- and 7-run budgets. Build e
   - `site/story/gravitational-echolocation.qmd` (the range-study cell's two `fig-cap` and two `fig-alt` entries, at about lines 237-242)
   - `scripts/check_site_figures.py` (the range-study `EXPECTED_ALT` entry, at about lines 451-457)
 - Test:
-  - `tests/test_echo_study.py` (the pins at about lines 600-615 and 760-772, plus one new test)
+  - `tests/test_echo_study.py` (the gid census at about lines 544-551, the median test at about lines 600-615, the label test at about lines 702-716, the committed-study checks at about lines 735-772, and one new test)
   - `tests/test_generated_assets.py` (`test_the_range_caption_counts_the_studys_runs_and_ranges`, at about lines 921-951)
-  - `tests/test_site_figure_style.py` (the page-8 `PAGE_CELLS` pin of this cell's options, wherever it is)
+
+The page-8 `PAGE_CELLS` entry for this cell is `PinnedCell(None, …)`. Plot cells are pinned by program only, so their options text is **not** pinned there, and this task leaves it alone.
 
 **Interfaces:**
 - Consumes: nothing from Task 1.
-- Produces: the module constant `MEDIAN_OFFSET = 1.04` in `src/clocks/_echo_study.py`. It is the factor by which the median-spread line sits left of each range and the median-error line sits right.
+- Produces:
+  - the module constant `MEDIAN_OFFSET = 1.04` in `src/clocks/_echo_study.py`;
+  - four series artists per panel, replacing today's two:
 
-- [ ] **Step 1: Write the failing test** `test_range_study_medians_are_set_apart_by_series`, in `tests/test_echo_study.py`. Draw the figure in both themes with the committed study. For each panel, assert:
-  - `one(ax, "median-spread").get_xdata() == [r / MEDIAN_OFFSET for r in ranges]` (approx);
-  - `one(ax, "median-error").get_xdata() == [r * MEDIAN_OFFSET for r in ranges]` (approx);
-  - `one(ax, "runs")` x-values are each in `ranges`, exactly;
-  - the x tick locations equal `ranges`;
-  - `one(ax, "median-error").get_zorder() > one(ax, "median-spread").get_zorder()`, so the error circle is drawn on top;
-  - the top and bottom panels have identical median x-data.
+| gid | What it is | Linestyle | Marker | Drawn |
+|---|---|---|---|---|
+| `median-error-line` | connecting line | `"-"` | none | `zorder=2`, beneath the markers |
+| `median-spread-line` | connecting line | `"-"` | none | `zorder=2`, beneath the markers |
+| `median-error` | marker-only | `"none"` | `"o"` | `zorder=2.2`, above both lines |
+| `median-spread` | marker-only | `"none"` | `"s"` | `zorder=2.2`, above both lines |
 
-  Update the existing pins at about lines 610 and 767-769 to the same per-series values. The `[2.0, 4.0]` fixture becomes `[2.0 / MEDIAN_OFFSET, 4.0 / MEDIAN_OFFSET]` for the spread and `[2.0 * MEDIAN_OFFSET, 4.0 * MEDIAN_OFFSET]` for the error. Everything else in those tests stays.
+  Each line and marker pair has the same x and y data and the same colour (`ink` for error, `belief` for spread).
+  - The spread pair sits at `range / MEDIAN_OFFSET` and the error pair at `range * MEDIAN_OFFSET`.
+  - Within the same zorder, the error markers are drawn after the spread markers.
+  - Codex plan round 1 measured this order at 200 dpi: it keeps the most of both markers at 6.1 (circle 267 px, square 305 px, in 21 × 21 windows).
+
+- [ ] **Step 1: Write the failing test** `test_range_study_medians_are_set_apart_by_series`, in `tests/test_echo_study.py`. It is parametrised over `THEMES` and draws the committed study. For each panel it asserts the following, with the factor written in the test as the literal `1.04` and never imported from `MEDIAN_OFFSET`:
+  - **Spread pair:** `median-spread` and `median-spread-line` both have x-data `pytest.approx([r / 1.04 for r in ranges])`.
+  - **Error pair:** `median-error` and `median-error-line` both have x-data `pytest.approx([r * 1.04 for r in ranges])`.
+  - **Within each pair:** the line's y-data equals its marker's y-data.
+  - **Drawing order:** both marker z-orders are greater than both line z-orders. In `ax.get_children()`, `median-error` comes after `median-spread`.
+  - **Centred artists stay put:**
+    - the `runs` x-values are each exactly in `ranges`;
+    - the x tick locations equal `ranges`;
+    - the pass-count text x positions equal `ranges`, in this theme.
+  - **Panels agree:** the top and bottom panels have identical median x-data.
+
+  Then update the existing tests to the new structure:
+  - **gid census:** gains `median-error-line` and `median-spread-line`, each on both panels.
+  - **median test (about 603-615):** asserts the marker artists have `linestyle == "none"`, the line artists have `linestyle == "-"` and no marker, and colours as today. Its fixture x-data becomes `[2.0 / 1.04, 4.0 / 1.04]` for spread and `[2.0 * 1.04, 4.0 * 1.04]` for error.
+  - **committed-study checks (about 767-769):** take the same per-series values.
+  - **label test (about 702-716):** also asserts that the two direct labels' `.xy` are the **unshifted** middle range and its summary values, as `_label_lines` computes them (`src/clocks/_echo_study.py:423-435`).
+  - **pass-count check (about 737-740):** parametrised over both themes.
 
 - [ ] **Step 2: Run it and confirm it fails.**
-  - Run: `uv run pytest -q tests/test_echo_study.py -k "median"`
-  - Expected: FAIL. The x-data are the unshifted ranges, and the z-orders are equal.
+  - Run: `uv run pytest -q tests/test_echo_study.py`
+  - Expected: FAIL on assertions, not on collection.
 
 - [ ] **Step 3: Implement.**
   - Add `MEDIAN_OFFSET = 1.04`.
-  - Plot the median spread at `range / MEDIAN_OFFSET` and the median error at `range * MEDIAN_OFFSET`.
-  - Give the median-error line `zorder=2.1`.
-  - The runs, ticks, `_label_lines` anchors and `_label_pass_counts` keep using the unshifted `ranges`.
+  - Draw the four artists in this order: the two lines, the spread markers, then the error markers.
+  - The runs, ticks, `_label_lines` anchors and `_label_pass_counts` keep using the unshifted ranges and values.
 
-- [ ] **Step 4: Add Copy 3** to both `fig-cap` entries, both `fig-alt` entries and the `EXPECTED_ALT` entry. Extend `test_the_range_caption_counts_the_studys_runs_and_ranges` to assert that Copy 3 is in each caption. Update the page-8 `PAGE_CELLS` options pin for this cell so it matches the new options text exactly.
+- [ ] **Step 4: Add Copy 3** to both `fig-cap` entries, both `fig-alt` entries and the `EXPECTED_ALT` entry. Extend `test_the_range_caption_counts_the_studys_runs_and_ranges` to assert that Copy 3 is in each caption.
 
 - [ ] **Step 5: Run the touched tests until they pass.**
   - Run: `uv run pytest -q tests/test_echo_study.py tests/test_generated_assets.py tests/test_site_figure_style.py tests/test_check_site_figures.py`
-  - If a prose-number or alt-coverage guard reports the new clause, the clause has no digits, so the failure is a pin to update, not a number to bind. Update it, and say which pin in the report.
+  - Codex measured that the clause passes the prose-number guard and the alt-coverage check. If either still fails, report it rather than changing the guard.
 
-- [ ] **Step 6: Mutation-check, against the whole suite.** Each must fail:
-  1. the offsets are swapped (error left, spread right);
-  2. the runs are shifted along with the medians;
-  3. the `zorder` is removed;
-  4. only the top panel is shifted;
-  5. Copy 3 is removed from one alt entry.
+- [ ] **Step 6: Focused mutation check** (task's test files only; the whole-suite run is in Task 5). Each must fail:
+  1. the offsets swapped (error left, spread right);
+  2. `MEDIAN_OFFSET = 1.0`;
+  3. the runs shifted along with the medians;
+  4. the direct-label anchors shifted along with the medians;
+  5. the markers drawn at `zorder=2`, beneath or level with the lines;
+  6. the error markers drawn before the spread markers;
+  7. only the top panel shifted;
+  8. Copy 3 removed from one alt entry;
+  9. Copy 3 removed from both captions.
 
 - [ ] **Step 7: Gate, then commit** with the subject "Set the range-study medians apart so neither hides the other".
 
@@ -256,17 +290,22 @@ The `(6,3,1)` / `(0,2,5)` case keeps its existing 10- and 7-run budgets. Build e
 **Interfaces:** none consumed or produced.
 
 - [ ] **Step 1: Write the three failing tests.**
-  - **`test_the_ess_target_line_is_drawn_beneath_the_trace`** (in `test_site_figure_style.py`, a source-contract test):
-    - Find the one plot cell of `site/method/the-particle-filter.qmd` that calls `ax_ess.axhline`, using `_plot_cells`.
-    - Parse it with `ast`.
-    - Assert that this call has a keyword `zorder` whose constant value is below 2. Matplotlib's `Line2D` default is 2, and the trace's `ax_ess.plot` call sets no `zorder`.
-    - Assert that `ax_ess.plot` has no `zorder` keyword.
+  - **`test_the_ess_target_line_is_drawn_beneath_the_trace`** (in `test_site_figure_style.py`). It executes the cell itself, because a source check cannot see a later z-order change.
+    - Find the one plot cell of `site/method/the-particle-filter.qmd` that calls `ax_ess.axhline`, using `_plot_cells`. The cell is self-contained (about lines 138-203) and runs in about 0.1 s.
+    - Patch `clocks.viz.show` with `monkeypatch` so it records each figure instead of displaying it.
+    - `exec` the cell in a fresh namespace, following the precedent at `tests/test_site_figure_style.py:4294-4317`.
+    - Two figures should be recorded, one per theme. In each, on the upper axes:
+      - the marked trace is the `Line2D` whose marker is `"o"`;
+      - the target is the `Line2D` with linestyle `"--"`;
+      - assert `target.get_zorder() < trace.get_zorder()`.
+    - Close every recorded figure.
   - **`test_density_clock_markers_sit_above_the_spine`** (in `test_figures.py`):
     - Draw the density figure through its existing public builder in both themes.
     - On the profile axes, assert `one(ax, "clocks").get_zorder() > ax.spines["bottom"].get_zorder()`, and that it is greater than the z-order of `true-profile` and `median-profile`.
   - **`test_twin_diamonds_are_filled_and_drawn_between_the_bars_and_the_truth`** (in `test_blob_figures.py`), in both themes:
-    - `to_hex(rates_twin.get_markerfacecolor()) == colors.background`, with alpha 1;
-    - `rates_twin.get_markeredgecolor()` is still `colors.belief_alt`;
+    - the face colour: `to_rgba(rates_twin.get_markerfacecolor())` has alpha 1 and hex `colors.background`;
+    - the artist's own alpha is `None` or 1;
+    - the outline survives: `rates_twin.get_markeredgecolor()` is still `colors.belief_alt`, and `rates_twin.get_markeredgewidth() > 0`;
     - `noise.get_zorder() < rates_twin.get_zorder() < rates_truth.get_zorder()`;
     - the legend order pinned at about lines 204-208 is unchanged. That test already exists; run it.
 
@@ -281,7 +320,10 @@ The `(6,3,1)` / `(0,2,5)` case keeps its existing 10- and 7-run budgets. Build e
 
 - [ ] **Step 4: Run** `uv run pytest -q tests/test_figures.py tests/test_blob_figures.py tests/test_site_figure_style.py` until it passes.
 
-- [ ] **Step 5: Mutation-check, against the whole suite.** Revert each of the four edits in turn. Each must fail a test.
+- [ ] **Step 5: Focused mutation check** (task's test files only). Each must fail:
+  - each of the four edits reverted in turn;
+  - a later `ax_ess.lines[0].set_zorder(1)` added to the cell;
+  - the twin diamond's edge width set to 0.
 
 - [ ] **Step 6: Gate, then commit** with the subject "Draw markers above the lines and spines that hid them".
 
@@ -302,7 +344,8 @@ The `(6,3,1)` / `(0,2,5)` case keeps its existing 10- and 7-run budgets. Build e
 - [ ] **Step 1: Write the failing tests.**
   - **`test_left_panel_clocks_and_stems_stay_readable`** (in `test_impersonator.py`). In both themes, on the left (worlds) axes:
     - The z-order of `clocks` and `sixth-clock` is 2.75. That is above the bottom spine (2.5) and below `truth-masses` (3).
-    - `to_hex(sixth_clock.get_markerfacecolor()) == colors.background`, with alpha 1, and its edge is still `colors.ink`.
+    - the sixth clock's face: `to_rgba(sixth_clock.get_markerfacecolor())` has alpha 1 and hex `colors.background`;
+    - the sixth clock's artist alpha is `None` or 1, and its edge is still `colors.ink`.
     - `truth_stems.get_linewidth()[0] > impersonator_stems.get_linewidth()[0]`, and `truth_stems.get_zorder() < impersonator_stems.get_zorder()`.
   - **Changes to the existing tests in `test_impersonator.py`:**
     - Split the shared face expectation at about lines 575-580, so the left panel's sixth clock expects an opaque background face and the right panel's stays transparent.
@@ -312,7 +355,7 @@ The `(6,3,1)` / `(0,2,5)` case keeps its existing 10- and 7-run budgets. Build e
     - Draw the figure with `fig.canvas.draw()`.
     - For each panel's "truth" annotation, assert that its window extent's `x0` is at least the axes window extent's `x1`.
     - Assert that its extent lies inside `fig.bbox`.
-    - Assert that the figure size is unchanged from today's: read it before the fix and pin those numbers.
+    - The figure size stays as already pinned at `tests/test_worlds_figures.py:506-507`, (7.5, 5.4).
 
 - [ ] **Step 2: Run them and confirm they fail.**
 
@@ -322,17 +365,17 @@ The `(6,3,1)` / `(0,2,5)` case keeps its existing 10- and 7-run budgets. Build e
     - The truth stems get `linewidth` equal to 1.6 × `rcParams["lines.linewidth"]` and `zorder=1.9`.
     - The impersonator stems keep the default width, with `zorder=2`.
     - Change only the left panel's artists. The right panel's drawing is untouched.
-  - **The "truth" label:** `xytext=(3, 0)`, `ha="left"`, `va="center"`, `annotation_clip=False`. If the label then falls outside the figure, widen the right margin with the figure's existing layout mechanism, keeping the figure size. Say in the report which mechanism you used.
+  - **The "truth" label:** `xytext=(3, 0)`, `ha="left"`, `va="center"`, `annotation_clip=False`. Codex measured that the existing constrained layout already leaves it room, 4.17 px at 100 dpi, so no margin change is expected. If the extent test fails anyway, report it rather than changing the layout.
 
 - [ ] **Step 4: Run** `uv run pytest -q tests/test_impersonator.py tests/test_worlds_figures.py tests/test_site_figure_style.py tests/test_check_site_figures.py` until it passes.
 
-- [ ] **Step 5: Mutation-check, against the whole suite.** Each must fail:
+- [ ] **Step 5: Focused mutation check** (task's test files only). Each must fail:
   1. clock `zorder` 2.75 back to the default;
   2. the sixth-clock face back to `"none"`;
   3. the truth stems at the same width;
   4. the truth stems drawn above the dashed stems;
   5. the label back to `ha="right"` with `xytext=(-2, 3)`;
-  6. `annotation_clip=False` removed. If the label lies inside the axes data limits, this mutant may survive. Then report it as equivalent, with the reason.
+  6. `annotation_clip=False` removed. This one is known to be equivalent on the committed figure. Codex measured zero changed pixels in both themes at 100 and 200 dpi, because the anchor uses mixed axes-fraction and data coordinates. The flag is kept as a safeguard; record the mutant as equivalent.
 
 - [ ] **Step 6: Gate, then commit** with the subject "Keep the impersonator clocks and convergence label clear of the data".
 
@@ -351,9 +394,15 @@ The `(6,3,1)` / `(0,2,5)` case keeps its existing 10- and 7-run budgets. Build e
   - **Twin profiles:** the bars no longer cross the diamonds.
   - **Page 7:** the two-mass verdict reads as Copy 1, and the deleted line is gone.
 
+  - **Captions and alt text:** for fixes 2, 3, 4, 6 and 7, re-read each caption and alt text against the after render. None should now be untrue (design, §2 Guards).
+
   Record each check as seen or not seen.
 
-- [ ] **Step 3: Run the whole-suite mutation campaign** in dedicated worktrees with `-m "slow or not slow"`, over every mutant listed in Tasks 1-4.
+- [ ] **Step 3: Run the whole-suite mutation campaign.**
+  - Run it once, against committed code, in dedicated clean worktrees, with `-m "slow or not slow"` (the default `pytest -q` deselects slow tests, `pyproject.toml:55`).
+  - Cover every mutant listed in Tasks 1-4.
+  - Each run uses `PYTHONDONTWRITEBYTECODE=1`, clears `__pycache__`, and must leave `git status --porcelain` empty after its restore.
+  - Mutant 6 of Task 4 is expected to survive, as an equivalent mutant.
 
 - [ ] **Step 4: Run the whole-branch review, then Codex xhigh on the PR**, rounds continuing until "VERDICT: READY TO MERGE".
 
