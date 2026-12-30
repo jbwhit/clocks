@@ -425,7 +425,16 @@ def _plot_medians(
         "s",
     )
     for gid, x, y, color, _ in (error, spread):
-        ax.plot(x, y, color=color, linestyle="-", zorder=2, gid=f"{gid}-line")
+        # marker="None" so a caller's lines.marker cannot reach the lines.
+        ax.plot(
+            x,
+            y,
+            color=color,
+            linestyle="-",
+            marker="None",
+            zorder=2,
+            gid=f"{gid}-line",
+        )
     # Markers above both lines, and the circles drawn after the squares.
     for gid, x, y, color, marker in (spread, error):
         ax.plot(x, y, color=color, marker=marker, linestyle="none", zorder=2.2, gid=gid)

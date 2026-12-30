@@ -670,6 +670,15 @@ def test_range_study_medians_are_set_apart_by_series(
 
 
 @pytest.mark.parametrize("theme", THEMES)
+def test_median_lines_take_no_marker_from_the_callers_rcparams(theme: str) -> None:
+    with matplotlib.rc_context({"lines.marker": "D"}):
+        fig, _ = _drawn(literal_study(), theme)
+    for ax in _axes(fig):
+        for gid in ("median-error-line", "median-spread-line"):
+            assert one(ax, gid).get_marker() == "None"
+
+
+@pytest.mark.parametrize("theme", THEMES)
 def test_limits_are_the_studys_tolerances(theme: str) -> None:
     fig, colors = _drawn(literal_study(), theme)
     for ax, value in zip(_axes(fig), (1.0, 0.04)):
@@ -825,10 +834,11 @@ def test_range_study_on_the_committed_study(
     ]
 
 
+@pytest.mark.parametrize("theme", THEMES)
 def test_plotted_median_spread_is_statistics_median(
-    committed_study: dict[str, Any],
+    theme: str, committed_study: dict[str, Any]
 ) -> None:
-    fig, _ = _drawn(committed_study, "light")
+    fig, _ = _drawn(committed_study, theme)
     top, bottom = _axes(fig)
     results = committed_study["results"]
     ranges = sorted({run["range_r"] for run in results})
