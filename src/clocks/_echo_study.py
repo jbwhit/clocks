@@ -337,7 +337,10 @@ def range_study_figure(study: Mapping[str, Any], colors: Palette) -> Figure:
 
     Each panel shows every run's error, the median error and the median
     posterior standard deviation at each range, and the study's pass limit; the
-    top panel also counts the runs within both limits.
+    top panel also counts the runs within both limits. The median spread is drawn
+    at the range divided by ``MEDIAN_OFFSET`` and the median error at the range
+    multiplied by it, so that neither hides the other; both are medians at that
+    range.
 
     Draws with the rcParams in force: call it inside ``with style(theme) as
     colors:``. It never shows, saves or closes the figure it returns.

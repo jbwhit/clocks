@@ -1628,7 +1628,7 @@ def test_the_valid_fixtures_hold_every_verdict_and_a_rounded_one() -> None:
     assert "two masses and three masses each also led" in MAJORITY_TWO_OTHERS[2]
     assert "but three masses also led" in MAJORITY_TWO_OTHERS[6]
     assert "one mass, two masses and three masses each led" in THREE_WAY[2]
-    assert "two masses and three masses each led" in THREE_WAY[6]
+    assert "ranks first: two masses and three masses each led" in THREE_WAY[6]
     assert "1.00 for two" in UNANIMOUS_SECOND[4]
 
 

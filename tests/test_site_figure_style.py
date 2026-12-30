@@ -3419,7 +3419,7 @@ def test_the_sentence_lists_cover_every_verdict_form_and_a_rounded_one() -> None
     first, second, three, two_others = SENTENCE_LISTS.values()
     majority = "Most runs at each budget ranked "
     assert first[2].startswith("Every run") and second[6].startswith("Every run")
-    assert "two masses and three masses each led" in first[6]
+    assert "ranks first: two masses and three masses each led" in first[6]
     assert second[2].startswith(f"{majority}one mass first, but two masses also led")
     assert "one mass, two masses and three masses each led" in three[2]
     assert three[6].startswith(f"{majority}two masses first, but three masses also led")
@@ -4229,19 +4229,7 @@ def test_reading_counts_in_words_are_found(text: str) -> None:
     assert not _READING_COUNT.search("titled with how many readings it follows")
 
 
-# --- page 5: the twin, the ridge and the spreading figure --------------------
-
-_PAGE_5 = SITE / "story/point-or-blob.qmd"
-
-
-def _demo_density() -> Replay:
-    return load_replay(ARCHIVES / "demo_density.npz")
-
-
-def _page_5_cell(name: str) -> str:
-    """The one plot cell of page 5 whose program names ``name``."""
-    (cell,) = [cell for cell in _plot_cells(_PAGE_5) if name in cell]
-    return cell
+# --- the particle-filter method page: the ESS target line --------------------
 
 
 def test_the_ess_target_line_is_drawn_beneath_the_trace(
@@ -4263,6 +4251,21 @@ def test_the_ess_target_line_is_drawn_beneath_the_trace(
     finally:
         for fig in shown:
             plt.close(fig)
+
+
+# --- page 5: the twin, the ridge and the spreading figure --------------------
+
+_PAGE_5 = SITE / "story/point-or-blob.qmd"
+
+
+def _demo_density() -> Replay:
+    return load_replay(ARCHIVES / "demo_density.npz")
+
+
+def _page_5_cell(name: str) -> str:
+    """The one plot cell of page 5 whose program names ``name``."""
+    (cell,) = [cell for cell in _plot_cells(_PAGE_5) if name in cell]
+    return cell
 
 
 def test_twin_gap_pattern_fits_the_sentence() -> None:
