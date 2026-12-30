@@ -627,11 +627,11 @@ _LABEL_AVERAGE = re.compile(
 # the prior-pass, total and filter-pass counts.
 _MASS = r"\d+\.\d{2}"
 _POPULATION_MASS = re.compile(
-    rf"Guessing {_MASS} — halfway between the study’s mass bounds of {_MASS} "
-    rf"and {_MASS} — passes every case on mass, though the filter is never "
-    r"given those bounds\. Guessing the middle of the filter’s own prior "
-    r"\(\d\.\d{4}\) passes \d+ of \d+ cases, against \d+ for the filter\. "
-    r"Even so, every case that passed on position also passed on mass\."
+    rf"In the population study, guessing {_MASS} — halfway between its mass "
+    rf"bounds of {_MASS} and {_MASS} — passes every case on mass, though the "
+    r"filter is never given those bounds\. The same guess as in the range "
+    r"study, \d\.\d{4}, passes \d+ of \d+ cases on mass, against \d+ for the "
+    r"filter, and every case the filter passed on position also passed on mass\."
 )
 
 # Page 8's population-study sentences (`clocks._reach_figure`): pass counts,

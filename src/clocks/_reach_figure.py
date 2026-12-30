@@ -411,7 +411,7 @@ def reach_verdict_sentence(study: PopulationStudy) -> str:
 def population_mass_sentence(
     study: PopulationStudy, manifest: Mapping[str, object]
 ) -> str:
-    """State the study-bound and prior-midpoint mass baselines and pass rule."""
+    """State how two fixed mass guesses and the filter fare on the mass check."""
     population = cast(Mapping[str, object], manifest["population"])
     mass = cast(Mapping[str, object], population["mass"])
     lo, hi = cast(tuple[float, float], mass["bounds"])
@@ -447,10 +447,10 @@ def population_mass_sentence(
             f"the filter’s {filter_passed}"
         )
     return (
-        f"Guessing {guess:.2f} — halfway between the study’s mass bounds of "
-        f"{lo:.2f} and {hi:.2f} — passes every case on mass, though the filter "
-        "is never given those bounds. Guessing the middle of the filter’s own "
-        f"prior ({prior_mid:.4f}) passes {prior_passed} of {len(study.cases)} "
-        f"cases, against {filter_passed} for the filter. Even so, every case "
-        "that passed on position also passed on mass."
+        f"In the population study, guessing {guess:.2f} — halfway between its "
+        f"mass bounds of {lo:.2f} and {hi:.2f} — passes every case on mass, "
+        "though the filter is never given those bounds. The same guess as in "
+        f"the range study, {prior_mid:.4f}, passes {prior_passed} of "
+        f"{len(study.cases)} cases on mass, against {filter_passed} for the "
+        "filter, and every case the filter passed on position also passed on mass."
     )
