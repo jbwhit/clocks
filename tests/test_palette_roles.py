@@ -1,0 +1,425 @@
+"""No plot on the site draws two look-alike colour roles in the same form.
+
+Two pairs of roles are too close in colour to tell apart: ``ink`` and
+``ordered[2]`` are both nearly black on the light theme, and ``ordered[1]`` is
+``belief`` on both themes. Artists in such a pair may share an axes only if
+they differ in form: line style, marker shape, or filled against open.
+
+The page test runs each page's cells with a palette in which every role has its
+own colour, so that an artist's colour names its role, and then compares the
+forms. It reads the lines, collections and patches of each of a figure's axes.
+It does not read text, legends, images or inset axes.
+"""
+
+from collections.abc import Iterator, Sequence
+from dataclasses import astuple
+from itertools import cycle
+from typing import Any
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pytest
+from _page_7_sentences import split_two, unanimous_one
+from matplotlib.axes import Axes
+from matplotlib.collections import (
+    Collection,
+    FillBetweenPolyCollection,
+    LineCollection,
+    PathCollection,
+)
+from matplotlib.colors import to_hex, to_rgba
+from matplotlib.contour import QuadContourSet
+from matplotlib.figure import Figure
+from matplotlib.lines import Line2D
+from matplotlib.markers import MarkerStyle
+from matplotlib.patches import Circle, Patch
+from matplotlib.path import Path as MarkerPath
+from test_site_figure_style import PLOT_PAGES, SITE, _is_plot_cell, _python_cells
+
+import clocks._model_study
+import clocks._style
+import clocks.viz
+from clocks._style import THEMES, Palette, style
+
+SENTINEL = Palette(
+    background="#10e0e0",
+    ink="#e01010",
+    muted="#10e010",
+    rule="#1010e0",
+    grid="#e0e010",
+    truth="#e010e0",
+    belief="#f08030",
+    belief_alt="#8030f0",
+    threshold="#30f080",
+    ordered=("#804020", "#208040", "#402080"),
+)
+
+ROLES = {
+    colour: role for role, colour in vars(SENTINEL).items() if role != "ordered"
+} | {colour: f"ordered[{i}]" for i, colour in enumerate(SENTINEL.ordered)}
+
+# Each pair of look-alike roles, with the themes on which they look alike.
+LOOK_ALIKE: dict[tuple[str, str], tuple[str, ...]] = {
+    ("ink", "ordered[2]"): ("light",),
+    ("ordered[1]", "belief"): THEMES,
+}
+
+# (line, shape, outline), as ``data_marks`` describes them.
+Form = tuple[Any, Any, Any]
+AREA: Form = (None, "area", "filled")
+
+
+def data_marks(ax: Axes) -> set[tuple[str, Form]]:
+    """Return ``(role, form)`` for the lines, collections and patches of ``ax``.
+
+    A form is ``(line, shape, outline)``. ``line`` is the drawn line's dash
+    pattern before scaling by line width, ``"solid"``, or ``None`` for no line.
+    ``shape`` is the marker's path at a common size, ``"area"`` for a filled
+    region, or ``None``. ``outline`` is ``"filled"``, the dash pattern of an
+    open marker's edge, or ``None`` without a marker. An artist in colours
+    that are not ``SENTINEL``'s gives no mark.
+    """
+    marks = [mark for line in ax.lines for mark in _line2d_marks(line)]
+    marks += [mark for item in ax.collections for mark in _collection_marks(item)]
+    marks += [mark for patch in ax.patches for mark in _patch_marks(patch)]
+    return {(role, form) for role, form in marks if role is not None}
+
+
+def collisions(fig: Figure, theme: str) -> list[tuple[int, tuple[str, str], Form]]:
+    """Return ``(axes index, pair, form)`` for each pair of roles that look
+    alike on ``theme`` and appear in one axes in the same form."""
+    found = []
+    for index, ax in enumerate(fig.axes):
+        marks = data_marks(ax)
+        for pair, themes in LOOK_ALIKE.items():
+            first, second = pair
+            found += [
+                (index, pair, form)
+                for role, form in marks
+                if theme in themes and role == first and (second, form) in marks
+            ]
+    return found
+
+
+def run_page(cells: Sequence[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run a page's cells in one namespace and check the figures they show.
+
+    Each plotting cell must show one figure per theme, in ``THEMES`` order, with
+    no collision. The theme is the cell's own ``theme`` variable at each call
+    of ``show``, since both sentinel palettes have the same colours.
+    """
+    namespace: dict[str, Any] = {}
+    shown: list[tuple[Figure, str]] = []
+    monkeypatch.setattr(
+        clocks.viz, "show", lambda fig: shown.append((fig, namespace.get("theme")))
+    )
+    try:
+        for cell in cells:
+            shown.clear()
+            exec(compile(cell, "page-cell", "exec"), namespace)
+            if not _is_plot_cell(cell):
+                continue
+            themes = tuple(theme for _, theme in shown)
+            assert themes == THEMES, f"figures shown for {themes}, not {THEMES}"
+            for fig, theme in shown:
+                found = collisions(fig, theme)
+                assert not found, f"look-alike roles on the {theme} theme: {found}"
+    finally:
+        plt.close("all")
+
+
+# Matplotlib keeps dash patterns before scaling only in private attributes:
+# ``_unscaled_dash_pattern`` and ``_us_linestyles``.
+def _dash(pattern: tuple[float, Sequence[float] | None]) -> str | tuple[float, ...]:
+    _, dashes = pattern
+    return "solid" if dashes is None else tuple(dashes)
+
+
+def _role(colour: Any) -> str | None:
+    """Return the role of ``colour`` at any alpha above zero, else ``None``."""
+    *rgb, alpha = to_rgba(colour)
+    return ROLES.get(to_hex(rgb)) if alpha > 0 else None
+
+
+def _is_open(face: Any) -> bool:
+    """Whether a face of this colour leaves a marker or a region unfilled."""
+    return to_rgba(face)[3] == 0 or _role(face) == "background"
+
+
+def _shape(path: MarkerPath) -> tuple[Any, ...]:
+    vertices = path.vertices / np.abs(path.vertices).max()
+    codes = None if path.codes is None else tuple(path.codes)
+    return tuple(map(tuple, vertices.round(6))), codes
+
+
+def _line2d_marks(line: Line2D) -> list[tuple[str | None, Form]]:
+    """One mark if the line and its markers share a role, else one for each."""
+    line_role, dash = None, None
+    if line.get_linestyle() != "None":
+        line_role = _role(to_rgba(line.get_color(), line.get_alpha()))
+        dash = _dash(line._unscaled_dash_pattern)
+    marker_role, shape, outline = _line2d_marker(line)
+    if line_role == marker_role:
+        return [(line_role, (dash, shape, outline))]
+    return [
+        (line_role, (dash, None, None)),
+        (marker_role, (None, shape, outline)),
+    ]
+
+
+def _line2d_marker(line: Line2D) -> tuple[str | None, Any, str | None]:
+    """Return the role, shape and outline of a line's markers."""
+    marker = MarkerStyle(line.get_marker(), line.get_fillstyle())
+    path = marker.get_path()
+    if not len(path.vertices):
+        return None, None, None
+    face = to_rgba(line.get_markerfacecolor(), line.get_alpha())
+    edge = to_rgba(line.get_markeredgecolor(), line.get_alpha())
+    colour, outline = (edge, "solid") if _is_open(face) else (face, "filled")
+    return _role(colour), _shape(path.transformed(marker.get_transform())), outline
+
+
+def _collection_marks(item: Collection) -> list[tuple[str | None, Form]]:
+    item.update_scalarmappable()  # resolves colour-mapped faces and edges
+    faces, edges = item.get_facecolor(), item.get_edgecolor()
+    if isinstance(item, PathCollection):
+        return _scatter_marks(item)
+    filled_contour = isinstance(item, QuadContourSet) and item.filled
+    if filled_contour or isinstance(item, FillBetweenPolyCollection):
+        return _region_marks(faces, edges, _dash(item._us_linestyles[0]))
+    if isinstance(item, LineCollection | QuadContourSet):
+        return [
+            (_role(edge), (_dash(pattern), None, None))
+            for path, edge, pattern in zip(
+                item.get_paths(), cycle(edges), cycle(item._us_linestyles)
+            )
+            if len(path.vertices)
+        ]
+    assert not any(_role(colour) for colour in (*faces, *edges)), (
+        f"data_marks cannot read a {type(item).__name__} in a palette colour"
+    )
+    return []
+
+
+def _scatter_marks(item: PathCollection) -> list[tuple[str | None, Form]]:
+    filled = [face for face in item.get_facecolor() if not _is_open(face)]
+    outline = "filled" if filled else _dash(item._us_linestyles[0])
+    shape = _shape(item.get_paths()[0])
+    return [
+        (_role(colour), (None, shape, outline))
+        for colour in filled or item.get_edgecolor()
+    ]
+
+
+def _patch_marks(patch: Patch) -> list[tuple[str | None, Form]]:
+    return _region_marks(
+        [patch.get_facecolor()],
+        [patch.get_edgecolor()],
+        _dash(patch._unscaled_dash_pattern),
+    )
+
+
+def _region_marks(
+    faces: Sequence[Any], edges: Sequence[Any], dash: str | tuple[float, ...]
+) -> list[tuple[str | None, Form]]:
+    """A filled region is an area in its face's role; an open one is a line."""
+    filled = [face for face in faces if not _is_open(face)]
+    if filled:
+        return [(_role(face), AREA) for face in filled]
+    return [(_role(edge), (dash, None, None)) for edge in edges]
+
+
+@pytest.fixture
+def sentinel_palette(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Give both themes the sentinel palette, and close the test's figures."""
+    for theme in THEMES:
+        monkeypatch.setitem(clocks._style._PALETTES, theme, SENTINEL)
+    yield
+    plt.close("all")
+
+
+def test_every_sentinel_colour_is_different() -> None:
+    *single, ordered = astuple(SENTINEL)
+    colours = [*single, *ordered]
+    assert len(set(colours)) == len(colours)
+
+
+@pytest.mark.parametrize("page", PLOT_PAGES)
+def test_no_plot_uses_two_look_alike_roles_in_one_form(
+    page: str, monkeypatch: pytest.MonkeyPatch, sentinel_palette: None
+) -> None:
+    monkeypatch.chdir((SITE / page).parent)
+    if page == "story/how-many-masses.qmd":  # the real study takes over a minute
+        fixtures = {"one mass": unanimous_one, "two masses": split_two}
+        monkeypatch.setattr(
+            clocks._model_study, "study", lambda case: fixtures[case.name]()
+        )
+    run_page(_python_cells(SITE / page), monkeypatch)
+
+
+# --- controls ----------------------------------------------------------------
+
+
+def _draw(theme: str, code: str) -> Figure:
+    """Run ``code``, which draws on ``ax`` in ``colors``, inside ``style``."""
+    with style(theme) as colors:
+        fig, ax = plt.subplots()
+        exec(code, {"ax": ax, "fig": fig, "colors": colors, "Circle": Circle})
+    return fig
+
+
+_TWO_LINES = """\
+ax.plot([0, 1], [0, 1], color=colors.ink)
+ax.plot([0, 1], [1, 2], color=colors.ordered[2])
+"""
+
+_APART = {
+    "ink alone": "ax.plot([0, 1], color=colors.ink)",
+    "ordered[2] alone": "ax.plot([0, 1], color=colors.ordered[2])",
+    "ordered[1] alone": "ax.plot([0, 1], color=colors.ordered[1])",
+    "belief alone": "ax.plot([0, 1], color=colors.belief)",
+    "solid and dashed lines": """\
+ax.plot([0, 1], [0, 1], color=colors.ink)
+ax.plot([0, 1], [1, 2], color=colors.ordered[2], linestyle="--")
+""",
+    "filled square and open ring": """\
+ax.scatter([0], [0], marker="s", color=colors.ink)
+ax.scatter([1], [1], marker="o", facecolors="none", edgecolors=colors.ordered[2])
+""",
+    "open square and open ring": """\
+ax.scatter([0], [0], marker="s", facecolors="none", edgecolors=colors.ink)
+ax.scatter([1], [1], marker="o", facecolors="none", edgecolors=colors.ordered[2])
+""",
+    "one marker, filled and open": """\
+ax.plot([0], [0], "o", color=colors.ink)
+ax.plot([1], [1], "o", color=colors.ordered[2], markerfacecolor=colors.background)
+""",
+    "solid lines with different markers": """\
+ax.plot([0, 1], [0, 1], color=colors.ink, marker="o")
+ax.plot([0, 1], [1, 2], color=colors.ordered[2], marker="s")
+""",
+    "one marker, solid and dashed lines": """\
+ax.plot([0, 1], [0, 1], color=colors.ink, marker="o")
+ax.plot([0, 1], [1, 2], color=colors.ordered[2], marker="o", linestyle="--")
+""",
+    "dashed line through rings and dashed rings": """\
+ax.plot([0, 1], [0, 1], "--o", color=colors.ink, markerfacecolor="none")
+ax.scatter(
+    [0], [1], facecolors="none", edgecolors=colors.ordered[2], linestyles="--"
+)
+""",
+    "solid-edged and dashed-edged rings": """\
+ax.scatter([0], [0], facecolors="none", edgecolors=colors.ink)
+ax.scatter(
+    [1], [1], facecolors="none", edgecolors=colors.ordered[2], linestyles="--"
+)
+""",
+    "separate axes": """\
+ax.plot([0, 1], color=colors.ink)
+fig.add_axes((0.5, 0.5, 0.3, 0.3)).plot([0, 1], color=colors.ordered[2])
+""",
+}
+
+
+@pytest.mark.parametrize("code", _APART.values(), ids=_APART.keys())
+def test_control_roles_that_differ_by_form_or_place(
+    code: str, sentinel_palette: None
+) -> None:
+    assert collisions(_draw("light", code), "light") == []
+
+
+def test_control_ink_and_ordered_2_are_apart_on_the_dark_theme(
+    sentinel_palette: None,
+) -> None:
+    assert collisions(_draw("dark", _TWO_LINES), "dark") == []
+
+
+_ALIKE = {
+    "solid lines": ("light", _TWO_LINES),
+    "filled squares from plot and scatter": (
+        "light",
+        """\
+ax.plot([0], [0], marker="s", linestyle="none", color=colors.ink)
+ax.scatter([1], [1], marker="s", color=colors.ordered[2])
+""",
+    ),
+    "open scatter rings": (
+        "light",
+        """\
+ax.scatter([0], [0], facecolors="none", edgecolors=colors.ink)
+ax.scatter([1], [1], facecolors="none", edgecolors=colors.ordered[2])
+""",
+    ),
+    "scatter circles, one translucent": (
+        "light",
+        """\
+ax.scatter([0], [0], color=colors.ink)
+ax.scatter([1], [1], color=colors.ordered[2], alpha=0.3)
+""",
+    ),
+    "line and circle patch": (
+        "light",
+        """\
+ax.plot([0, 1], color=colors.ink)
+ax.add_patch(Circle((0, 0), 1, fill=False, edgecolor=colors.ordered[2]))
+""",
+    ),
+    **{
+        f"belief and ordered[1] lines, {theme}": (
+            theme,
+            """\
+ax.plot([0, 1], [0, 1], color=colors.belief)
+ax.plot([0, 1], [1, 2], color=colors.ordered[1])
+""",
+        )
+        for theme in THEMES
+    },
+}
+
+
+@pytest.mark.parametrize(("theme", "code"), _ALIKE.values(), ids=_ALIKE.keys())
+def test_control_roles_that_look_alike_are_reported(
+    theme: str, code: str, sentinel_palette: None
+) -> None:
+    assert collisions(_draw(theme, code), theme)
+
+
+def test_control_an_unreadable_artist_in_a_role_is_refused(
+    sentinel_palette: None,
+) -> None:
+    fig = _draw("light", "ax.quiver([0], [0], [1], [1], color=colors.ink)")
+    with pytest.raises(AssertionError, match="cannot read a Quiver"):
+        collisions(fig, "light")
+
+
+_CELL_HEAD = """\
+#| renderings: [light, dark]
+import matplotlib.pyplot as plt
+from clocks.viz import THEMES, show, style
+"""
+
+
+def test_control_a_plotting_cell_that_shows_nothing_is_refused(
+    monkeypatch: pytest.MonkeyPatch, sentinel_palette: None
+) -> None:
+    with pytest.raises(AssertionError, match="figures shown for"):
+        run_page([_CELL_HEAD], monkeypatch)
+
+
+def test_control_a_collision_on_the_dark_figure_alone_is_refused(
+    monkeypatch: pytest.MonkeyPatch, sentinel_palette: None
+) -> None:
+    cell = (
+        _CELL_HEAD
+        + """\
+for theme in THEMES:
+    with style(theme) as colors:
+        fig, ax = plt.subplots()
+        if theme == "dark":
+            ax.plot([0, 1], [0, 1], color=colors.belief)
+            ax.plot([0, 1], [1, 2], color=colors.ordered[1])
+        show(fig)
+"""
+    )
+    with pytest.raises(AssertionError, match="on the dark theme"):
+        run_page([cell], monkeypatch)

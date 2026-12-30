@@ -6108,10 +6108,16 @@ for theme in THEMES:
             va="center",
             color=colors.ink,
         )
-        for sigma, rates, color in zip(
-            sigmas, gaussian_rates, (colors.ordered[0], colors.ordered[2])
+        for sigma, rates, color, line in zip(
+            sigmas, gaussian_rates, (colors.ordered[0], colors.ordered[2]), ("-", "-.")
         ):
-            ax.plot(xs[:, 0], rates, label=f"Gaussian, σ = {sigma}", color=color)
+            ax.plot(
+                xs[:, 0],
+                rates,
+                label=f"Gaussian, σ = {sigma}",
+                color=color,
+                linestyle=line,
+            )
         ax.set_xlabel("clock position")
         ax.set_ylabel("tick rate")
         ax.legend()
