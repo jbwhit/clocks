@@ -3,6 +3,7 @@ import math
 from collections.abc import Callable
 from pathlib import Path
 
+import matplotlib
 import matplotlib.pyplot as plt
 import numpy as np
 import pytest
@@ -220,6 +221,32 @@ def test_twin_profiles_figure_draws_both_worlds(replay: Replay) -> None:
             )
         finally:
             plt.close(fig)
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_twin_diamonds_are_filled_and_drawn_between_the_bars_and_the_truth(
+    replay: Replay, theme: str
+) -> None:
+    # A caller's marker defaults must not strip the outline off the filled diamond.
+    caller = {"lines.markeredgewidth": 0.0, "lines.markeredgecolor": "red"}
+    with matplotlib.rc_context(caller), style(theme) as colors:
+        fig = twin_profiles_figure(replay, colors)
+    try:
+        rates = fig.axes[1]
+        twin = one(rates, "rates-twin")
+        face = to_rgba(twin.get_markerfacecolor())
+        assert face[3] == 1
+        assert to_hex(face) == to_hex(colors.background)
+        assert twin.get_alpha() in (None, 1)
+        assert twin.get_markeredgecolor() == colors.belief_alt
+        assert twin.get_markeredgewidth() > 0
+        assert (
+            one(rates, "noise").get_zorder()
+            < twin.get_zorder()
+            < one(rates, "rates-truth").get_zorder()
+        )
+    finally:
+        plt.close(fig)
 
 
 def test_ridge_correlation_is_the_drawn_points(replay: Replay) -> None:

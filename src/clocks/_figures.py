@@ -120,6 +120,7 @@ def _draw_profile(ax: Axes, replay: Replay, colors: Palette) -> None:
         markersize=6,
         linestyle="none",
         clip_on=False,
+        zorder=3,  # Spines draw at 2.5.
         gid="clocks",
     )
     top = 1.08 * max(truth.max(), upper.max())

@@ -4244,6 +4244,27 @@ def _page_5_cell(name: str) -> str:
     return cell
 
 
+def test_the_ess_target_line_is_drawn_beneath_the_trace(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The cell runs, so a later z-order change is seen as well as the call."""
+    page = SITE / "method" / "the-particle-filter.qmd"
+    (cell,) = [cell for cell in _plot_cells(page) if "ax_ess.axhline" in cell]
+    shown: list[plt.Figure] = []
+    monkeypatch.setattr(clocks.viz, "show", shown.append)
+    try:
+        exec(compile(cell, "ess-cell", "exec"), {})
+        assert len(shown) == 2
+        for fig in shown:
+            lines = fig.axes[0].lines
+            (trace,) = [line for line in lines if line.get_marker() == "o"]
+            (target,) = [line for line in lines if line.get_linestyle() == "--"]
+            assert target.get_zorder() < trace.get_zorder()
+    finally:
+        for fig in shown:
+            plt.close(fig)
+
+
 def test_twin_gap_pattern_fits_the_sentence() -> None:
     assert check_site_figures._TWIN_GAP.fullmatch(twin_gap_sentence(_demo_density()))
 
