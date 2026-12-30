@@ -1,14 +1,16 @@
 """No plot on the site draws two look-alike colour roles in the same form.
 
-Two pairs of roles are too close in colour to tell apart: ``ink`` and
-``ordered[2]`` are both nearly black on the light theme, and ``ordered[1]`` is
-``belief`` on both themes. Artists in such a pair may share an axes only if
-they differ in form: line style, marker shape, or filled against open.
+Three pairs of roles are too close in colour to tell apart: ``ink`` and
+``ordered[2]`` are both nearly black on the light theme, and on both themes
+``ordered[1]`` is ``belief`` and ``muted`` is ``threshold``. Artists in such a
+pair may share an axes only if they differ in form: line style, marker shape,
+or filled against open.
 
 The page test runs each page's cells with a palette in which every role has its
 own colour, so that an artist's colour names its role, and then compares the
 forms. It reads the lines, collections and patches of each of a figure's axes.
-It does not read text, legends, images or inset axes.
+It does not read text, legends, images or inset axes, does not compare twin
+axes with each other, and takes no account of ``markevery``.
 """
 
 from collections.abc import Iterator, Sequence
@@ -62,6 +64,7 @@ ROLES = {
 LOOK_ALIKE: dict[tuple[str, str], tuple[str, ...]] = {
     ("ink", "ordered[2]"): ("light",),
     ("ordered[1]", "belief"): THEMES,
+    ("muted", "threshold"): THEMES,
 }
 
 # (line, shape, outline), as ``data_marks`` describes them.
@@ -175,7 +178,7 @@ UNFILLED = {
 def _has_segment(path: MarkerPath) -> bool:
     """Whether two consecutive vertices are finite and differ: a one-point step
     repeats its point. A filled band over one point has a segment, so it counts
-    as an area although it covers nothing."""
+    as an area although it has none."""
     finite = np.isfinite(path.vertices).all(axis=1)
     moves = (path.vertices[1:] != path.vertices[:-1]).any(axis=1)
     return bool((finite[1:] & finite[:-1] & moves).any())
@@ -617,8 +620,8 @@ ax.scatter([2], [3], color=colors.ordered[2])
     "filled bands": (
         "light",
         """\
-ax.fill_between([0, 1], 1, color=colors.ink)
-ax.fill_between([0, 1], 1, 2, color=colors.ordered[2])
+ax.fill_between([0, 1], 1, color=colors.ink, linewidth=0)
+ax.fill_between([0, 1], 1, 2, color=colors.ordered[2], linewidth=0)
 """,
     ),
     "line and circle patch": (
@@ -629,13 +632,14 @@ ax.add_patch(Circle((0, 0), 1, fill=False, edgecolor=colors.ordered[2]))
 """,
     ),
     **{
-        f"belief and ordered[1] lines, {theme}": (
+        f"{first} and {second} lines, {theme}": (
             theme,
-            """\
-ax.plot([0, 1], [0, 1], color=colors.belief)
-ax.plot([0, 1], [1, 2], color=colors.ordered[1])
+            f"""\
+ax.plot([0, 1], [0, 1], color=colors.{first})
+ax.plot([0, 1], [1, 2], color=colors.{second})
 """,
         )
+        for first, second in (("belief", "ordered[1]"), ("muted", "threshold"))
         for theme in THEMES
     },
 }
