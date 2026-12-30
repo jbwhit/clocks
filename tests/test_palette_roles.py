@@ -79,7 +79,7 @@ def data_marks(ax: Axes) -> set[tuple[str, Form]]:
     edge of a marker that is open or cannot be filled, or ``None`` without a
     marker. No mark comes from colours that are not ``SENTINEL``'s, or from what
     draws nothing: a hidden artist; a line or region whose path has no two
-    consecutive finite vertices; a line or outline of width 0; a line's markers
+    different finite vertices in a row; a line or outline of width 0; a line's markers
     without a finite data point; a marker of size 0; a scatter point that is not
     finite.
     """
@@ -173,8 +173,12 @@ UNFILLED = {
 
 
 def _has_segment(path: MarkerPath) -> bool:
+    """Whether two consecutive vertices are finite and differ: a one-point step
+    repeats its point. A filled band over one point has a segment, so it counts
+    as an area although it covers nothing."""
     finite = np.isfinite(path.vertices).all(axis=1)
-    return bool((finite[1:] & finite[:-1]).any())
+    moves = (path.vertices[1:] != path.vertices[:-1]).any(axis=1)
+    return bool((finite[1:] & finite[:-1] & moves).any())
 
 
 def _line2d_marks(line: Line2D) -> list[tuple[str | None, Form]]:
@@ -601,6 +605,20 @@ ax.fill_between(
     edgecolor=colors.ink,
 )
 ax.plot([0, 4], [2, 2], color=colors.ordered[2])
+""",
+    ),
+    "marker on a one-point step and a scatter": (
+        "light",
+        """\
+ax.step([1], [2], where="mid", marker="o", color=colors.ink)
+ax.scatter([2], [3], color=colors.ordered[2])
+""",
+    ),
+    "filled bands": (
+        "light",
+        """\
+ax.fill_between([0, 1], 1, color=colors.ink)
+ax.fill_between([0, 1], 1, 2, color=colors.ordered[2])
 """,
     ),
     "line and circle patch": (
