@@ -798,6 +798,44 @@ def test_labels_anchor_at_the_committed_studys_middle_range(
     assert spread.xy == pytest.approx((3.5, 0.3898641457))
 
 
+def _study_at(*ranges: float) -> dict:
+    """The literal study's near runs, repeated at each of ``ranges``."""
+    study = literal_study()
+    near = study["results"][:3]
+    study["ranges"] = list(ranges)
+    study["results"] = [{**run, "range_r": r} for r in ranges for run in near]
+    return study
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_range_study_medians_stay_by_their_own_range_when_ranges_are_close(
+    theme: str,
+) -> None:
+    ranges = [2.0, 5.0, 5.2]
+    fig, _ = _drawn(_study_at(5.2, 2.0, 5.0), theme)
+    for ax in _axes(fig):
+        for series, side in (("median-spread", -1), ("median-error", 1)):
+            for gid in (series, f"{series}-line"):
+                for x, own in zip(one(ax, gid).get_xdata(), ranges, strict=True):
+                    distance = abs(math.log(x / own))
+                    assert all(
+                        distance < abs(math.log(x / other))
+                        for other in ranges
+                        if other != own
+                    ), (gid, own, x)
+                    assert math.copysign(1, x - own) == side
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_range_study_medians_on_a_single_range_take_the_full_offset(
+    theme: str,
+) -> None:
+    fig, _ = _drawn(_study_at(5.0), theme)
+    for ax in _axes(fig):
+        assert list(one(ax, "median-spread").get_xdata()) == [5.0 / 1.04]
+        assert list(one(ax, "median-error").get_xdata()) == [5.0 * 1.04]
+
+
 def test_changing_one_run_moves_its_artists() -> None:
     original, _ = _drawn(literal_study(), "light")
     study = literal_study()

@@ -554,7 +554,7 @@ def test_left_panel_clocks_and_stems_stay_readable(theme):
         assert sixth.get_markeredgewidth() > 0
         truth_stems = one(left, "truth-stems")
         other_stems = one(left, "impersonator-stems")
-        assert truth_stems.get_linewidth()[0] > other_stems.get_linewidth()[0]
+        assert min(truth_stems.get_linewidth()) > max(other_stems.get_linewidth())
         assert truth_stems.get_zorder() < other_stems.get_zorder()
     finally:
         plt.close(fig)
