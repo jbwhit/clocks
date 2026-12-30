@@ -326,8 +326,8 @@ def test_page_8_makes_no_claim_about_every_earlier_page() -> None:
 
 def _page_8_reading():
     """Page 8 read as the prose-number guard reads it: its body paragraphs, and
-    its visible blocks with captions and alt text (``test_site_figure_style``)."""
-    from test_site_figure_style import _body_paragraphs, _visible_paragraphs
+    its visible blocks with captions and alt text (``_site_source``)."""
+    from _site_source import _body_paragraphs, _visible_paragraphs
 
     page = SITE / "story" / "gravitational-echolocation.qmd"
     return _body_paragraphs(page), _visible_paragraphs(page)
@@ -336,7 +336,7 @@ def _page_8_reading():
 def test_page_8_leaves_commands_to_getting_started() -> None:
     """The Reproduce callout is gone, and with it every command: Getting
     Started says what ``demo-echolocation-3d`` writes."""
-    from test_site_figure_style import _read_count
+    from _site_source import _read_count
 
     _, everything = _page_8_reading()
     for gone in ("uv run", "demo-echolocation-3d", "scan_echolocation_range"):
@@ -418,7 +418,7 @@ def test_the_coda_is_bounded() -> None:
     these paragraphs, in order, so none can move or gain a neighbour; the last
     ends the page; the cut claims are gone; and the millimeter measurement is
     cited, not stated flatly."""
-    from test_site_figure_style import _read_count
+    from _site_source import _read_count
 
     text = (SITE / "story" / "gravitational-echolocation.qmd").read_text("utf-8")
     heading = "## Coda: could she feel the Sun?\n"

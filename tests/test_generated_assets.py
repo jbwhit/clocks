@@ -32,7 +32,7 @@ from clocks._replay import DEMOS, load_replay
 ROOT = Path(__file__).parents[1]
 ASSETS = ROOT / "assets"
 SITE_ASSETS = ROOT / "site/assets"
-# The rendered-site check, loaded by path as tests/test_site_figure_style.py
+# The rendered-site check, loaded by path as tests/_site_source.py
 # loads it, for its REPLAY_CSS.
 _CHECKER = ROOT / "scripts" / "check_site_figures.py"
 _CHECKER_SPEC = importlib.util.spec_from_file_location("check_site_figures", _CHECKER)
@@ -495,7 +495,7 @@ def test_deploy_source_counts_add_up_to_each_pages_plots() -> None:
     It checks counts only. The filing is by hand: nothing here reads a cell
     to see what it loads, and two plots of one page changing places between
     sources leave every count as it was. Which archive reaches which plot is
-    pinned by the cell pins of tests/test_site_figure_style.py. The totals
+    pinned by the cell pins of tests/test_site_page_pins.py. The totals
     are the figures the bullet names under each source: six from data files,
     five from the replay archives (One Clock Is Not Enough has one and The
     Search two), three from an archive and the library, and the rest.
@@ -931,7 +931,7 @@ def test_the_range_caption_counts_the_studys_runs_and_ranges() -> None:
     )
     # The captions of the one cell that draws the range study, so the counts
     # cannot travel with a caption moved onto another figure.
-    from test_site_figure_style import _facade_builders, _option_entries, _plot_cells
+    from _site_source import _facade_builders, _option_entries, _plot_cells
 
     cells = [
         cell

@@ -21,6 +21,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 from _page_7_sentences import split_two, unanimous_one
+from _site_source import PLOT_PAGES, SITE, _is_plot_cell, _python_cells
 from matplotlib.axes import Axes
 from matplotlib.collections import (
     Collection,
@@ -36,7 +37,6 @@ from matplotlib.markers import MarkerStyle
 from matplotlib.patches import Circle, Patch
 from matplotlib.path import Path as MarkerPath
 from matplotlib.transforms import Affine2D
-from test_site_figure_style import PLOT_PAGES, SITE, _is_plot_cell, _python_cells
 
 import clocks._model_study
 import clocks._style
