@@ -38,7 +38,7 @@
 
 ## Review Focus
 
-1. **A `null` message is legitimate.** A drag update that does not move the guess says nothing. The runner must accept `null` and refuse a missing or `undefined` message. Tested in Task 1.
+1. **A `null` message is legitimate.** After a drag's first update, an update that does not move the guess says nothing. The runner must accept `null` and refuse a missing or `undefined` message. Tested in Task 1.
 2. **A default must not hide an omission.** The runner fills `state`, `drag`, `apply` and `message` with quiet values. An omitted field must fail before that happens. Tested in Task 1.
 3. **The guard must see markers as well as lines.** The same square can be a marker-only `Line2D` or a scatter, and a ring takes its colour from its edge. Tested in Task 4's controls.
 4. **`ordered[1]` and `belief` have the same hex,** so no comparison of real colours can tell them apart. The guard draws with a palette in which every role is a different colour. Tested in Task 4.
@@ -182,15 +182,15 @@ No test: this is a dated record, and no test reads it.
   - **`SENTINEL`:** a `Palette` in which every role, and each of the three `ordered` colours, is a different colour. A test asserts that they are all different.
   - **`sentinel_palette`:** a fixture that replaces both entries of `clocks._style._PALETTES` with `SENTINEL`. The page test and every control use it.
   - **`data_marks(ax)`:** returns `(role, form)` for each data artist of an axes. It reads `ax.lines`, `ax.collections` and `ax.patches`. Text and legends are not in those lists, so they are left out.
-    - A `form` is `(line, shape, fill, edge)`, and it describes the whole artist.
+    - A `form` is `(line, shape, outline)`, and it describes the whole artist.
       - `line` is the dash pattern of the drawn line before scaling by line width, `"solid"`, or `None` when no line is drawn.
       - `shape` is the marker's path after its own transform with its size normalised, or `None` when there is no marker. A square from `plot` equals a square from `scatter`.
-      - `fill` is `"filled"`, `"open"` or `None`. A marker is open when its face is `"none"`, transparent or the background colour; its role then comes from its edge.
-      - `edge` is the dash pattern of an open marker's outline, in the same terms as `line`, or `None` for anything else. A `Line2D` marker's outline is always `"solid"`.
+      - `outline` is `"filled"` for a filled marker. For an open marker it is the outline's dash pattern in the same terms as `line`; a `Line2D` marker's outline is always `"solid"`. It is `None` when there is no marker.
+      - A marker is open when its face is `"none"`, transparent or the background colour. Its role then comes from its edge.
     - A `Line2D` whose line and markers have the same role gives one mark with the combined form, so two solid lines with different markers do not collide. When the roles differ, it gives one mark for each.
     - Each line of a `LineCollection`, each unfilled contour of a `QuadContourSet`, and each circle patch or other unfilled outline counts as a line without a marker.
     - A scatter's `line` is always `None`.
-    - A filled band, filled patch or filled contour has the form `(None, "area", "filled", None)`.
+    - A filled band, filled patch or filled contour has the form `(None, "area", "filled")`.
     - An artist whose colours are not sentinel colours, such as a colour-mapped mesh, gives no mark. An artist that uses a sentinel colour but whose type is not handled raises an `AssertionError` naming the type.
   - **`collisions(fig, theme)`:** returns the axes index, the pair and the form wherever both roles of a colliding pair appear with the same form in one axes. The pairs are `ink`/`ordered[2]` on the light theme only, and `ordered[1]`/`belief` on both.
   - **`test_no_plot_uses_two_look_alike_roles_in_one_form`**, parametrised over `PLOT_PAGES`:
@@ -210,6 +210,7 @@ No test: this is a dated record, and no test reads it.
     - both roles on solid lines, with different markers;
     - both roles with the same marker, one line solid and one dashed;
     - both roles with open circles, one a dashed line through solid-edged markers and one a scatter with dashed edges;
+    - both roles as open rings from `scatter`, one with a solid edge and one with a dashed edge;
     - both roles on separate axes;
     - `ink` and `ordered[2]` solid lines, on the dark theme.
 
@@ -253,13 +254,14 @@ No test: this is a dated record, and no test reads it.
   3. `collisions` checks `ink`/`ordered[2]` on both themes;
   4. `data_marks` ignores scatter collections;
   5. `data_marks` takes a ring's role from its face;
-  6. `data_marks` ignores the filled/open difference;
+  6. `data_marks` reports an open marker's outline as `"filled"`, after taking its role from the edge;
   7. `data_marks` ignores patches;
   8. `data_marks` ignores the marker's shape;
   9. `data_marks` splits a marked line into a line mark and a marker mark;
   10. `run_page` accepts a plotting cell that shows no figure;
   11. `run_page` checks collisions on the light figure only;
-  12. `line` and `edge` are merged into one field (whichever is dashed).
+  12. `line` and `outline` are merged into one field (whichever is dashed);
+  13. `data_marks` reports every open marker's outline as `"solid"`.
 
 ---
 
