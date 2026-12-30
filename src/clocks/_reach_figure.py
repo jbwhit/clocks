@@ -411,7 +411,7 @@ def reach_verdict_sentence(study: PopulationStudy) -> str:
 def population_mass_sentence(
     study: PopulationStudy, manifest: Mapping[str, object]
 ) -> str:
-    """State the study-bound and prior-midpoint mass baselines and pass rule."""
+    """State how two fixed mass guesses and the filter fare on the mass check."""
     population = cast(Mapping[str, object], manifest["population"])
     mass = cast(Mapping[str, object], population["mass"])
     lo, hi = cast(tuple[float, float], mass["bounds"])
